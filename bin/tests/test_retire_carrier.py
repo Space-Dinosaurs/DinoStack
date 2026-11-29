@@ -965,6 +965,24 @@ def _detached_on_pushed_branch(fx: Fixture, name: str, branch: str) -> tuple:
     return wt, sha
 
 
+# uu. An ignored protected directory left holding only empty directories is
+# not content; a file or a symlink anywhere beneath it still holds.
+def test_uu_empty_protected_dir_retires(fx: Fixture) -> None:
+    _ignore_planning(fx)
+    for name, branch in (("det-mm", None), ("br-mm", "feature/mm")):
+        wt = fx.add(name, branch=branch)
+        (wt / "docs" / "planning" / "sub").mkdir(parents=True)
+        proc = fx.run(str(wt))
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert not wt.exists()
+    wt = fx.add("det-mm-link")
+    (wt / "docs" / "planning" / "sub").mkdir(parents=True)
+    (wt / "docs" / "planning" / "sub" / "l").symlink_to("/nonexistent")
+    proc = fx.run(str(wt))
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    assert "docs/planning/" in last(fx)["reason"]
+
+
 # nn. A held detached carrier pins the tip a branch holds, so deleting that
 # branch locally and on origin cannot strand it; it retires once the hold clears.
 def test_nn_held_detached_tip_pinned_survives_branch_deletion(fx: Fixture) -> None:
