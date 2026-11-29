@@ -85,6 +85,9 @@ normative table):
   G1 SKIP_CHECKED_OUT      - branch is checked out in any linked worktree
   G2 SKIP_NO_MERGE_BASE    - no merge-base against --base
   L1 ancestor               - `merge-base --is-ancestor B M` (DELETE)
+     SKIP_CARRIER_PIN      - a `carrier-pin/*` branch L1 did not prove;
+                              L2-L4 never run for it (the pinned commit
+                              ID, not its patch, must stay reachable)
   L2 squash-patch-equiv     - patch-id(diff(base,O)) == patch-id(diff(MC^,MC))
                               for a candidate merged PR's mergeCommit MC on
                               M, PLUS a byte-for-byte hunk-content
@@ -101,7 +104,8 @@ normative table):
 Every branch's guard/layer decision is additionally resolved through
 `disposition_for_orphan_branch` (bin/tests/worktree_model.py) so this
 script and every other branch-deletion caller share one normative
-ELIGIBLE/SKIP_PR_MERGED_UNPROVEN definition (DS-153 Amendment B1) rather
+ELIGIBLE/SKIP_CARRIER_PIN/SKIP_PR_MERGED_UNPROVEN definition (DS-153
+Amendment B1) rather
 than two representations that can silently disagree - see that module's
 docstring. `SKIP_PR_MERGED_UNPROVEN` and the model's final-fallback
 `SKIP_AMBIGUOUS_NO_PR` both display here as `SKIP_UNPROVEN`, matching the
@@ -129,8 +133,9 @@ Upstream deps: Python 3 stdlib only (argparse, json, subprocess, shutil,
                without patching the stdlib function process-wide). `git` (CLI) and, unless
                --no-gh/--pr-data, `gh` (CLI, for the bulk merged-PR list).
                bin/tests/worktree_model.py (DispositionFacts, Disposition,
-               DEFAULT_BASE_BRANCHES, disposition_for_orphan_branch,
-               parse_porcelain - imported by path, not installed).
+               CARRIER_PIN_PREFIX, DEFAULT_BASE_BRANCHES,
+               disposition_for_orphan_branch, parse_porcelain - imported by
+               path, not installed).
                bin/_lib.py (resolve_base_branch - likewise imported by
                resolved path, via a `sys.path` insert of this file's own
                bin/ directory). `_lib` also exports a `_run`; this file
@@ -264,6 +269,7 @@ sys.path.insert(0, str(_BIN_DIR / "tests"))
 sys.path.insert(0, str(_BIN_DIR))
 
 from worktree_model import (  # noqa: E402
+    CARRIER_PIN_PREFIX,
     DEFAULT_BASE_BRANCHES,
     Disposition,
     DispositionFacts,
@@ -945,8 +951,8 @@ def evaluate_branch(
     """Resolves one local branch against the guards and layers, returning a
     dict with at least a `branch` and `outcome` key. `outcome` is one of
     SKIP_BASE_BRANCH, SKIP_CHECKED_OUT, SKIP_NO_MERGE_BASE, DELETE,
-    SKIP_UNPROVEN. A DELETE result additionally carries `layer` (which of
-    L1-L4 fired first) and `tip_sha`.
+    SKIP_CARRIER_PIN, SKIP_UNPROVEN. A DELETE result additionally carries
+    `layer` (which of L1-L4 fired first) and `tip_sha`.
 
     `degraded` and `incomplete_reason` are BOTH required (no defaults) and
     both describe the same thing from the caller's side: whether the
@@ -976,8 +982,11 @@ def evaluate_branch(
         merge_evidence = "merged"
         layer = "L1"
 
-    upstream = _upstream(repo, branch)
-    candidates = _candidates_for_branch(branch, tip_sha, upstream, base_ref, merged_prs)
+    # A carrier pin is released only by L1 (the model returns SKIP_CARRIER_PIN
+    # otherwise), so L2-L4 and the PR lookup never run for one.
+    carrier_pin = layer is None and branch.startswith(CARRIER_PIN_PREFIX)
+    candidates = [] if carrier_pin else _candidates_for_branch(
+        branch, tip_sha, _upstream(repo, branch), base_ref, merged_prs)
     if candidates:
         pr_state = "MERGED"
     else:
@@ -996,7 +1005,7 @@ def evaluate_branch(
         # property this call site may rely on.
         pr_state = "not_checked" if (degraded or incomplete_reason) else "NONE"
 
-    if layer is None:
+    if layer is None and not carrier_pin:
         layer = subsumption_layer(repo, tip_sha, base_sha, base_ref, candidates)
 
     content_subsumed = layer is not None and layer != "L1"
@@ -1019,6 +1028,8 @@ def evaluate_branch(
 
     if disposition is Disposition.ELIGIBLE:
         return {"branch": branch, "outcome": "DELETE", "layer": layer or "L1", "tip_sha": tip_sha}
+    if disposition is Disposition.SKIP_CARRIER_PIN:
+        return {"branch": branch, "outcome": "SKIP_CARRIER_PIN", "tip_sha": tip_sha}
 
     # SKIP_PR_MERGED_UNPROVEN and the model's final-fallback
     # SKIP_AMBIGUOUS_NO_PR both display as SKIP_UNPROVEN here, matching the
@@ -1194,7 +1205,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         f"ds-branch-prune: base={resolved_base} mode={mode} branches={len(results)} "
         f"deletions={len(delete_results)} skips={len(results) - len(delete_results)}"
     )
-    for outcome in ("SKIP_BASE_BRANCH", "SKIP_CHECKED_OUT", "SKIP_NO_MERGE_BASE", "SKIP_UNPROVEN"):
+    for outcome in ("SKIP_BASE_BRANCH", "SKIP_CHECKED_OUT", "SKIP_NO_MERGE_BASE", "SKIP_CARRIER_PIN",
+                    "SKIP_UNPROVEN"):
         if skip_counts.get(outcome):
             print(f"  {outcome}: {skip_counts[outcome]}")
 

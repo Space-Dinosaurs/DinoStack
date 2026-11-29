@@ -710,6 +710,43 @@ class TestDispositionForOrphanBranch:
             is Disposition.SKIP_BASE_BRANCH
         )
 
+    def test_orphan_branch_carrier_pin_released_only_by_ancestry(self):
+        # A carrier-pin/* branch is the last ref to its exact commit: content
+        # subsumption or a merged PR proves the patch landed, not that the
+        # commit ID stays reachable, so only merge_evidence="merged" frees it.
+        pin = "carrier-pin/wt-1234abcd"
+
+        def facts(merge, subsumption, pr):
+            return DispositionFacts(
+                dirty_status="not_checked",
+                head_reachable="not_checked",
+                ls_remote_status="not_checked",
+                merge_evidence=merge,
+                content_subsumption=subsumption,
+                pr_state=pr,
+                origin_reachable="not_checked",  # DS-196
+            )
+
+        for merge in ("unmerged", "not_checked"):
+            for subsumption in ("subsumed", "not_subsumed", "not_checked"):
+                for pr in ("OPEN", "MERGED", "CLOSED", "NONE", "not_checked"):
+                    assert (
+                        disposition_for_orphan_branch(pin, facts(merge, subsumption, pr))
+                        is Disposition.SKIP_CARRIER_PIN
+                    )
+                    assert disposition_for_orphan_branch("some-branch", facts(merge, subsumption, pr)) is not (
+                        Disposition.SKIP_CARRIER_PIN
+                    )
+        assert disposition_for_orphan_branch(pin, facts("merged", "not_checked", "NONE")) is Disposition.ELIGIBLE
+        assert (
+            disposition_for_orphan_branch("some-branch", facts("unmerged", "subsumed", "NONE"))
+            is Disposition.ELIGIBLE
+        )
+        assert (
+            disposition_for_orphan_branch(pin, facts("unmerged", "subsumed", "NONE"), base_branches=(pin,))
+            is Disposition.SKIP_BASE_BRANCH
+        )
+
     def test_orphan_branch_pr_merged_alone_is_terminal_skip(self):
         # DS-153 B1: the single most important line in the change. A bare
         # MERGED PR is affirmatively insufficient for BRANCH DELETION

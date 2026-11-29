@@ -811,11 +811,10 @@ ds-retire-carrier --list-holds        <span class="hljs-comment"># open holds, a
 </code></pre>
 <ul>
 <li>Removes the checkout only when unlocked, clean, free of protected ignored content (<code>.agentic/</code>, <code>.env*</code>) and nested worktrees, and every commit it pins keeps a ref</li>
-<li>Never forces, unlocks, prunes, pushes or deletes a branch</li>
-<li>A checkout with changes is held, never force-removed</li>
+<li>Never forces, unlocks, prunes, pushes or deletes a branch; a checkout with changes is held</li>
 </ul>
 <div class="callout">
-An unpinned commit is released by pushing or merging it, or by <code>--pin</code>, which keeps it on a local <code>carrier-pin/*</code> branch.
+An unpinned commit is released by pushing or merging it, or by <code>--pin</code>, which keeps it on a local <code>carrier-pin/*</code> branch. A held detached checkout also pins its branch-held commits there, kept until the base contains them.
 </div>
 </section>
 </foreignObject></svg><svg data-marpit-svg="" viewBox="0 0 1280 720"><foreignObject width="1280" height="720"><section id="6" data-marpit-scope-s005="" data-paginate="true" data-theme="default" data-style="@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;600;700;800;900&amp;family=Nunito+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@300;400;500&amp;display=swap');

@@ -4,7 +4,8 @@ private gitdir validation, --pin re-verification, reftable, detached .agentic
 filtering, hidden skip-worktree/assume-unchanged edits, submodules, user
 status config, index untouched by inspection, carrier-keyed explicit holds,
 git resolved through PATH, relative worktree paths, changes during the
-phase-2 fetch), one or more per gate or ledger rule. Every case
+phase-2 fetch) and nn-ss (hold-time pins on held detached carriers), one or
+more per gate or ledger rule. Every case
 builds disposable repos with a bare origin under pytest's tmp_path and never
 touches a live checkout. Every subprocess run of the tool goes through a git
 argv shim that logs each git invocation; after every run the shim log must
@@ -932,3 +933,137 @@ def test_retire_returns_with_content_doomed(fx: Fixture) -> None:
     assert (entries[0] / "node_modules" / "pkg" / "index.js").is_file()
     assert not [p for p in fx.registered() if p.startswith(str(trash))]
     assert calls == [str(common)]
+
+
+def _pins(fx: Fixture) -> list:
+    out = git(fx.repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/carrier-pin/").stdout
+    return sorted(out.splitlines())
+
+
+def _ignore_planning(fx: Fixture) -> None:
+    (fx.repo / ".gitignore").write_text(GITIGNORE + "docs/planning/\n")
+    git(fx.repo, "commit", "-q", "-am", "ignore planning")
+    git(fx.repo, "push", "-q", "origin", "main")
+
+
+def _add_planning(wt: Path) -> None:
+    (wt / "docs" / "planning").mkdir(parents=True)
+    (wt / "docs" / "planning" / "x.md").write_text("plan\n")
+
+
+def _delete_branch_everywhere(fx: Fixture, branch: str) -> None:
+    git(fx.repo, "branch", "-D", branch)
+    git(fx.origin, "branch", "-D", branch)
+    git(fx.repo, "fetch", "-q", "--prune", "origin")
+
+
+def _detached_on_pushed_branch(fx: Fixture, name: str, branch: str) -> tuple:
+    wt = fx.add(name, branch=branch)
+    sha = commit(wt, f"{name}.txt")
+    git(wt, "push", "-q", "origin", branch)
+    git(wt, "checkout", "-q", "--detach")
+    return wt, sha
+
+
+# nn. A held detached carrier pins the tip a branch holds, so deleting that
+# branch locally and on origin cannot strand it; it retires once the hold clears.
+def test_nn_held_detached_tip_pinned_survives_branch_deletion(fx: Fixture) -> None:
+    _ignore_planning(fx)
+    wt, sha = _detached_on_pushed_branch(fx, "det-nn", "feature/nn")
+    _add_planning(wt)
+    proc = fx.run(str(wt))
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    pin = f"refs/heads/carrier-pin/det-nn-{sha[:8]}"
+    assert _pins(fx) == [f"{pin} {sha}"]
+    rec = last(fx)
+    assert rec["kind"] == "hold" and rec["reason"].startswith("protected ignored content"), rec
+    assert rec["pinned"] == [pin] and f"pinned={pin}" in proc.stdout
+    _delete_branch_everywhere(fx, "feature/nn")
+    holders = git(fx.repo, "for-each-ref", "--contains", sha, "--format=%(refname)", "refs/heads/", "refs/remotes/")
+    assert holders.stdout.split() == [pin]
+    shutil.rmtree(wt / "docs")
+    proc = fx.run(str(wt))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert not wt.exists() and _pins(fx) == [f"{pin} {sha}"]
+
+
+# oo. An amended carrier pins both the amended tip and the pre-amend commit its
+# branch reflog still holds; a plain re-run retires it after the branch is gone.
+def test_oo_amended_commits_pinned_and_rerun_retires(fx: Fixture) -> None:
+    _ignore_planning(fx)
+    wt = fx.add("det-oo", branch="feature/oo")
+    first = commit(wt, "oo.txt")
+    git(wt, "push", "-q", "origin", "feature/oo")
+    (wt / "oo.txt").write_text("amended\n")
+    git(wt, "commit", "-q", "-a", "--amend", "-m", "amended")
+    amended = git(wt, "rev-parse", "HEAD").stdout.strip()
+    git(wt, "checkout", "-q", "--detach")
+    _add_planning(wt)
+    assert fx.run(str(wt)).returncode == 3
+    expected = sorted(f"refs/heads/carrier-pin/det-oo-{sha[:8]} {sha}" for sha in (first, amended))
+    assert _pins(fx) == expected
+    assert sorted(last(fx)["pinned"]) == [line.split()[0] for line in expected]
+    _delete_branch_everywhere(fx, "feature/oo")
+    shutil.rmtree(wt / "docs")
+    proc = fx.run(str(wt))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert not wt.exists()
+
+
+# pp. No hold-time pin for a commit no ref holds, a commit the base contains,
+# or a branched carrier.
+def test_pp_hold_time_pin_skips_unheld_base_and_branched(fx: Fixture) -> None:
+    _ignore_planning(fx)
+    unheld = fx.add("det-pp1")
+    commit(unheld, "pp1.txt")
+    on_base = fx.add("det-pp2")
+    branched = fx.add("br-pp3", branch="feature/pp3")
+    commit(branched, "pp3.txt")
+    git(branched, "push", "-q", "origin", "feature/pp3")
+    for wt in (unheld, on_base, branched):
+        _add_planning(wt)
+        proc = fx.run(str(wt))
+        assert proc.returncode == 3, proc.stdout + proc.stderr
+        assert "pinned" not in last(fx) and "pinned=" not in proc.stdout
+    assert _pins(fx) == []
+
+
+# qq. An unresolved base excludes nothing: a held detached carrier on the base
+# tip is pinned.
+def test_qq_unresolved_base_pins(fx: Fixture) -> None:
+    _ignore_planning(fx)
+    (fx.repo / "AGENTS.md").write_text("BASE_BRANCH: no-such-base\n")
+    wt = fx.add("det-qq")
+    tip = git(fx.repo, "rev-parse", "main").stdout.strip()
+    _add_planning(wt)
+    assert fx.run(str(wt)).returncode == 3
+    assert _pins(fx) == [f"refs/heads/carrier-pin/det-qq-{tip[:8]} {tip}"]
+
+
+# rr. --dry-run writes no pin; an explicit hold pins; a second hold adds no pin.
+def test_rr_dry_run_explicit_and_repeat_holds(fx: Fixture) -> None:
+    wt, sha = _detached_on_pushed_branch(fx, "det-rr", "feature/rr")
+    assert fx.run("--dry-run", "--hold", "--reason", "r", "--revisit", "e", str(wt)).returncode == 3
+    (wt / "x.out").write_text("o\n")
+    assert fx.run("--dry-run", str(wt)).returncode == 3
+    assert _pins(fx) == [] and not fx.ledger.exists()
+    (wt / "x.out").unlink()
+    proc = fx.run("--hold", "--reason", "server", "--revisit", "QA returns", str(wt))
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    pin = f"refs/heads/carrier-pin/det-rr-{sha[:8]}"
+    assert _pins(fx) == [f"{pin} {sha}"] and last(fx)["pinned"] == [pin] and last(fx)["explicit"] is True
+    assert fx.run("--hold", "--reason", "server", "--revisit", "QA returns", str(wt)).returncode == 3
+    assert _pins(fx) == [f"{pin} {sha}"] and "pinned" not in last(fx)
+
+
+# ss. A pin that cannot be written warns, and the hold is still recorded.
+def test_ss_pin_write_failure_still_holds(fx: Fixture) -> None:
+    wt, _sha = _detached_on_pushed_branch(fx, "det-ss", "feature/ss")
+    git(fx.repo, "branch", "carrier-pin", "main")
+    (wt / "x.out").write_text("o\n")
+    proc = fx.run(str(wt))
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    assert "is held but its ref-held commits were not pinned" in proc.stderr
+    rec = last(fx)
+    assert rec["kind"] == "hold" and "x.out" in rec["reason"] and "pinned" not in rec
+    assert _pins(fx) == []

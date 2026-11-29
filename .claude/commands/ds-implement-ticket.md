@@ -393,7 +393,7 @@ UNPUSHED="$(git -C $EXISTING_WT log origin/$BRANCH_NAME..HEAD --oneline)"
 UNPUSHED_RC=$?
 ```
 
-Empty `EXISTING_WT`: add normally. `UNPUSHED_RC` non-zero: do not reset; follow §Recovery procedure in `worktree-lifecycle.md` and escalate. `DIRTY` non-empty: leave it untouched and escalate. `UNPUSHED` non-empty: push that `HEAD` onto `$BRANCH_NAME` per the Recovery procedure, then escalate. Both empty: `git -C $EXISTING_WT reset --hard origin/$BRANCH_NAME`, then `"$REPO_DIR/bin/ds-retire-carrier" --repo "$REPO" "$EXISTING_WT"` frees `$BRANCH_NAME`; a nonzero exit escalates.
+Empty `EXISTING_WT`: add normally. `UNPUSHED_RC` non-zero: do not reset; follow §Recovery procedure in `worktree-lifecycle.md` and escalate. `DIRTY` non-empty: escalate untouched. `UNPUSHED` non-empty: push `HEAD` to `$BRANCH_NAME` per the Recovery procedure, then escalate. Both empty: `git -C $EXISTING_WT reset --hard origin/$BRANCH_NAME`, then `"$REPO_DIR/bin/ds-retire-carrier" --repo "$REPO" "$EXISTING_WT"` frees `$BRANCH_NAME` (keep it: managed handoff); nonzero escalates.
 
 **BLOCKED with an unpushed commit:** never clean that worktree; record `"$REPO_DIR/bin/ds-retire-carrier" --hold --reason "BLOCKED: unpushed commit" --revisit "operator resolves the push rejection" <worktree>`.
 

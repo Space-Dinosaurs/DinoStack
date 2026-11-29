@@ -1729,5 +1729,55 @@ def test_superseded_row_cap_constant_is_gone_from_the_script():
     ), "the superseded row cap was reintroduced as a module-level assignment"
 
 
+# --------------------------------------------------------------------------
+# carrier-pin/* branches: kept unless the base contains their exact commit
+# --------------------------------------------------------------------------
+
+
+def test_carrier_pins_kept_unless_base_contains_exact_commit(tmp_path):
+    # A squash-merged pin with a matching merged PR (L2/L3 would prove it) and
+    # a pin whose content is on main with no PR at all (L4 would prove it) are
+    # both kept; a pin at an ancestor of main is deleted through L1 and
+    # recorded in the ledger. An ordinary squash-merged branch still deletes.
+    repo, pr_path, feat_tip, mc = build_clean_squash(tmp_path)
+    _git(repo, "branch", "carrier-pin/wt-a-" + feat_tip[:8], feat_tip)
+
+    _git(repo, "checkout", "-q", "-b", "side")
+    write_file(repo, "y.txt", "side\n")
+    _git(repo, "add", "y.txt")
+    _git(repo, "commit", "-q", "-m", "add y")
+    side_tip = _rev_parse(repo, "side")
+    _git(repo, "checkout", "-q", "main")
+    squash_merge(repo, "side", "squash side")
+    _git(repo, "branch", "-D", "side")
+    _git(repo, "branch", "carrier-pin/wt-b-" + side_tip[:8], side_tip)
+
+    on_base = _rev_parse(repo, "main~1")
+    _git(repo, "branch", "carrier-pin/wt-c-" + on_base[:8], on_base)
+    pins = {
+        "squash": "carrier-pin/wt-a-" + feat_tip[:8],
+        "sweep": "carrier-pin/wt-b-" + side_tip[:8],
+        "base": "carrier-pin/wt-c-" + on_base[:8],
+    }
+    prs = json.loads(Path(pr_path).read_text())
+    prs.append({"number": 2, "headRefName": pins["squash"], "headRefOid": feat_tip, "mergeCommit": {"oid": mc}})
+    Path(pr_path).write_text(json.dumps(prs))
+
+    proc = run_prune(repo, pr_data=pr_path, dry_run=False)
+    assert proc.returncode == 0, proc.stderr
+    result = outcomes(proc.stdout)
+    assert result[pins["squash"]] == "SKIP_CARRIER_PIN", proc.stdout
+    assert result[pins["sweep"]] == "SKIP_CARRIER_PIN", proc.stdout
+    assert result[pins["base"]] == "DELETE via L1", proc.stdout
+    assert result["feat"] == "DELETE via L2", proc.stdout
+    assert "  SKIP_CARRIER_PIN: 2" in proc.stdout
+
+    left = _git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/").stdout.split()
+    assert pins["squash"] in left and pins["sweep"] in left and pins["base"] not in left
+    ledger = (repo / ".agentic" / "branch-prune-ledger.txt").read_text().splitlines()
+    assert f"{pins['base']} {on_base}" in ledger
+    assert not any(line.startswith((pins["squash"], pins["sweep"])) for line in ledger)
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))

@@ -141,11 +141,11 @@ A carrier is any linked checkout created for one job. Its purpose, not its path,
 
 **Completion event (every purpose).** A carrier's work is complete when the review gates on its output have returned, or the work is abandoned, and its agent will be sent no further work. An agent stopping is not completion - it can be resumed after it returns - and ticket close and PR merge are never the trigger.
 
-**Disposition.** At completion run `ds-retire-carrier <path>`. It removes the checkout only, never the branch, and only when it is unlocked, clean (no skip-worktree or assume-unchanged path hiding edits), has no git operation in progress, holds no protected ignored content (authored `.agentic/` files including `.agentic/evidence/`, `docs/planning/`, `.env*`, `*.local`; detached checkouts use the strict allowlist, which the primary checkout's `.agentic/config.json` `worktree_cleanup_strict_allowlist` can extend but never past that protected list, including inside a directory a pattern matches), contains no other registered worktree or nested repository, and every commit named by anything that dies with its private gitdir (its HEAD and other `*_HEAD` files, its per-worktree refs, its reflogs; one that cannot be parsed holds) stays pinned after removal by a local branch, a branch reflog, or a live origin branch tip. Otherwise it records a hold - path, owner, reason, revisit event - in the primary checkout's `.agentic/worktree-cleanup-skips.jsonl`. A harness-locked checkout is held; measurements disagree on whether the harness releases its lock when the agent returns or when the session ends, so re-run at `/ds-wrap` Step 5 or the next session start.
+**Disposition.** At completion run `ds-retire-carrier <path>`. It removes the checkout only, never the branch, and only when it is unlocked, clean (no skip-worktree or assume-unchanged path hiding edits), has no git operation in progress, holds no protected ignored content (authored `.agentic/` files including `.agentic/evidence/`, `docs/planning/`, `.env*`, `*.local`; detached checkouts use the strict allowlist, which the primary checkout's `.agentic/config.json` `worktree_cleanup_strict_allowlist` can extend but never past that protected list, including inside a directory a pattern matches), contains no other registered worktree or nested repository, and every commit named by anything that dies with its private gitdir (its HEAD and other `*_HEAD` files, its per-worktree refs, its reflogs; one that cannot be parsed holds) stays pinned after removal by a local branch, a branch reflog, or a live origin branch tip. Otherwise it records a hold - path, owner, reason, revisit event - in the primary checkout's `.agentic/worktree-cleanup-skips.jsonl`. Before it records a hold on a detached checkout (automatic or `--hold`, never under `--dry-run`), it pins on `carrier-pin/*` each of those commits that a local branch, a branch reflog or an `origin/*` remote-tracking ref holds at that moment and neither the resolved base nor an existing pin contains, and lists them under the record's `pinned`; deleting that branch later cannot strand the checkout. A commit no ref holds is not pinned this way; that stays `--pin`'s job. A harness-locked checkout is held; measurements disagree on whether the harness releases its lock when the agent returns or when the session ends, so re-run at `/ds-wrap` Step 5 or the next session start.
 
-**Releasing holds.** Holds belong to the repo's conductor role; the recorded owner is for audit. Any conductor in the repo may re-run a hold: an automatic hold is re-evaluated against live state on every run. An explicit hold (`--hold`, for what the tool cannot see: a live process, a pending consumer, a planned resume, unknown ownership, a path dependency) is honored until a re-run passes `--release`, which a conductor passes only after observing its revisit event. Unpinned commits are released by pushing or merging them, or by `--pin`, which keeps them on a local `carrier-pin/*` branch. Protected content, evidence included, is released by copying or deleting it after its consumer has read it. `/ds-wrap` Step 5 and the session-start preflight list open holds with `ds-retire-carrier --list-holds`. One hold per path: a blanket "preserve every worktree" instruction is not a hold - narrow it to per-path holds after checking what each path preserves.
+**Releasing holds.** Holds belong to the repo's conductor role; the recorded owner is for audit. Any conductor in the repo may re-run a hold: an automatic hold is re-evaluated against live state on every run. An explicit hold (`--hold`, for what the tool cannot see: a live process, a pending consumer, a planned resume, unknown ownership, a path dependency) is honored until a re-run passes `--release`, which a conductor passes only after observing its revisit event. Unpinned commits are released by pushing or merging them, or by `--pin`, which keeps them on a local `carrier-pin/*` branch. A `carrier-pin/*` branch stays until the base contains its exact commit or it is released by hand (§Branch prune). Protected content, evidence included, is released by copying or deleting it after its consumer has read it. `/ds-wrap` Step 5 and the session-start preflight list open holds with `ds-retire-carrier --list-holds`. One hold per path: a blanket "preserve every worktree" instruction is not a hold - narrow it to per-path holds after checking what each path preserves.
 
-**Branch deletion is a separate step with its own proof** - Phase 8's ancestor-of-live-origin check, the fan-out's ancestor-of-`$FEATURE_BRANCH` check, or `bin/ds-branch-prune`. No cleanup step deletes a branch because a PR merged; the merge command's `--delete-branch` belongs to the merge protocol, not this contract. Never force-remove, unlock a live checkout, or bulk-prune.
+**Branch deletion is a separate step with its own proof** - Phase 8's ancestor-of-live-origin check, the fan-out's ancestor-of-`$FEATURE_BRANCH` check, or `bin/ds-branch-prune`. No cleanup step deletes a branch because a PR merged; the merge command's `--delete-branch` belongs to the merge protocol, not this contract. To free a branch from a checkout that must stay, use the managed handoff: `git -C <path> checkout --detach`, then `ds-retire-carrier <path>`; it retires the checkout or holds it with the branch's commits pinned, so a later merge, server-side branch deletion or prune cannot strand it. Never force-remove, unlock a live checkout, or bulk-prune.
 
 **Exempt:** scratch an agent creates and discards within one step, holding only copies (the Skeptic's scratch checkout, `/ds-wrap` Part G's knowledge-commit worktree), follows its own procedure.
 
@@ -697,7 +697,11 @@ HEAD**. `disposition_for` reports it as `SKIP_UNREFERENCED_COMMIT`,
 refused by the same work-preserving discipline as `SKIP_UNPROVEN`. **A
 leftover reaches this disposition only when `head_reachable` fails** - no
 local branch or `origin/*` ref contains its HEAD (see §Crash paths
-above), so this worktree may hold the sole copy of the work. Auto-deleting an entry in this disposition is never
+above), so this worktree may hold the sole copy of the work. A checkout
+held while detached keeps its ref-held commits on hold-time pins
+(§Carrier lifecycle by purpose), so deleting its branch afterwards does not
+send it here; one first held or swept after its branch is gone still
+lands here. Auto-deleting an entry in this disposition is never
 acceptable; the one removal path is the operator-invoked `--archive-unproven`,
 which bundles that HEAD first (§The unproven class above).
 
@@ -829,12 +833,21 @@ and `.agentic/ds-153-plan.md` (DS-153) for the full normative predicate.
 Every branch's outcome additionally routes through
 `disposition_for_orphan_branch()` (`bin/tests/worktree_model.py`) so this
 script and every other branch-deletion caller share one normative
-ELIGIBLE/`SKIP_PR_MERGED_UNPROVEN` definition rather than two representations
-that can silently disagree - see that module's docstring. A bare
+ELIGIBLE/`SKIP_CARRIER_PIN`/`SKIP_PR_MERGED_UNPROVEN` definition rather than
+two representations that can silently disagree - see that module's docstring. A bare
 `pr_state == "MERGED"` alone is never sufficient: reaching the PR-state check
 means ancestry and content-subsumption were both already inconclusive, so
 `disposition_for_orphan_branch` resolves it to the terminal
 `SKIP_PR_MERGED_UNPROVEN`, not `ELIGIBLE`.
+
+**Carrier pins.** A `carrier-pin/*` branch resolves `SKIP_CARRIER_PIN`
+unless the base contains its exact commit (L1); L2-L4 never run for it,
+because a squash-equivalent patch on the base does not keep the pinned
+commit ID reachable. Pins written by the sweep, by `--pin` and at hold time
+are treated alike, so they accumulate until released. Release one by hand
+only after verifying an independent exact ref
+(`git for-each-ref --contains <sha>`), a verified bundle covering the
+commit, or an operator decision to drop it, then `git branch -D <pin>`.
 
 ```bash
 if command -v ds-branch-prune >/dev/null 2>&1; then
