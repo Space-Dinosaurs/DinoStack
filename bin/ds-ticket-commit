@@ -43,7 +43,7 @@
 #        checkout cleanup acts on: I a directory -> the branch lookup
 #        (bin/ds-resolve-worktree); else non-empty W -> W; else the lookup.
 #        TIP is origin's live tip of B (`ls-remote` after `fetch origin B`).
-#        An explicit W that is R prints the `none` breadcrumb; one that is
+#        An explicit W that is R prints a `none` breadcrumb; one that is
 #        missing, in another repository, unregistered, or the primary
 #        checkout is a MISMATCH; HEAD equal to TIP, on any branch or
 #        detached, is retired; attached to B, or with TIP or local B an
@@ -68,16 +68,17 @@
 #   1 push failed or unverified (a carrier worktree gets an explicit
 #   "BLOCKED: unpushed commit" hold; on the sequential path the branch is
 #   checked out in R itself and no hold is recorded), or an explicit W
-#   carries commits origin's B lacks (same hold); 4 pushed and verified, but
-#   the explicit W is a MISMATCH - nothing retired; 2 usage error or R
+#   is on B or ahead of it but not at origin's tip (same hold); 4 pushed
+#   and verified, but the explicit W is a MISMATCH - nothing retired;
+#   2 usage error or R
 #   not enterable; 3 feature commit failed - files were passed while the
 #   commit checkout is not on the PR branch, `git add` failed (an unmatched
 #   pathspec aborts the whole add), or the commit failed with changes
 #   staged (a rejecting hook, missing identity, or a git error) - nothing
 #   pushed, nothing retired.
 #   A worktree that ds-retire-carrier holds (its exit 3) prints a
-#   `[phase: worktree-cleanup | HELD | ...]` line and never changes the
-#   exit code.
+#   `[phase: worktree-cleanup | HELD | ...]` line, keeps its recorded hold,
+#   and never changes the exit code (0 after a verified push).
 #   Every exit appends one `step_outcome` event (scripts/lib/step-outcome.sh,
 #   resolved from R, or the current directory before --repo parses), step
 #   implement-ticket/phase-8, data.branch = B (no ticket flag exists, so
@@ -325,7 +326,10 @@ if [ "$FEATURE_COMMIT_FAILED" != "true" ] && [ -n "$WORKTREE_PATH" ] \
   MISMATCH_REASON=""
   if [ -z "$W_REAL" ]; then
     MISMATCH_REASON="missing"
-  elif [ "$W_REAL" != "$REPO_REAL" ]; then
+  elif [ "$W_REAL" = "$REPO_REAL" ]; then
+    echo "[phase: worktree-cleanup | none | branch=$BRANCH_NAME | path=$REPO is the project checkout, not a carrier]"
+    W_REAL=""
+  else
     W_COMMON=$(cd "$W_REAL" && W_GCD=$(git rev-parse --git-common-dir 2>/dev/null) && cd "$W_GCD" && pwd -P)
     REPO_COMMON=$(cd "$REPO_REAL" && R_GCD=$(git rev-parse --git-common-dir 2>/dev/null) && cd "$R_GCD" && pwd -P)
     if [ -z "$W_COMMON" ] || [ "$W_COMMON" != "$REPO_COMMON" ]; then
@@ -418,7 +422,7 @@ if [ "$FEATURE_COMMIT_FAILED" = "true" ]; then
   commit_exit 3 commit_failed "$REPO"
 fi
 if [ "$PUSH_VERIFIED" = "true" ] && [ "$CLEANUP_RESULT" = "blocked" ]; then
-  echo "[phase: ticket-commit | push=verified | worktree=BLOCKED | branch=$BRANCH_NAME] the worktree holds commits origin's $BRANCH_NAME lacks; treat as BLOCKED (unpushed commit)."
+  echo "[phase: ticket-commit | push=verified | worktree=BLOCKED | branch=$BRANCH_NAME] the worktree is on or ahead of $BRANCH_NAME but not at origin's tip, so it was held, not retired; treat as BLOCKED."
   commit_exit 1 push_failed "$REPO"
 fi
 if [ "$PUSH_VERIFIED" = "true" ] && [ "$CLEANUP_RESULT" = "mismatch" ]; then

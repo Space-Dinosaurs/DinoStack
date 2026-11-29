@@ -529,7 +529,7 @@ assert $? "scenario 17: no hold recorded on the other checkout"
 
 # Scenario 18: an explicit W that fails validation after a verified push ->
 # MISMATCH, exit 4, no worktree, ref or hold changed.
-for CASE in missing foreign unrelated behind; do
+for CASE in missing foreign unrelated behind unregistered primary; do
   echo ""
   echo "== Scenario 18 ($CASE): explicit W fails validation -> MISMATCH, exit 4, nothing changed =="
   REPON="$(build_repo "scenario18-$CASE")"
@@ -541,6 +541,7 @@ for CASE in missing foreign unrelated behind; do
   git -C "$REPON" push -q -u origin "$BRANCHN"
   WN="$REPON/.claude/worktrees/wt18"
   OTHER_REPO=""
+  RUN_REPO="$REPON"
   case "$CASE" in
     missing) ;;
     foreign)
@@ -553,15 +554,28 @@ for CASE in missing foreign unrelated behind; do
       git -C "$REPON" worktree add -q --detach "$WN" main ;;
     behind)
       git -C "$REPON" worktree add -q --detach "$WN" "$BRANCHN~1" ;;
+    unregistered)
+      WN="$REPON/.claude/worktrees/attached/sub"
+      mkdir -p "$WN" ;;
+    primary)
+      RUN_REPO="$REPON/.claude/worktrees/project"
+      git -C "$REPON" worktree add -q "$RUN_REPO" -b project-checkout
+      WN="$REPON" ;;
   esac
   BEFORE="$(repo_state "$REPON")"
   [ -n "$OTHER_REPO" ] && OTHER_BEFORE="$(repo_state "$OTHER_REPO")"
-  OUTN="$(run_block "$REPON" "$BRANCHN" --worktree-path "$WN" 2>&1)"
+  OUTN="$(run_block "$RUN_REPO" "$BRANCHN" --worktree-path "$WN" 2>&1)"
   RCN=$?
   [ "$RCN" -eq 4 ]
   assert $? "scenario 18 ($CASE): CLI exits 4, got $RCN"
-  echo "$OUTN" | grep -q "\[phase: worktree-cleanup | MISMATCH | path=$WN | reason="
-  assert $? "scenario 18 ($CASE): MISMATCH line names W"
+  case "$CASE" in
+    missing|unregistered) WANT="reason=$CASE" ;;
+    foreign) WANT="reason=foreign-repo" ;;
+    primary) WANT="reason=primary-checkout" ;;
+    *) WANT="reason=HEAD " ;;
+  esac
+  echo "$OUTN" | grep -qF "[phase: worktree-cleanup | MISMATCH | path=$WN | $WANT"
+  assert $? "scenario 18 ($CASE): MISMATCH line names W and $WANT"
   [ "$(repo_state "$REPON")" = "$BEFORE" ]
   assert $? "scenario 18 ($CASE): worktrees, refs and holds unchanged"
   if [ -n "$OTHER_REPO" ]; then
@@ -649,6 +663,19 @@ RC21=$?
 assert $? "scenario 21: CLI exits 0, got $RC21"
 echo "$OUT21" | grep -q "\[phase: worktree-cleanup | none | branch=$BRANCH21"
 assert $? "scenario 21: none breadcrumb printed"
+REPO21M="$(build_repo scenario21m)"
+BRANCH21M="feature/scenario-21m"
+git -C "$REPO21M" branch "$BRANCH21M"
+git -C "$REPO21M" push -q -u origin "$BRANCH21M"
+OUT21M="$(run_block "$REPO21M" "$BRANCH21M" --worktree-path "$REPO21M" 2>&1)"
+RC21M=$?
+[ "$RC21M" -eq 0 ]
+assert $? "scenario 21 (\$REPO on main): CLI exits 0, got $RC21M"
+echo "$OUT21M" | grep -qF "[phase: worktree-cleanup | none | branch=$BRANCH21M | path=$REPO21M is the project checkout"
+assert $? "scenario 21 (\$REPO on main): none breadcrumb names the project checkout"
+echo "$OUT21M" | grep -q "checked out in"
+[ $? -ne 0 ]
+assert $? "scenario 21 (\$REPO on main): never claims the branch is checked out in \$REPO"
 
 # --------------------------------------------------------------------------
 # Summary

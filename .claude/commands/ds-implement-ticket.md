@@ -536,7 +536,7 @@ Closes [TICKET_PREFIX]-NNN" \
   -- [specific files]
 ```
 
-Exit **0** pushed, worktree retired (`HELD`: kept); **1** push unverified, or unpushed worktree commits (`BLOCKED: unpushed commit` hold; `ERROR: BLOCKED hold NOT recorded`: record it by hand); **2** usage; **3** commit failed (wrong branch, bad pathspec, a hook); **4** pushed, `--worktree-path` rejected, nothing retired: report the `MISMATCH` line, then Phase 9; **127** no script. Other non-zero exits stop Phase 8: report BLOCKED with output.
+Exit **0** pushed, worktree retired (`HELD`: kept, hold recorded); **1** push unverified, or unpushed worktree commits (`BLOCKED: unpushed commit` hold; `ERROR: BLOCKED hold NOT recorded`: record by hand); **2** usage; **3** commit failed (wrong branch, bad pathspec, a hook); **4** pushed, `--worktree-path` rejected, nothing retired: report `MISMATCH`, then Phase 9; **127** no script. Other non-zero exits stop Phase 8: report BLOCKED with output.
 
 **Telemetry commit:** the script adds the `Developer:` and `Signed-off-by:` trailers and, when `commit_telemetry` is on and identity is confirmed, a `chore(telemetry):` commit of `.agentic/session-log/<developer_id>.jsonl` on the PR branch.
 
