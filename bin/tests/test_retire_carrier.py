@@ -4,7 +4,7 @@ private gitdir validation, --pin re-verification, reftable, detached .agentic
 filtering, hidden skip-worktree/assume-unchanged edits, submodules, user
 status config, index untouched by inspection, carrier-keyed explicit holds,
 git resolved through PATH, relative worktree paths, changes during the
-phase-2 fetch) and nn-ss (hold-time pins on held detached carriers), one or
+phase-2 fetch) and nn-tt (hold-time pins on held detached carriers), one or
 more per gate or ledger rule. Every case
 builds disposable repos with a bare origin under pytest's tmp_path and never
 touches a live checkout. Every subprocess run of the tool goes through a git
@@ -1063,7 +1063,43 @@ def test_ss_pin_write_failure_still_holds(fx: Fixture) -> None:
     (wt / "x.out").write_text("o\n")
     proc = fx.run(str(wt))
     assert proc.returncode == 3, proc.stdout + proc.stderr
-    assert "is held but its ref-held commits were not pinned" in proc.stderr
+    assert "is held but not all of its ref-held commits were pinned" in proc.stderr
     rec = last(fx)
     assert rec["kind"] == "hold" and "x.out" in rec["reason"] and "pinned" not in rec
     assert _pins(fx) == []
+
+
+# tt. A pin write that fails after an earlier pin succeeded still records the
+# pin that exists, in the ledger and on the HELD line.
+def test_tt_partial_pin_failure_records_written_pins(fx: Fixture, capsys) -> None:
+    wt = fx.add("det-tt", branch="feature/tt")
+    commit(wt, "tt.txt")
+    (wt / "tt.txt").write_text("amended\n")
+    git(wt, "commit", "-q", "-a", "--amend", "-m", "amended")
+    git(wt, "checkout", "-q", "--detach")
+    (wt / "x.out").write_text("o\n")
+    tool = _load("ds_retire_carrier_for_test", TOOL)
+    real_run = tool._run
+    writes = []
+
+    def second_update_ref_fails(args, *rest, **kwargs):
+        if "update-ref" in args:
+            writes.append(args)
+            if len(writes) == 2:
+                return subprocess.CompletedProcess(args, 1, "", "fatal: forced failure")
+        return real_run(args, *rest, **kwargs)
+
+    tool._run = second_update_ref_fails
+    cwd = os.getcwd()
+    os.chdir(fx.tmp)
+    try:
+        rc = tool.main([str(wt)])
+    finally:
+        os.chdir(cwd)
+    out = capsys.readouterr()
+    assert rc == 3 and len(writes) == 2, (rc, writes)
+    written = [line.split()[0] for line in _pins(fx)]
+    assert written == [writes[0][writes[0].index("update-ref") + 1]], (written, writes)
+    assert last(fx)["kind"] == "hold" and last(fx)["pinned"] == written
+    assert f"pinned={written[0]}" in out.out
+    assert "not all of its ref-held commits were pinned" in out.err

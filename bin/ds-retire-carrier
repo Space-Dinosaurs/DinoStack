@@ -61,7 +61,7 @@ Public API (CLI):
   lists them under `pinned` and the HELD line as `pinned=`, so a later
   deletion of that branch cannot strand the carrier. A commit no ref holds
   is left to `--pin`. A pin that cannot be written prints a WARNING and the
-  hold is still recorded (exit 3).
+  hold is still recorded (exit 3), listing any pins written before it.
 
   Never: branch deletion, unlock, `--force`, prune, push. The only ref it
   writes is a `carrier-pin/*` branch, under `--pin` or as a hold-time pin.
@@ -552,8 +552,8 @@ def _create_carrier_pins(path: str, primary: str, common: str, candidates: List[
     return created
 
 
-def _ref_tips(cwd: str, prefix: str) -> List[str]:
-    proc = _git(["for-each-ref", "--format=%(objectname)", prefix], cwd)
+def _ref_tips(cwd: str, prefix: str, field: str = "objectname") -> List[str]:
+    proc = _git(["for-each-ref", f"--format=%({field})", prefix], cwd)
     if proc.returncode != 0:
         raise Hold(f"pin check failed: cannot list {prefix}", REVISIT["unpinned"], proc.stderr.strip())
     return [line for line in proc.stdout.split() if line]
@@ -585,15 +585,22 @@ def _hold_time_pins(path: str, primary: str, common: str, head: Optional[str]) -
 
 
 def _pin_while_held(path: str, primary: str, common: str, entry: Dict) -> List[str]:
+    """Returns every carrier-pin ref this call created, including those
+    written before a later pin failed."""
     if entry.get("branch") is not None:
         return []
+    before: Set[str] = set()
     try:
+        before = set(_ref_tips(primary, "refs/heads/carrier-pin/", "refname"))
         return _hold_time_pins(path, primary, common, entry.get("head"))
     except (Hold, OSError) as exc:
         detail = f"{exc.reason}: {exc.stderr}" if isinstance(exc, Hold) and exc.stderr else str(exc)
-        print(f"WARNING: worktree {path} is held but its ref-held commits were not pinned ({detail})",
+        print(f"WARNING: worktree {path} is held but not all of its ref-held commits were pinned ({detail})",
               file=sys.stderr)
-        return []
+        try:
+            return sorted(set(_ref_tips(primary, "refs/heads/carrier-pin/", "refname")) - before)
+        except Hold:
+            return []
 
 
 def _recheck_candidates(path: str, primary: str, gitdir: str, head: Optional[str], proven: List[str]) -> None:
