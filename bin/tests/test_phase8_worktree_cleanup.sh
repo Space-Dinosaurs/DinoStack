@@ -268,6 +268,9 @@ assert rec['kind'] == 'hold' and rec['explicit'] and 'wt6' in rec['path'], rec
 assert rec['reason'] == 'BLOCKED: unpushed commit', rec
 " "$REPO6/.agentic/worktree-cleanup-skips.jsonl"
 assert $? "scenario 6: explicit BLOCKED hold recorded"
+echo "$OUT6" | grep -q "BLOCKED hold NOT recorded"
+[ $? -ne 0 ]
+assert $? "scenario 6: no 'hold NOT recorded' ERROR when the hold was recorded"
 
 # --------------------------------------------------------------------------
 # Scenario 7: feature commit from file arguments on the sequential path
@@ -482,6 +485,220 @@ echo "$OUT16" | grep -q "feature-commit=skipped | reason=nothing to commit"
 assert $? "scenario 16: reported as nothing to commit"
 echo "$OUT16" | grep -q "push=verified"
 assert $? "scenario 16: push verified"
+
+# --------------------------------------------------------------------------
+# Scenarios 17-21: an explicit --worktree-path W is the checkout cleanup acts
+# on, matched to the ticket by its exact HEAD against origin's live tip.
+# --------------------------------------------------------------------------
+# Worktrees, refs and hold ledger of a repo: equal before and after = untouched.
+repo_state() {
+  git -C "$1" worktree list --porcelain
+  git -C "$1" for-each-ref --format='%(refname) %(objectname)'
+  cat "$1/.agentic/worktree-cleanup-skips.jsonl" 2>/dev/null
+}
+
+echo ""
+echo "== Scenario 17: explicit detached W at origin's tip, lagging local branch elsewhere -> W retired, exit 1 =="
+REPO17="$(build_repo scenario17)"
+BRANCH17="feature/scenario-17"
+git -C "$REPO17" worktree add -q "$REPO17/.claude/worktrees/other17" -b "$BRANCH17"
+git -C "$REPO17" push -q -u origin "$BRANCH17"
+LAG17="$(git -C "$REPO17" rev-parse "refs/heads/$BRANCH17")"
+W17="$REPO17/.claude/worktrees/wt17"
+git -C "$REPO17" worktree add -q --detach "$W17" "$BRANCH17"
+echo detached > "$W17/detached.txt"
+git -C "$W17" add detached.txt
+git -C "$W17" commit -q -m "feat: detached commit"
+git -C "$W17" push -q origin "HEAD:refs/heads/$BRANCH17"
+OUT17="$(run_block "$REPO17" "$BRANCH17" --worktree-path "$W17" 2>&1)"
+RC17=$?
+[ "$RC17" -eq 1 ]
+assert $? "scenario 17: CLI exits 1 (the lagging local branch does not push), got $RC17"
+echo "$OUT17" | grep -q "\[phase: worktree-cleanup | branch=$BRANCH17 | path=.*/wt17\]"
+assert $? "scenario 17: W reported retired"
+[ ! -d "$W17" ]
+assert $? "scenario 17: W removed"
+[ -d "$REPO17/.claude/worktrees/other17" ]
+assert $? "scenario 17: the checkout holding the branch is untouched"
+[ "$(git -C "$REPO17" rev-parse "refs/heads/$BRANCH17" 2>/dev/null)" = "$LAG17" ]
+assert $? "scenario 17: local branch untouched"
+python3 -c "
+import json, os, sys
+p = sys.argv[1]
+recs = [json.loads(l) for l in open(p).read().splitlines() if l.strip()] if os.path.exists(p) else []
+assert not [r for r in recs if r.get('kind') == 'hold' and 'other17' in r.get('path', '')], recs
+" "$REPO17/.agentic/worktree-cleanup-skips.jsonl"
+assert $? "scenario 17: no hold recorded on the other checkout"
+
+# Scenario 18: an explicit W that fails validation after a verified push ->
+# MISMATCH, exit 4, no worktree, ref or hold changed.
+for CASE in missing foreign unrelated behind unregistered primary; do
+  echo ""
+  echo "== Scenario 18 ($CASE): explicit W fails validation -> MISMATCH, exit 4, nothing changed =="
+  REPON="$(build_repo "scenario18-$CASE")"
+  BRANCHN="feature/scenario-18-$CASE"
+  git -C "$REPON" worktree add -q "$REPON/.claude/worktrees/attached" -b "$BRANCHN"
+  echo one > "$REPON/.claude/worktrees/attached/one.txt"
+  git -C "$REPON/.claude/worktrees/attached" add one.txt
+  git -C "$REPON/.claude/worktrees/attached" commit -q -m "feat: one"
+  git -C "$REPON" push -q -u origin "$BRANCHN"
+  WN="$REPON/.claude/worktrees/wt18"
+  OTHER_REPO=""
+  RUN_REPO="$REPON"
+  case "$CASE" in
+    missing) ;;
+    foreign)
+      OTHER_REPO="$(build_repo "scenario18-foreign-other")"
+      WN="$OTHER_REPO/.claude/worktrees/wt18"
+      git -C "$OTHER_REPO" worktree add -q --detach "$WN" main ;;
+    unrelated)
+      git -C "$REPON" worktree add -q --detach "$WN" "$BRANCHN"
+      git -C "$REPON" worktree remove "$WN"
+      git -C "$REPON" worktree add -q --detach "$WN" main ;;
+    behind)
+      git -C "$REPON" worktree add -q --detach "$WN" "$BRANCHN~1" ;;
+    unregistered)
+      WN="$REPON/.claude/worktrees/attached/sub"
+      mkdir -p "$WN" ;;
+    primary)
+      RUN_REPO="$REPON/.claude/worktrees/project"
+      git -C "$REPON" worktree add -q "$RUN_REPO" -b project-checkout
+      WN="$REPON" ;;
+  esac
+  BEFORE="$(repo_state "$REPON")"
+  [ -n "$OTHER_REPO" ] && OTHER_BEFORE="$(repo_state "$OTHER_REPO")"
+  OUTN="$(run_block "$RUN_REPO" "$BRANCHN" --worktree-path "$WN" 2>&1)"
+  RCN=$?
+  [ "$RCN" -eq 4 ]
+  assert $? "scenario 18 ($CASE): CLI exits 4, got $RCN"
+  case "$CASE" in
+    missing|unregistered) WANT="reason=$CASE" ;;
+    foreign) WANT="reason=foreign-repo" ;;
+    primary) WANT="reason=primary-checkout" ;;
+    *) WANT="reason=HEAD " ;;
+  esac
+  echo "$OUTN" | grep -qF "[phase: worktree-cleanup | MISMATCH | path=$WN | $WANT"
+  assert $? "scenario 18 ($CASE): MISMATCH line names W and $WANT"
+  [ "$(repo_state "$REPON")" = "$BEFORE" ]
+  assert $? "scenario 18 ($CASE): worktrees, refs and holds unchanged"
+  if [ -n "$OTHER_REPO" ]; then
+    [ "$(repo_state "$OTHER_REPO")" = "$OTHER_BEFORE" ]
+    assert $? "scenario 18 ($CASE): the other repository unchanged"
+  fi
+done
+
+echo ""
+echo "== Scenario 18 (re-added locked): W re-added on the branch at origin's tip and locked -> HELD =="
+REPO18L="$(build_repo scenario18-locked)"
+BRANCH18L="feature/scenario-18-locked"
+W18L="$REPO18L/.claude/worktrees/wt18"
+git -C "$REPO18L" worktree add -q "$W18L" -b "$BRANCH18L"
+git -C "$REPO18L" push -q -u origin "$BRANCH18L"
+git -C "$REPO18L" worktree remove "$W18L"
+git -C "$REPO18L" worktree add -q -B "$BRANCH18L" "$W18L" "origin/$BRANCH18L"
+git -C "$REPO18L" worktree lock "$W18L"
+OUT18L="$(run_block "$REPO18L" "$BRANCH18L" --worktree-path "$W18L" 2>&1)"
+echo "$OUT18L" | grep -q "\[phase: worktree-cleanup | HELD | branch=$BRANCH18L"
+assert $? "scenario 18 (re-added locked): HELD by the lock gate"
+[ -d "$W18L" ] && git -C "$REPO18L" show-ref --verify --quiet "refs/heads/$BRANCH18L"
+assert $? "scenario 18 (re-added locked): W and the branch kept"
+git -C "$REPO18L" worktree unlock "$W18L" >/dev/null 2>&1 || true
+
+echo ""
+echo "== Scenario 19: explicit detached W ahead of the pushed branch -> BLOCKED hold, exit 1 =="
+REPO19="$(build_repo scenario19)"
+BRANCH19="feature/scenario-19"
+git -C "$REPO19" branch "$BRANCH19"
+git -C "$REPO19" push -q -u origin "$BRANCH19"
+W19="$REPO19/.claude/worktrees/wt19"
+git -C "$REPO19" worktree add -q --detach "$W19" "$BRANCH19"
+echo unpushed > "$W19/unpushed.txt"
+git -C "$W19" add unpushed.txt
+git -C "$W19" commit -q -m "feat: unpushed"
+OUT19="$(run_block "$REPO19" "$BRANCH19" --worktree-path "$W19" 2>&1)"
+RC19=$?
+[ "$RC19" -eq 1 ]
+assert $? "scenario 19: CLI exits 1, got $RC19"
+echo "$OUT19" | grep -q "push=verified | worktree=BLOCKED"
+assert $? "scenario 19: BLOCKED reported after a verified push"
+[ -d "$W19" ]
+assert $? "scenario 19: W kept"
+python3 -c "
+import json, sys
+rec = json.loads(open(sys.argv[1]).read().splitlines()[-1])
+assert rec['kind'] == 'hold' and rec['explicit'] and 'wt19' in rec['path'], rec
+assert rec['reason'] == 'BLOCKED: unpushed commit', rec
+" "$REPO19/.agentic/worktree-cleanup-skips.jsonl"
+assert $? "scenario 19: explicit BLOCKED hold recorded for W"
+echo "$OUT19" | grep -q "BLOCKED hold NOT recorded"
+[ $? -ne 0 ]
+assert $? "scenario 19: no 'hold NOT recorded' ERROR when the hold was recorded"
+
+echo ""
+echo "== Scenario 20: empty --worktree-path and --integration-worktree use the branch lookup =="
+REPO20="$(build_repo scenario20)"
+BRANCH20="feature/scenario-20"
+git -C "$REPO20" worktree add -q "$REPO20/.claude/worktrees/wt20" -b "$BRANCH20"
+git -C "$REPO20" push -q -u origin "$BRANCH20"
+run_block "$REPO20" "$BRANCH20" --worktree-path "" >/dev/null 2>&1
+RC20=$?
+[ "$RC20" -eq 0 ] && [ ! -d "$REPO20/.claude/worktrees/wt20" ]
+assert $? "scenario 20: empty W -> lookup retires the branch's worktree, exit 0, got $RC20"
+REPO20I="$(build_repo scenario20i)"
+BRANCH20I="feature/scenario-20i"
+I20="$REPO20I/.claude/worktrees/integration"
+git -C "$REPO20I" worktree add -q "$I20" -b "$BRANCH20I"
+git -C "$REPO20I" push -q -u origin "$BRANCH20I"
+OUT20I="$(run_block "$REPO20I" "$BRANCH20I" --integration-worktree "$I20" \
+  --worktree-path "$REPO20I/.claude/worktrees/absent" 2>&1)"
+RC20I=$?
+[ "$RC20I" -eq 0 ] && [ ! -d "$I20" ]
+assert $? "scenario 20: integration worktree -> lookup retires it, exit 0, got $RC20I"
+echo "$OUT20I" | grep -q "MISMATCH"
+[ $? -ne 0 ]
+assert $? "scenario 20: W is not validated when I is a directory"
+
+echo ""
+echo "== Scenario 21: explicit W is \$REPO -> none breadcrumb =="
+REPO21="$(build_repo scenario21)"
+BRANCH21="feature/scenario-21"
+git -C "$REPO21" checkout -q -b "$BRANCH21"
+OUT21="$(run_block "$REPO21" "$BRANCH21" --worktree-path "$REPO21" 2>&1)"
+RC21=$?
+[ "$RC21" -eq 0 ]
+assert $? "scenario 21: CLI exits 0, got $RC21"
+echo "$OUT21" | grep -q "\[phase: worktree-cleanup | none | branch=$BRANCH21"
+assert $? "scenario 21: none breadcrumb printed"
+REPO21M="$(build_repo scenario21m)"
+BRANCH21M="feature/scenario-21m"
+git -C "$REPO21M" branch "$BRANCH21M"
+git -C "$REPO21M" push -q -u origin "$BRANCH21M"
+OUT21M="$(run_block "$REPO21M" "$BRANCH21M" --worktree-path "$REPO21M" 2>&1)"
+RC21M=$?
+[ "$RC21M" -eq 0 ]
+assert $? "scenario 21 (\$REPO on main): CLI exits 0, got $RC21M"
+echo "$OUT21M" | grep -qF "[phase: worktree-cleanup | none | branch=$BRANCH21M | path=$REPO21M is the project checkout"
+assert $? "scenario 21 (\$REPO on main): none breadcrumb names the project checkout"
+echo "$OUT21M" | grep -q "checked out in"
+[ $? -ne 0 ]
+assert $? "scenario 21 (\$REPO on main): never claims the branch is checked out in \$REPO"
+REPO21R="$(build_repo scenario21r)"
+BRANCH21R="feature/scenario-21r"
+git -C "$REPO21R" checkout -q -b "$BRANCH21R"
+echo ahead > "$REPO21R/ahead.txt"
+git -C "$REPO21R" add ahead.txt
+git -C "$REPO21R" commit -q -m ahead
+printf '#!/bin/sh\nexit 1\n' > "$SCRATCH/scenario21r-origin.git/hooks/pre-receive"
+chmod +x "$SCRATCH/scenario21r-origin.git/hooks/pre-receive"
+OUT21R="$(run_block "$REPO21R" "$BRANCH21R" --worktree-path "$REPO21R" 2>&1)"
+RC21R=$?
+[ "$RC21R" -eq 1 ]
+assert $? "scenario 21 (rejected push): CLI exits 1, got $RC21R"
+echo "$OUT21R" | grep -qF "[phase: worktree-cleanup | none | branch=$BRANCH21R | path=$REPO21R is the project checkout"
+assert $? "scenario 21 (rejected push): none breadcrumb printed"
+echo "$OUT21R" | grep -q "no worktree found"
+[ $? -ne 0 ]
+assert $? "scenario 21 (rejected push): no contradicting no-worktree-found warning"
 
 # --------------------------------------------------------------------------
 # Summary

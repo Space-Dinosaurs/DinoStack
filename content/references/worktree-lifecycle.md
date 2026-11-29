@@ -153,7 +153,7 @@ A carrier is any linked checkout created for one job. Its purpose, not its path,
 
 ## Isolation worktree cleanup commands
 
-Phase 8 of `content/commands/ds-implement-ticket.md` (`bin/ds-ticket-commit`) retires the engineer's checkout right after a verified push, through `ds-retire-carrier` (§Carrier lifecycle by purpose); a push that fails or cannot be verified records an explicit `BLOCKED: unpushed commit` hold instead. Phase 12 (`bin/ds-ticket-finish merge`) retires the ticket's `.agentic/worktrees/<branch>` and `.agentic/worktrees/qa-<branch>` carriers and re-runs this session's automatic holds. Outside that flow the conductor runs the same command at the carrier's completion.
+Phase 8 of `content/commands/ds-implement-ticket.md` (`bin/ds-ticket-commit`) retires the engineer's checkout through `ds-retire-carrier` (§Carrier lifecycle by purpose). A checkout found by branch lookup is retired right after a verified push; a push that fails or cannot be verified records an explicit `BLOCKED: unpushed commit` hold instead. With `--worktree-path` (and no integration worktree) it acts on that exact checkout, never a branch lookup: it retires the checkout only when its HEAD equals origin's live tip of the PR branch, attached or detached, even when this run's own push failed; holds it `BLOCKED: unpushed commit` (exit 1) when the checkout is on the PR branch or descends from origin's tip or the local branch; and otherwise prints a `MISMATCH` line, touches nothing, and exits 4 after a verified push. Phase 12 (`bin/ds-ticket-finish merge`) retires the ticket's `.agentic/worktrees/<branch>` and `.agentic/worktrees/qa-<branch>` carriers and re-runs this session's automatic holds. Outside that flow the conductor runs the same command at the carrier's completion.
 
 If the worktree is still locked, `git worktree remove` will refuse. That
 is expected and safe - it is the correct, permanent outcome for a
@@ -306,18 +306,15 @@ FORM does not.
 git checkout worktree-agent-<id>
 ```
 
-**Why this exists - never simplify it away:** Phase 8's isolation
-worktree cleanup (§Isolation worktree cleanup commands above) finds the
-checkout to retire with `bin/ds-resolve-worktree` from the branch name,
-and that resolver "Does not match detached-HEAD worktrees" (its manifest;
-`scripts/lib/worktree.sh` behind it says the same). Left detached, it
-returns an empty path for THIS worktree on every subsequent lookup, and
-Phase 8 only calls `ds-retire-carrier` when that path is non-empty - so
-retirement silently never runs, not just once. Re-attaching to the
-engineer's own harness branch (`worktree-agent-<id>` - confirmed above to
-survive the detach) restores the resolver's visibility and makes the
-worktree an ordinary, cleanable branch-based entry again before the
-engineer returns.
+**Why this exists - never simplify it away:** left detached, the
+worktree's HEAD is the pushed tweak commit, whose only references are the
+batch branch and its remote-tracking ref. Once the batch merges and that
+branch is deleted, nothing but this checkout references the commit, so
+`ds-retire-carrier` and the evidence-gated sweep keep it rather than lose
+the commit. Re-attaching to the engineer's own harness branch
+(`worktree-agent-<id>` - confirmed above to survive the detach) puts HEAD
+back on a commit that branch holds, making the worktree an ordinary,
+cleanable branch-based entry again before the engineer returns.
 
 The engineer returns the already-landed SHA as confirmation once the
 re-attach completes - there is no separate removal step, since there was
