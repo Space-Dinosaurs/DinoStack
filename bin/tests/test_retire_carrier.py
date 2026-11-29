@@ -965,9 +965,9 @@ def _detached_on_pushed_branch(fx: Fixture, name: str, branch: str) -> tuple:
     return wt, sha
 
 
-# mm. An ignored protected directory left holding only empty directories is
+# uu. An ignored protected directory left holding only empty directories is
 # not content; a file or a symlink anywhere beneath it still holds.
-def test_mm_empty_protected_dir_retires(fx: Fixture) -> None:
+def test_uu_empty_protected_dir_retires(fx: Fixture) -> None:
     _ignore_planning(fx)
     for name, branch in (("det-mm", None), ("br-mm", "feature/mm")):
         wt = fx.add(name, branch=branch)
