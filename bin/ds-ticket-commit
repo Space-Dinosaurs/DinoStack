@@ -314,9 +314,9 @@ fi
 # purpose): ds-retire-carrier removes it only when clean, free of protected
 # ignored content, and pinning no commit that would lose its last ref; it never
 # forces, unlocks, or deletes a branch, and records a hold otherwise.
-# An explicit W sets CLEANUP_RESULT: tip (retire), blocked (hold, exit 1) or
-# mismatch (touch nothing, exit 4); a rejected W is never redirected to
-# another checkout.
+# An explicit W sets CLEANUP_RESULT: tip (retire), blocked (hold, exit 1),
+# none (W is $REPO) or mismatch (touch nothing, exit 4); a rejected W is
+# never redirected to another checkout.
 CLEANUP_RESULT=""
 if [ "$FEATURE_COMMIT_FAILED" != "true" ] && [ -n "$WORKTREE_PATH" ] \
    && { [ -z "$INTEGRATION_WORKTREE" ] || [ ! -d "$INTEGRATION_WORKTREE" ]; }; then
@@ -329,6 +329,7 @@ if [ "$FEATURE_COMMIT_FAILED" != "true" ] && [ -n "$WORKTREE_PATH" ] \
   elif [ "$W_REAL" = "$REPO_REAL" ]; then
     echo "[phase: worktree-cleanup | none | branch=$BRANCH_NAME | path=$REPO is the project checkout, not a carrier]"
     W_REAL=""
+    CLEANUP_RESULT="none"
   else
     W_COMMON=$(cd "$W_REAL" && W_GCD=$(git rev-parse --git-common-dir 2>/dev/null) && cd "$W_GCD" && pwd -P)
     REPO_COMMON=$(cd "$REPO_REAL" && R_GCD=$(git rev-parse --git-common-dir 2>/dev/null) && cd "$R_GCD" && pwd -P)

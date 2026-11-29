@@ -676,6 +676,23 @@ assert $? "scenario 21 (\$REPO on main): none breadcrumb names the project check
 echo "$OUT21M" | grep -q "checked out in"
 [ $? -ne 0 ]
 assert $? "scenario 21 (\$REPO on main): never claims the branch is checked out in \$REPO"
+REPO21R="$(build_repo scenario21r)"
+BRANCH21R="feature/scenario-21r"
+git -C "$REPO21R" checkout -q -b "$BRANCH21R"
+echo ahead > "$REPO21R/ahead.txt"
+git -C "$REPO21R" add ahead.txt
+git -C "$REPO21R" commit -q -m ahead
+printf '#!/bin/sh\nexit 1\n' > "$SCRATCH/scenario21r-origin.git/hooks/pre-receive"
+chmod +x "$SCRATCH/scenario21r-origin.git/hooks/pre-receive"
+OUT21R="$(run_block "$REPO21R" "$BRANCH21R" --worktree-path "$REPO21R" 2>&1)"
+RC21R=$?
+[ "$RC21R" -eq 1 ]
+assert $? "scenario 21 (rejected push): CLI exits 1, got $RC21R"
+echo "$OUT21R" | grep -qF "[phase: worktree-cleanup | none | branch=$BRANCH21R | path=$REPO21R is the project checkout"
+assert $? "scenario 21 (rejected push): none breadcrumb printed"
+echo "$OUT21R" | grep -q "no worktree found"
+[ $? -ne 0 ]
+assert $? "scenario 21 (rejected push): no contradicting no-worktree-found warning"
 
 # --------------------------------------------------------------------------
 # Summary
