@@ -764,6 +764,20 @@ def test_docs_planning_content_blocks_removal_by_default(tmp_path):
     assert str(wt) in worktree_paths(repo)
 
 
+@pytest.mark.parametrize("extra", [[], ["--strict-ignored"]])
+def test_empty_docs_planning_dir_does_not_block_removal(tmp_path, extra):
+    repo, _origin = init_repo_with_origin(tmp_path)
+    commit_gitignore_on_main(repo, "docs/planning/\n")
+    wt = add_worktree(repo, ".claude/worktrees/agent-planning", "worktree-agent-planning", push=False)
+    (wt / "docs" / "planning" / "sub").mkdir(parents=True)
+
+    proc = run_reap(repo, dry_run=False, extra=extra)
+    assert proc.returncode == 0, proc.stderr
+    result = outcomes(proc.stdout)
+    assert result[str(wt)] == "REMOVE (ancestor-of-base)"
+    assert str(wt) not in worktree_paths(repo)
+
+
 def test_env_and_local_files_block_removal_by_default(tmp_path):
     repo, _origin = init_repo_with_origin(tmp_path)
     commit_gitignore_on_main(repo, ".env*\n*.local\n")

@@ -1711,6 +1711,21 @@ def _collapsed_dir_holds_protected(rel_dir: str, worktree_path: Optional[str]) -
     return bool(walk_errors)
 
 
+def _collapsed_dir_is_empty(rel_dir: str, worktree_path: str) -> bool:
+    """True when the collapsed ignored directory `rel_dir` holds no file
+    at any depth: `git status --ignored=matching` still reports a tree of
+    empty directories, and removing it loses nothing. A symlink, a listing
+    error, or a symlinked subdirectory counts as content (fail closed)."""
+    top = os.path.join(worktree_path, rel_dir.strip("/"))
+    if os.path.islink(top) or not os.path.isdir(top):
+        return False
+    walk_errors: List[OSError] = []
+    for dirpath, dirnames, filenames in os.walk(top, onerror=walk_errors.append):
+        if filenames or any(os.path.islink(os.path.join(dirpath, name)) for name in dirnames):
+            return False
+    return not walk_errors
+
+
 def _is_agentic_disposable(sub_parts: List[str], *, is_dir: bool) -> bool:
     """Round 4: `sub_parts` is a path INSIDE `.agentic/`, given as its
     segments AFTER the leading `.agentic` segment (e.g. `.agentic/wrap/lock`
@@ -1907,6 +1922,8 @@ def _git_status_and_ignored(
             continue
         if line.startswith("!! "):
             rel = _unquote_porcelain_path(line[3:])
+            if rel.endswith("/") and _collapsed_dir_is_empty(rel, worktree_path):
+                continue
             if strict_ignored:
                 blocked = not _is_allowlisted_ignored_path(rel, extra_allow, worktree_path)
             else:
