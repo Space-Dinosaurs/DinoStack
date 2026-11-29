@@ -393,8 +393,11 @@ elif [ -n "$WORKTREE_PATH" ] && [ -d "$WORKTREE_PATH" ]; then
   if [ "$CLEANUP_RESULT" = "blocked" ] || { [ "$PUSH_VERIFIED" != "true" ] && [ "$CLEANUP_RESULT" != "tip" ]; }; then
     # The unpushed commit is the deliverable: hold the checkout explicitly
     # until a human resolves the push rejection; never retire it here.
-    if ! "$REPO_DIR/bin/ds-retire-carrier" --repo "$REPO" --hold --reason "BLOCKED: unpushed commit" \
-      --revisit "operator resolves the push rejection" "$WORKTREE_PATH"; then
+    # --hold exits 3 once the hold is recorded; any other code means it was not.
+    "$REPO_DIR/bin/ds-retire-carrier" --repo "$REPO" --hold --reason "BLOCKED: unpushed commit" \
+      --revisit "operator resolves the push rejection" "$WORKTREE_PATH"
+    HOLD_RC=$?
+    if [ "$HOLD_RC" -ne 3 ]; then
       echo "ERROR: BLOCKED hold NOT recorded for $WORKTREE_PATH - record it by hand before anything removes that worktree." >&2
     fi
   else

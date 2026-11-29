@@ -268,6 +268,9 @@ assert rec['kind'] == 'hold' and rec['explicit'] and 'wt6' in rec['path'], rec
 assert rec['reason'] == 'BLOCKED: unpushed commit', rec
 " "$REPO6/.agentic/worktree-cleanup-skips.jsonl"
 assert $? "scenario 6: explicit BLOCKED hold recorded"
+echo "$OUT6" | grep -q "BLOCKED hold NOT recorded"
+[ $? -ne 0 ]
+assert $? "scenario 6: no 'hold NOT recorded' ERROR when the hold was recorded"
 
 # --------------------------------------------------------------------------
 # Scenario 7: feature commit from file arguments on the sequential path
@@ -627,6 +630,9 @@ assert rec['kind'] == 'hold' and rec['explicit'] and 'wt19' in rec['path'], rec
 assert rec['reason'] == 'BLOCKED: unpushed commit', rec
 " "$REPO19/.agentic/worktree-cleanup-skips.jsonl"
 assert $? "scenario 19: explicit BLOCKED hold recorded for W"
+echo "$OUT19" | grep -q "BLOCKED hold NOT recorded"
+[ $? -ne 0 ]
+assert $? "scenario 19: no 'hold NOT recorded' ERROR when the hold was recorded"
 
 echo ""
 echo "== Scenario 20: empty --worktree-path and --integration-worktree use the branch lookup =="
