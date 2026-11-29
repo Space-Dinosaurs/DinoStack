@@ -5,7 +5,9 @@
 #          git repositories with local bare origins, and the merge step's
 #          carrier retirement (ticket carriers retired, this session's
 #          automatic holds re-evaluated, explicit and foreign-session holds
-#          left alone, exit code unaffected by holds), and the `ledger` and
+#          left alone, exit code unaffected by holds), a held detached
+#          carrier's hold-time pin surviving the immediate and queued squash
+#          merges and branch deletion, and the `ledger` and
 #          `merge` steps' one `step_outcome` row per exit, written to the
 #          primary checkout even for a linked-worktree --repo. The moved blocks
 #          themselves are covered region by region in
@@ -199,6 +201,67 @@ assert $? "no --pr skips the auto-merge block"
 assert $? "no --pr records phase-12 no_pr"
 echo "$OUTN" | grep -q "\[phase: base-sync | status="
 assert $? "base sync still runs without --pr"
+
+echo ""
+echo "== merge: a held detached carrier survives squash merge and branch deletion =="
+# The stubbed gh squash-merges the PR branch into origin/main and deletes the
+# branch on origin, as a server with branch auto-delete does; the test then
+# deletes the local branch. Immediate and queued (--auto) merges both run it.
+mkdir -p "$SCRATCH/merge-bin"
+cat > "$SCRATCH/merge-bin/gh" <<'GH'
+#!/bin/sh
+case "$*" in
+  *"--json isDraft"*) echo '{"isDraft":false,"mergeable":"MERGEABLE","reviewDecision":"APPROVED"}' ;;
+  *"--json commits"*) echo "$T8_TIP_HEADLINE" ;;
+  "pr merge"*)
+    tree=$(git -C "$T8_ORIGIN" rev-parse "refs/heads/$T8_BRANCH^{tree}") || exit 1
+    squash=$(GIT_AUTHOR_NAME=spec GIT_AUTHOR_EMAIL=spec@example.com GIT_COMMITTER_NAME=spec \
+      GIT_COMMITTER_EMAIL=spec@example.com git -C "$T8_ORIGIN" commit-tree "$tree" -p main -m squash) || exit 1
+    git -C "$T8_ORIGIN" update-ref refs/heads/main "$squash" &&
+      git -C "$T8_ORIGIN" branch -D "$T8_BRANCH" >/dev/null ;;
+  *) echo '{}' ;;
+esac
+GH
+printf '%s\n' '#!/bin/sh' 'echo "{\"published_sha\":\"$(git -C "$T8_ORIGIN" rev-parse "refs/heads/$T8_BRANCH")\"}"' \
+  > "$SCRATCH/merge-bin/ds-pr-delivery-record"
+chmod +x "$SCRATCH/merge-bin/gh" "$SCRATCH/merge-bin/ds-pr-delivery-record"
+for T8_MODE in immediate queued; do
+  REPOH="$(build_repo "held-$T8_MODE")"
+  T8_BRANCH="feature/held"
+  T8_WT="$REPOH/.claude/worktrees/held"
+  git -C "$REPOH" worktree add -q "$T8_WT" -b "$T8_BRANCH"
+  echo work > "$T8_WT/work.txt"
+  git -C "$T8_WT" add work.txt
+  git -C "$T8_WT" commit -q -m work
+  T8_SHA="$(git -C "$T8_WT" rev-parse HEAD)"
+  git -C "$T8_WT" push -q origin "$T8_BRANCH"
+  git -C "$T8_WT" checkout -q --detach
+  mkdir -p "$T8_WT/.agentic"
+  echo plan > "$T8_WT/.agentic/plan.md"
+  CLAUDE_CODE_SESSION_ID=sess-H "$RETIRE" --repo "$REPOH" "$T8_WT" >/dev/null 2>&1
+  [ $? -eq 3 ] && [ -n "$(git -C "$REPOH" for-each-ref --contains "$T8_SHA" refs/heads/carrier-pin/)" ]
+  assert $? "$T8_MODE: the held detached carrier's pushed tip is pinned at hold time"
+  T8_HEADLINE="feat: work"
+  [ "$T8_MODE" = queued ] && T8_HEADLINE="chore(knowledge): notes"
+  OUTH="$(PATH="$SCRATCH/merge-bin:$PATH" T8_ORIGIN="$SCRATCH/held-$T8_MODE-origin.git" T8_BRANCH="$T8_BRANCH" \
+    T8_TIP_HEADLINE="$T8_HEADLINE" CLAUDE_CODE_SESSION_ID=sess-H "$CLI" merge --repo "$REPOH" \
+    --branch "$T8_BRANCH" --gh-repo o/r --pr 5 --auto-merge true --base-branch main \
+    --delivery-record-input "$SCRATCH/none.json" 2>&1)"
+  T8_EXPECT="[phase: auto-merged | pr=5]"
+  [ "$T8_MODE" = queued ] && T8_EXPECT="[phase: auto-merge-queued | pr=5"
+  printf '%s\n' "$OUTH" | grep -qF "$T8_EXPECT" &&
+    [ -z "$(git -C "$SCRATCH/held-$T8_MODE-origin.git" for-each-ref "refs/heads/$T8_BRANCH")" ]
+  assert $? "$T8_MODE: the stubbed merge ran and deleted the branch on origin"
+  git -C "$REPOH" branch -q -D "$T8_BRANCH"
+  git -C "$REPOH" fetch -q --prune origin
+  [ -d "$T8_WT" ] && [ "$(git -C "$REPOH" for-each-ref --contains "$T8_SHA" --format='%(refname)' \
+    refs/heads/ refs/remotes/ | sed 's#/[^/]*$##' | sort -u)" = "refs/heads/carrier-pin" ]
+  assert $? "$T8_MODE: after branch deletion the checkout is kept and only its carrier-pin holds the commit"
+  rm "$T8_WT/.agentic/plan.md"
+  "$RETIRE" --repo "$REPOH" "$T8_WT" >/dev/null 2>&1 && [ ! -d "$T8_WT" ] &&
+    git -C "$REPOH" cat-file -e "$T8_SHA^{commit}"
+  assert $? "$T8_MODE: once the hold clears a plain re-run retires the checkout and the commit survives"
+done
 
 echo ""
 if [ "$fail_count" -eq 0 ]; then

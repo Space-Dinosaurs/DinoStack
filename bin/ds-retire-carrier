@@ -51,8 +51,20 @@ Public API (CLI):
   backlink paths (`worktree.useRelativePaths`) resolve against the
   directory of the file they are read from, as git does.
 
+  Hold-time pin: recording a hold on a detached carrier (automatic or
+  `--hold`, never under `--dry-run`) first pins, on the same
+  `carrier-pin/*` names, the maximal candidates (HEAD and the private
+  gitdir's names, or HEAD alone when the gitdir cannot be read) that a
+  local head, a branch reflog or `refs/remotes/origin/*` holds right now,
+  minus commits the resolved base (`bin/_lib.py` `resolve_base_branch`; an
+  unresolved base excludes nothing) or an existing pin contains. The record
+  lists them under `pinned` and the HELD line as `pinned=`, so a later
+  deletion of that branch cannot strand the carrier. A commit no ref holds
+  is left to `--pin`. A pin that cannot be written prints a WARNING and the
+  hold is still recorded (exit 3), listing any pins written before it.
+
   Never: branch deletion, unlock, `--force`, prune, push. The only ref it
-  writes is a `carrier-pin/*` branch under `--pin`.
+  writes is a `carrier-pin/*` branch, under `--pin` or as a hold-time pin.
 
   Ledger fold: a path's state is its latest record; `--list-holds` lists it
   while it is a hold and the path is registered or its directory exists. A
@@ -63,7 +75,8 @@ Upstream deps: git (subprocess, via PATH); bin/ds-cleanup-worktrees
                (`_git_status_and_ignored`, `_is_protected_ignored_path`,
                `_repo_strict_allowlist`, `_salvage_and_remove`,
                `_live_cwd_holders`, loaded by resolved path so a
-               PATH-symlink invocation still finds it); bin/_lib.py `_run`;
+               PATH-symlink invocation still finds it); bin/_lib.py `_run`,
+               `resolve_base_branch`;
                env `AE_SESSION_ID` / `CLAUDE_CODE_SESSION_ID` (owner default).
 
 Downstream consumers: bin/ds-ticket-commit (Phase 8 post-push cleanup and
@@ -155,7 +168,7 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 _BIN_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(_BIN_DIR))
 
-from _lib import _run  # noqa: E402
+from _lib import _run, resolve_base_branch  # noqa: E402
 
 _cleanup_loader = _ilm.SourceFileLoader("_ds_cleanup_worktrees", str(_BIN_DIR / "ds-cleanup-worktrees"))
 _cleanup = _ilu.module_from_spec(_ilu.spec_from_loader("_ds_cleanup_worktrees", _cleanup_loader))
@@ -539,6 +552,57 @@ def _create_carrier_pins(path: str, primary: str, common: str, candidates: List[
     return created
 
 
+def _ref_tips(cwd: str, prefix: str, field: str = "objectname") -> List[str]:
+    proc = _git(["for-each-ref", f"--format=%({field})", prefix], cwd)
+    if proc.returncode != 0:
+        raise Hold(f"pin check failed: cannot list {prefix}", REVISIT["unpinned"], proc.stderr.strip())
+    return [line for line in proc.stdout.split() if line]
+
+
+def _hold_time_pins(path: str, primary: str, common: str, head: Optional[str]) -> List[str]:
+    """Pins the candidates a ref holds right now (local heads, branch reflogs,
+    `refs/remotes/origin/*`) that neither the resolved base nor an existing
+    carrier-pin contains, so deleting that ref later cannot strand a held
+    detached carrier. A commit no ref holds is left to `--pin`. An
+    unresolved base excludes nothing."""
+    try:
+        candidates = _candidates(primary, _private_gitdir(path, common), head)
+    except Hold:
+        candidates = sorted(_existing_commits(primary, [head])) if head else []
+    if not candidates:
+        return []
+    unheld = set(_unpinned(primary, candidates, _local_pins(primary, common)
+                           + _ref_tips(primary, "refs/remotes/origin/")))
+    held = [sha for sha in candidates if sha not in unheld]
+    base, _source, _diagnostics = resolve_base_branch(primary, None, prog="ds-retire-carrier")
+    covered = _ref_tips(primary, "refs/heads/carrier-pin/") + ([base] if base else [])
+    if held and covered:
+        outside = set(_unpinned(primary, held, covered))
+        held = [sha for sha in held if sha in outside]
+    if not held:
+        return []
+    return _create_carrier_pins(path, primary, common, held, held, [], False)
+
+
+def _pin_while_held(path: str, primary: str, common: str, entry: Dict) -> List[str]:
+    """Returns every carrier-pin ref this call created, including those
+    written before a later pin failed."""
+    if entry.get("branch") is not None:
+        return []
+    before: Set[str] = set()
+    try:
+        before = set(_ref_tips(primary, "refs/heads/carrier-pin/", "refname"))
+        return _hold_time_pins(path, primary, common, entry.get("head"))
+    except (Hold, OSError) as exc:
+        detail = f"{exc.reason}: {exc.stderr}" if isinstance(exc, Hold) and exc.stderr else str(exc)
+        print(f"WARNING: worktree {path} is held but not all of its ref-held commits were pinned ({detail})",
+              file=sys.stderr)
+        try:
+            return sorted(set(_ref_tips(primary, "refs/heads/carrier-pin/", "refname")) - before)
+        except Hold:
+            return []
+
+
 def _recheck_candidates(path: str, primary: str, gitdir: str, head: Optional[str], proven: List[str]) -> None:
     """Immediately before removal, re-read the candidate set: phase 2's fetch
     leaves a window in which the carrier can move HEAD or gain a commit that
@@ -704,7 +768,8 @@ def _resolve_target(args: argparse.Namespace) -> Tuple[str, str, str, Dict, int,
     raise UsageError(f"{args.path} is not a registered linked worktree of {primary}")
 
 
-def _hold_record(path: str, entry: Dict, owner: str, hold: Hold, explicit: bool, registered: int) -> Dict:
+def _hold_record(path: str, entry: Dict, owner: str, hold: Hold, explicit: bool, registered: int,
+                 pinned: Sequence[str] = ()) -> Dict:
     rec = {
         "kind": "hold",
         "explicit": explicit,
@@ -720,7 +785,16 @@ def _hold_record(path: str, entry: Dict, owner: str, hold: Hold, explicit: bool,
     }
     if hold.stderr is not None:
         rec["stderr"] = hold.stderr
+    if pinned:
+        rec["pinned"] = list(pinned)
     return rec
+
+
+def _held_line(path: str, hold: Hold, pinned: Sequence[str], explicit: bool = False) -> str:
+    suffix = " explicit=yes" if explicit else ""
+    if pinned:
+        suffix += f" pinned={','.join(pinned)}"
+    return f"HELD {path} reason={hold.reason} revisit={hold.revisit}{suffix}"
 
 
 def _retire(args: argparse.Namespace) -> int:
@@ -731,9 +805,11 @@ def _retire(args: argparse.Namespace) -> int:
 
     if args.hold:
         hold = Hold(args.reason, args.revisit)
+        held_pins: List[str] = []
         if not args.dry_run:
-            _append_record(primary, _hold_record(path, entry, owner, hold, True, registered))
-        print(f"HELD {path} reason={hold.reason} revisit={hold.revisit} explicit=yes")
+            held_pins = _pin_while_held(path, primary, common, entry)
+            _append_record(primary, _hold_record(path, entry, owner, hold, True, registered, held_pins))
+        print(_held_line(path, hold, held_pins, explicit=True))
         return 3
 
     latest = _fold(_read_records(primary)).get(_key(path))
@@ -830,8 +906,9 @@ def _retire(args: argparse.Namespace) -> int:
         if args.dry_run:
             print(f"WOULD HOLD {path} reason={hold.reason} revisit={hold.revisit}")
             return 3
-        _append_record(primary, _hold_record(path, entry, owner, hold, False, registered))
-        print(f"HELD {path} reason={hold.reason} revisit={hold.revisit}")
+        held_pins = _pin_while_held(path, primary, common, entry)
+        _append_record(primary, _hold_record(path, entry, owner, hold, False, registered, held_pins))
+        print(_held_line(path, hold, held_pins))
         return 3
 
     after = len(_parse_worktrees(primary))

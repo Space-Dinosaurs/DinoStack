@@ -73,6 +73,7 @@ Public API:
                                                             below).
   DEFAULT_BASE_BRANCHES                                  -> ("main", "master")
                                                             default guard set
+  CARRIER_PIN_PREFIX                                     -> "carrier-pin/"
 
   DS-153 / plan Amendment B1: `disposition_for` (LIVE WORKTREE REMOVAL,
   `git worktree remove`) and `disposition_for_orphan_branch` (BRANCH
@@ -116,7 +117,8 @@ Downstream consumers: test_worktree_model.py (pytest suite);
                       hand-authored copy of either remains in that command
                       file).
                       **`bin/ds-branch-prune` DOES literally import this
-                      module at runtime** (`DEFAULT_BASE_BRANCHES`,
+                      module at runtime** (`CARRIER_PIN_PREFIX`,
+                      `DEFAULT_BASE_BRANCHES`,
                       `Disposition`, `DispositionFacts`,
                       `disposition_for_orphan_branch`, `parse_porcelain`,
                       resolved via `Path(__file__).resolve().parent /
@@ -465,6 +467,7 @@ class Disposition(Enum):
     SKIP_AMBIGUOUS_NO_PR = "SKIP_AMBIGUOUS_NO_PR"
     SKIP_UNREFERENCED_COMMIT = "SKIP_UNREFERENCED_COMMIT"
     SKIP_BASE_BRANCH = "SKIP_BASE_BRANCH"
+    SKIP_CARRIER_PIN = "SKIP_CARRIER_PIN"
 
 
 @dataclass
@@ -775,6 +778,10 @@ def disposition_for(
 #: explicitly - this function never infers it from the environment.
 DEFAULT_BASE_BRANCHES: Tuple[str, ...] = ("main", "master")
 
+#: A `carrier-pin/*` branch is the last ref to a carrier's exact commit,
+#: which squash equivalence does not keep alive.
+CARRIER_PIN_PREFIX = "carrier-pin/"
+
 
 def disposition_for_orphan_branch(
     branch: str,
@@ -811,6 +818,12 @@ def disposition_for_orphan_branch(
     caller that forgets to - not a behavior change for the callers that
     exist today.
 
+    A `carrier-pin/*` branch (bin/ds-retire-carrier, bin/ds-cleanup-worktrees)
+    returns `SKIP_CARRIER_PIN` right after that guard unless
+    `merge_evidence == "merged"`: the base must contain its exact commit.
+    Content subsumption and a merged PR prove the patch landed, not that
+    the pinned commit ID stays reachable once the pin is gone.
+
     DS-153 Amendment B1: this function ALWAYS resolves evidence with
     `strict_pr_state=True` - a bare `pr_state == "MERGED"` is TERMINAL
     (`SKIP_PR_MERGED_UNPROVEN`), not `ELIGIBLE`. Reaching the `pr_state`
@@ -829,6 +842,8 @@ def disposition_for_orphan_branch(
     """
     if branch in base_branches:
         return Disposition.SKIP_BASE_BRANCH
-    del branch  # beyond the guard above, identifies the branch to the
+    if branch.startswith(CARRIER_PIN_PREFIX) and facts.merge_evidence != "merged":
+        return Disposition.SKIP_CARRIER_PIN
+    del branch  # beyond the guards above, identifies the branch to the
     # caller/audit trail only - the remaining logic depends solely on `facts`.
     return _resolve_merge_evidence(facts, merge_evidence_order, strict_pr_state=True)
