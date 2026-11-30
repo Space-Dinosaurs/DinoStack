@@ -1059,8 +1059,29 @@ def test_tiers_lists_fallbacks_and_tolerates_untiered_rows():
     print("PASS test_tiers_lists_fallbacks_and_tolerates_untiered_rows")
 
 
+def test_tiers_since_drops_earlier_spawns():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "events.jsonl"
+        fx.write_jsonl(path, [
+            fx.v2_complete("2026-10-01T10:00:00Z", "skeptic", "k1", requested_tier=4, resolved_tier=3),
+            fx.v2_complete("2026-11-02T10:00:00Z", "skeptic", "k2", requested_tier=4, resolved_tier=4),
+        ])
+        rc, out, _ = _capture_cmd(
+            lambda _: _mod.main(["ds-cost", "tiers", "--since", "2026-11-01", "--json"]),
+            None, events_path=path)
+        assert rc == 0
+        agg = json.loads(out)
+        assert (agg["completed_spawns"], agg["fallbacks"]) == (1, []), agg
+        rc, _, err = _capture_cmd(
+            lambda _: _mod.main(["ds-cost", "tiers", "--since", "11/01/2026"]), None,
+            events_path=path)
+        assert rc == 2 and "invalid --since" in err, err
+    print("PASS test_tiers_since_drops_earlier_spawns")
+
+
 if __name__ == "__main__":
     test_tiers_lists_fallbacks_and_tolerates_untiered_rows()
+    test_tiers_since_drops_earlier_spawns()
     # DS-246
     test_worktree_run_includes_spawn_rows_written_to_main_checkout()
     test_hook_spawn_resumed_runs_roll_up_with_model()

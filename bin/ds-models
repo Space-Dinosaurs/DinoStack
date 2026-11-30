@@ -7,7 +7,7 @@ Purpose: Rank a caller-supplied list of AI model IDs per dinostack
 
 Public API: ds-models [--json] [--suggest <role>] [--all-suggestions]
             [--models-from FILE] [model ...]
-            ds-models --resolve-tier N [--floor N] [--harness H]
+            ds-models --resolve-tier N [--floor N] [--harness H] [--provider P]
             [--available-models LIST] [--settings FILE|JSON]... [--project-dir DIR]
             [--json]
             resolves a requested tier to the highest allowed tier at or
@@ -176,42 +176,58 @@ def _covers(denied_id: str, model_id: str) -> bool:
     return m == d or m.startswith(d + "-")
 
 
+def _one_version(denies: list[str]) -> bool:
+    """Whether the family's version denies all name one version with its
+    minor (claude-fable-5-1, claude-fable-5-0, a dated id) in any spelling.
+    A no-minor id such as claude-fable-5 blocks a whole major."""
+    ids = {re.sub(r"-\d{8}$", "", _canon_id(d)) for d in denies}
+    return len(ids) == 1 and not re.fullmatch(r"claude-[a-z]+-\d+", next(iter(ids)))
+
+
 def _permits(model: str, allowlist: list[str] | None,
-             denied: list[str] | None = None) -> tuple[bool, list[str]]:
+             denied: list[str] | None = None,
+             substitutes: bool = True) -> tuple[bool, list[str]]:
     """Whether the allowlist and deniedModels permit `model`, plus the version
     entries Claude Code substitutes from when the model is a family alias. An
     entry naming a specific model in a family disables that family's wildcard
-    entry, and an alias then runs the newest permitted version of its family.
-    A denied family alias blocks the whole family. A denied version of the
-    family blocks the alias unless the allowlist names a version it does not
-    cover: the resolver cannot see which versions exist, so it never assumes
-    an unlisted one escapes the deny."""
+    entry. Where Claude Code substitutes (`substitutes`: the Anthropic API and
+    Claude Platform on AWS), a blocked alias runs the newest permitted version
+    of its family; elsewhere it falls back to CLAUDE_CODE_SUBAGENT_MODEL or the
+    main model, so a version entry does not permit the alias. A denied family
+    alias blocks the whole family. Otherwise a denied version of the family
+    blocks the alias, except where Claude Code substitutes and the denies name
+    one version with its minor (any other release of the family stays
+    permitted) or the allowlist names a version they do not cover: the
+    resolver cannot see which versions exist, so it never assumes an unlisted
+    one escapes a broader deny."""
     m = model.lower()
     den = denied or []
     if m not in CLAUDE_TIER_MODELS.values():
         return allowlist is None or any(e.strip().lower() == m for e in allowlist), []
     if any(d.strip().lower() == m for d in den):
         return False, []
-    version_denied = any(_entry_family(d) == (m, True) for d in den)
+    version_denies = [d for d in den if _entry_family(d) == (m, True)]
     listed = [] if allowlist is None else [e for e in allowlist if _entry_family(e) == (m, True)]
     if listed:
-        specific = [e for e in listed if not any(_covers(d, e) for d in den)]
+        specific = [e for e in listed if not any(_covers(d, e) for d in den)] if substitutes else []
         return bool(specific), specific
     wildcard = allowlist is None or any(e.strip().lower() == m for e in allowlist)
-    return wildcard and not version_denied, []
+    return wildcard and (not version_denies
+                         or (substitutes and _one_version(version_denies))), []
 
 
 def resolve_tier(requested: int, tier_models: dict[int, str],
                  allowlist: list[str] | None = None,
                  floor: int | None = None, match: str = "prefix",
-                 denied: list[str] | None = None) -> dict[str, Any]:
+                 denied: list[str] | None = None,
+                 substitutes: bool = True) -> dict[str, Any]:
     """Highest tier at or below `requested` whose model the provider has and
     the allowlist permits. Never resolves upward; a result below `floor`
     (or no result when a floor is set) is reported, not raised."""
     resolved, substitution = None, []
     for t in range(requested, 0, -1):
         if tier_models.get(t):
-            ok, substitution = _permits(tier_models[t], allowlist, denied)
+            ok, substitution = _permits(tier_models[t], allowlist, denied, substitutes)
             if ok:
                 resolved = t
                 break
@@ -259,8 +275,12 @@ def effective_allowlist(project_dir: Path, config_dir: Path,
     The managed file source (managed-settings.json, then managed-settings.d
     drop-ins alphabetically, lists combined) is applied as-is when it sets
     availableModels; otherwise user, project, local and --settings lists are
-    concatenated and deduplicated. MDM and server-managed sources outrank the
-    file and cannot be read here: pass --available-models when they apply."""
+    concatenated and deduplicated. Invalid managed values follow Claude Code:
+    a non-list availableModels is an empty allowlist, an availableModelsMatch
+    other than prefix/exact reads as exact, a non-list deniedModels blocks
+    nothing, and a non-string list entry is stripped. MDM and server-managed
+    sources outrank the file and cannot be read here: pass --available-models
+    when they apply."""
     def docs(paths) -> list[dict]:
         return [_read_json(p) for p in paths]
 
@@ -276,11 +296,17 @@ def effective_allowlist(project_dir: Path, config_dir: Path,
                   project_dir / ".claude" / "settings.local.json"]) + list(flag_settings or [])
 
     def lists(ds, key="availableModels") -> list[list[str]]:
-        return [[str(x) for x in d[key]] for d in ds if isinstance(d.get(key), list)]
+        return [[x for x in d[key] if isinstance(x, str)]
+                for d in ds if isinstance(d.get(key), list)]
 
     match = next((d["availableModelsMatch"] for d in reversed(managed)
-                  if isinstance(d.get("availableModelsMatch"), str)), "prefix")
+                  if d.get("availableModelsMatch") is not None), "prefix")
+    if match not in ("prefix", "exact"):
+        match = "exact"
     denied = _merge_lists(lists(managed, "deniedModels"))
+    if any(d.get("availableModels") is not None and not isinstance(d["availableModels"], list)
+           for d in managed):
+        return [], match, denied
     if lists(managed):
         return _merge_lists(lists(managed)), match, denied
     return (_merge_lists(lists(local)) if lists(local) else None), match, denied
@@ -347,6 +373,28 @@ def _tier_map(harness: str, project_dir: Path) -> dict[int, str] | None:
     return None
 
 
+PROVIDERS = ("anthropic", "anthropic-aws", "anthropic-google-cloud",
+             "bedrock", "mantle", "vertex", "foundry")
+SUBSTITUTING_PROVIDERS = ("anthropic", "anthropic-aws")
+
+# Claude Code's provider-selection variables, highest precedence first. The
+# docs rank Bedrock and Foundry above Claude Platform on AWS and Claude Models
+# on Google Cloud above Agent Platform; where they are silent, a provider
+# without family-alias substitution ranks first.
+_PROVIDER_ENV = (("CLAUDE_CODE_USE_BEDROCK", "bedrock"), ("CLAUDE_CODE_USE_FOUNDRY", "foundry"),
+                 ("CLAUDE_CODE_USE_MANTLE", "mantle"),
+                 ("CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "anthropic-google-cloud"),
+                 ("CLAUDE_CODE_USE_VERTEX", "vertex"),
+                 ("CLAUDE_CODE_USE_ANTHROPIC_AWS", "anthropic-aws"))
+
+
+def _detect_provider() -> str:
+    for var, provider in _PROVIDER_ENV:
+        if os.environ.get(var, "").strip().lower() in ("1", "true", "yes", "on"):
+            return provider
+    return "anthropic"
+
+
 def _detect_harness() -> str | None:
     env = os.environ
     codex = bool(env.get("CODEX_THREAD_ID"))
@@ -376,6 +424,7 @@ def _cmd_resolve_tier(args: argparse.Namespace) -> int:
         return 2
     project_dir = Path(args.project_dir) if args.project_dir else _project_root(Path.cwd())
     match, denied = "prefix", None
+    substitutes = (args.provider or _detect_provider()) in SUBSTITUTING_PROVIDERS
     if harness == "claude":
         tier_models: dict[int, str] | None = CLAUDE_TIER_MODELS
         if args.available_models is not None:
@@ -397,7 +446,8 @@ def _cmd_resolve_tier(args: argparse.Namespace) -> int:
             "floor": args.floor, "below_floor": False,
         }
     else:
-        result = resolve_tier(args.resolve_tier, tier_models, allowlist, args.floor, match, denied)
+        result = resolve_tier(args.resolve_tier, tier_models, allowlist, args.floor, match, denied,
+                              substitutes)
     if args.json:
         json.dump(result, sys.stdout, indent=2)
         sys.stdout.write("\n")
@@ -489,6 +539,17 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--settings", metavar="FILE_OR_JSON", action="append", default=[],
                     help="with --resolve-tier: a value passed to claude --settings "
                          "(file path or inline JSON); repeatable")
+    ap.add_argument("--provider", choices=PROVIDERS,
+                    help="with --resolve-tier --harness claude: the Claude Code API "
+                         "provider (default: detected from CLAUDE_CODE_USE_* variables, "
+                         "else anthropic). Only anthropic and anthropic-aws substitute "
+                         "the newest permitted version for a blocked family alias, so "
+                         "elsewhere a version entry such as claude-opus-4-6 does not "
+                         "permit opus. On those two, a deniedModels entry for one "
+                         "Fable version (claude-fable-5-1) leaves fable permitted, and "
+                         "a broader one (claude-fable-5) steps fable down to opus unless "
+                         "an un-denied Fable version is allowlisted; elsewhere any Fable "
+                         "version deny steps it down")
     ap.add_argument("--project-dir", metavar="DIR",
                     help="with --resolve-tier: project root "
                          "(default: nearest .git ancestor of cwd)")
