@@ -54,7 +54,7 @@ Default mode prints a human-readable summary. `--json` emits the structured payl
 
 Model names are supplied as positional arguments, via `--models-from FILE` (one name per line), or piped from stdin. Empty input returns empty suggestions with exit 0.
 
-`ds-models --resolve-tier <N>` is a separate mode on every harness: it applies the tier fallback rule in `content/references/risk-config-and-tiers.md` §Tier resolution and fallback.
+`ds-models --resolve-tier <N>` is a separate mode for Claude Code, Codex and Gemini (Pi/omp resolve tiers through role-models): it applies the tier fallback rule in `content/references/risk-config-and-tiers.md` §Tier resolution and fallback.
 
 **Heuristics.** Per role, the binary scores every model you supply with a small hint dictionary. Substring match is case-insensitive; higher score wins. The hint tables are tuned so Opus-or-above-class models (Opus, and Fable - the Claude tier above Opus, DS-226) surface for the architect / skeptic / security-auditor tier, Sonnet-class for engineer / debugger, Haiku-class for investigator / qa-engineer, and cross-family candidates (Kimi, GLM, GPT-5.x) for the reviewer pool so the antagonist is plausibly as good as the author without being the same model.
 

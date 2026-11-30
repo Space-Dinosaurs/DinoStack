@@ -1041,12 +1041,13 @@ def test_tiers_lists_fallbacks_and_tolerates_untiered_rows():
             fx.v2_complete("2026-11-01T12:00:00Z", "skeptic", "k2", requested_tier=4, resolved_tier=3),
             fx.v2_complete("2026-11-01T13:00:00Z", "engineer", "e1", requested_tier=2, resolved_tier=2),
             fx.v2_complete("2026-11-01T14:00:00Z", "engineer", "e2"),
+            fx.v2_complete("2026-11-01T15:00:00Z", "debugger", "d1", requested_tier=2, resolved_tier=3),
         ])
         rc, out, _ = _capture_cmd(_mod.cmd_tiers, types.SimpleNamespace(since=None, json=True),
                                   events_path=path)
         assert rc == 0
         agg = json.loads(out)
-        assert (agg["spawns"], agg["tiered"], agg["untiered"]) == (4, 3, 1), agg
+        assert (agg["completed_spawns"], agg["tiered"], agg["untiered"]) == (5, 4, 1), agg
         assert agg["fallbacks"] == [
             {"agent": "skeptic", "requested_tier": 4, "resolved_tier": 3, "count": 2}], agg
         rc, out, _ = _capture_cmd(_mod.cmd_tiers, types.SimpleNamespace(since=None, json=False),

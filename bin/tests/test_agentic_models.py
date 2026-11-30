@@ -25,6 +25,8 @@ Test groups:
       availableModels without fable resolves Tier 4 to opus.
   14. test_resolve_below_floor_reports_never_upward - a floor of 3 with no
       Tier 3 available reports below_floor (CLI exit 3) and never picks Tier 4.
+  15-19. effective_allowlist scope merge, managed file + drop-ins, alias
+      matching, malformed tier-map, harness detection and project root.
 
 Run with: python3 -m pytest bin/tests/test_agentic_models.py -x
        or: python3 bin/tests/test_agentic_models.py
@@ -179,6 +181,29 @@ def test_cli_positional_args_json():
     )
 
 
+def _cli(*args, env=None, cwd=None):
+    return subprocess.run([sys.executable, str(_BIN_PATH), *args], capture_output=True,
+                          text=True, env=env, cwd=cwd, stdin=subprocess.DEVNULL)
+
+
+def _clean_env(tmp):
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")}
+    env.update(HOME=str(tmp), CLAUDE_CONFIG_DIR=str(Path(tmp) / "cfg"))
+    return env
+
+
+def _write(path, data):
+    import json
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(data if isinstance(data, str) else json.dumps(data))
+
+
+def _allow(root, managed=None):
+    return _mod.effective_allowlist(root / "proj", root / "cfg",
+                                    managed_dir=managed or root / "no-managed")
+
+
 def test_resolve_tier4_without_tier4_resolves_to_tier3():
     r = _mod.resolve_tier(4, {1: "cx-mini", 2: "cx-mid", 3: "cx-max"})
     assert (r["resolved_tier"], r["model"], r["below_floor"]) == (3, "cx-max", False), r
@@ -186,34 +211,99 @@ def test_resolve_tier4_without_tier4_resolves_to_tier3():
 
 
 def test_resolve_tier4_fable_excluded_by_available_models():
-    import json
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        (root / "proj" / ".claude").mkdir(parents=True)
-        (root / "cfg").mkdir()
-        (root / "proj" / ".claude" / "settings.json").write_text(
-            json.dumps({"availableModels": ["opus", "claude-sonnet-4-5"]}))
-        allow = _mod.effective_available_models(root / "proj", root / "cfg",
-                                                managed=root / "none.json")
+        _write(root / "proj" / ".claude" / "settings.json", {"availableModels": ["opus", "sonnet"]})
+        allow, match = _allow(root)
         r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow, floor=3)
         assert (r["resolved_tier"], r["model"], r["below_floor"]) == (3, "opus", False), r
-        (root / "cfg" / "settings.json").write_text(json.dumps({"availableModels": ["fable"]}))
-        (root / "managed.json").write_text(json.dumps({"availableModels": ["opus"]}))
-        allow = _mod.effective_available_models(root / "proj", root / "cfg",
-                                                managed=root / "managed.json")
-        assert _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow)["model"] == "opus"
-    r = subprocess.run([sys.executable, str(_BIN_PATH), "--resolve-tier", "4",
-                        "--available-models", "opus,sonnet"], capture_output=True, text=True)
+    r = _cli("--resolve-tier", "4", "--harness", "claude", "--available-models", "opus,sonnet")
     assert r.returncode == 0 and r.stdout.strip() == "Tier: 4 (resolved: opus - fable not allowed)", r
 
 
 def test_resolve_below_floor_reports_never_upward():
     r = _mod.resolve_tier(3, {1: "a", 2: "b", 4: "d"}, floor=3)
     assert (r["resolved_tier"], r["model"], r["below_floor"]) == (2, "b", True), r
-    r = subprocess.run([sys.executable, str(_BIN_PATH), "--resolve-tier", "3", "--floor", "3",
-                        "--available-models", "sonnet,haiku,fable"], capture_output=True, text=True)
+    r = _cli("--resolve-tier", "3", "--floor", "3", "--harness", "claude",
+             "--available-models", "sonnet,haiku,fable")
     assert r.returncode == 3 and "sonnet" in r.stdout and "below floor" in r.stderr, r
+
+
+def test_non_managed_scopes_merge_and_settings_flag_joins():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _write(root / "cfg" / "settings.json", {"availableModels": ["fable"]})
+        _write(root / "proj" / ".claude" / "settings.json", {"availableModels": ["opus"]})
+        allow, _ = _allow(root)
+        assert sorted(allow) == ["fable", "opus"], allow
+        assert _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow)["model"] == "fable"
+        _write(root / "flag.json", {"availableModels": ["haiku"]})
+        env = _clean_env(root)
+        env.pop("CLAUDE_CONFIG_DIR")
+        r = _cli("--resolve-tier", "3", "--harness", "claude", "--project-dir", str(root / "proj"),
+                 "--settings", str(root / "flag.json"), env=env)
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 3 (opus)", r
+        r = _cli("--resolve-tier", "2", "--harness", "claude", "--project-dir", str(root / "proj"),
+                 "--settings", str(root / "flag.json"), env=env)
+        assert r.stdout.strip() == "Tier: 2 (resolved: haiku - sonnet not allowed)", r
+
+
+def test_managed_file_and_drop_ins_apply_as_is():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _write(root / "cfg" / "settings.json", {"availableModels": ["fable"]})
+        _write(root / "m" / "managed-settings.json", {"availableModels": ["sonnet"]})
+        _write(root / "m" / "managed-settings.d" / "10-a.json",
+               {"availableModels": ["opus"], "availableModelsMatch": "exact"})
+        _write(root / "m" / "managed-settings.d" / ".hidden.json", {"availableModels": ["fable"]})
+        allow, match = _allow(root, managed=root / "m")
+        assert sorted(allow) == ["opus", "sonnet"] and match == "exact", (allow, match)
+        assert _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow)["model"] == "opus"
+
+
+def test_alias_matching_family_version_and_opusplan():
+    allow = ["claude-opus-4-6", "sonnet"]
+    r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow)
+    assert (r["model"], r["substitution"]) == ("opus", ["claude-opus-4-6"]), r
+    assert _mod._tier_note(r) == ("Tier: 4 (resolved: opus - fable not allowed; Claude Code runs "
+                                  "the newest permitted opus matching claude-opus-4-6)"), r
+    r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, ["fable", "claude-fable-5-1"])
+    assert (r["model"], r["substitution"]) == ("fable", ["claude-fable-5-1"]), r
+    r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, ["opusplan", "claude-opusplan", "sonnet"])
+    assert r["model"] == "sonnet", r
+    r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, ["claude-3-opus-20240229"], match="exact")
+    assert _mod._tier_note(r).endswith("newest permitted opus among claude-3-opus-20240229)"), r
+
+
+def test_malformed_tier_map_is_no_map_with_warning():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _write(root / "proj" / ".agentic" / "tier-map.yml", "codex: [unclosed\n  tiers: {")
+        r = _cli("--resolve-tier", "4", "--harness", "codex", "--project-dir", str(root / "proj"),
+                 env=_clean_env(root))
+        assert r.returncode == 0 and "Traceback" not in r.stderr, r
+        assert "treated as no tier map" in r.stderr and "no tier map" in r.stdout, r
+
+
+def test_harness_detection_fails_safe_and_project_root_walks_up():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "proj" / ".git").mkdir(parents=True)
+        (root / "proj" / "a" / "b").mkdir(parents=True)
+        _write(root / "proj" / ".claude" / "settings.json", {"availableModels": ["opus"]})
+        env = _clean_env(root)
+        r = _cli("--resolve-tier", "4", env=env, cwd=root / "proj" / "a" / "b")
+        assert r.returncode == 2 and "--harness" in r.stderr, r
+        env["CLAUDECODE"] = "1"
+        r = _cli("--resolve-tier", "4", env=env, cwd=root / "proj" / "a" / "b")
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 4 (resolved: opus - fable not allowed)", r
+        env["CODEX_THREAD_ID"] = "t"
+        assert _cli("--resolve-tier", "4", env=env).returncode == 2
 
 
 def main() -> int:
@@ -233,6 +323,11 @@ def main() -> int:
         test_resolve_tier4_without_tier4_resolves_to_tier3,
         test_resolve_tier4_fable_excluded_by_available_models,
         test_resolve_below_floor_reports_never_upward,
+        test_non_managed_scopes_merge_and_settings_flag_joins,
+        test_managed_file_and_drop_ins_apply_as_is,
+        test_alias_matching_family_version_and_opusplan,
+        test_malformed_tier_map_is_no_map_with_warning,
+        test_harness_detection_fails_safe_and_project_root_walks_up,
     ]
     for t in tests:
         try:

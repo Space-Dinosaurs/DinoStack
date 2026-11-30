@@ -29,9 +29,10 @@ Public API: ds-cost session [<session_uuid>]
             conductor_overreach (ratio_trigger=true) rollup line, by ISO
             week, when any such events are present in the filtered event
             set (see _conductor_overreach_summary).
-            `tiers` reads hook spawn_complete requested_tier/resolved_tier
-            and lists fallbacks (resolved below requested) by agent and
-            requested->resolved pair; rows without the fields count as
+            `tiers` reads requested_tier/resolved_tier from completed hook
+            spawns (paired by _telemetry.normalize_hook_spawns) and lists
+            fallbacks (resolved below requested) by agent and
+            requested->resolved pair; spawns without the fields count as
             untiered.
 
 Upstream deps: Python 3 stdlib (json, sys, os, argparse, datetime, pathlib,
@@ -597,37 +598,26 @@ def _tier(value) -> int | None:
 
 
 def _aggregate_tiers(events: list[dict]) -> dict:
-    """Tier fallbacks from hook spawn_complete rows. A resumed spawn counts
-    once, by its latest row; rows without both tier fields (written before
-    the fields existed, or null) count as untiered."""
-    latest: dict[str, dict] = {}
-    seq = itertools.count()
-    for ev in events:
-        if not isinstance(ev, dict) or ev.get("event") != "spawn_complete":
-            continue
-        data = ev.get("data")
-        if not isinstance(data, dict) or data.get("source") != "hook":
-            continue
-        key = data.get("paired_spawn_id") or data.get("tool_use_id") \
-            or data.get("agent_id") or f"__row_{next(seq)}__"
-        prev = latest.get(key)
-        if prev is None or str(ev.get("ts") or "") >= str(prev.get("ts") or ""):
-            latest[key] = ev
+    """Tier fallbacks over completed hook spawns (spawns with at least one
+    hook spawn_complete, paired by _telemetry.normalize_hook_spawns). A
+    resumed spawn counts once, by its latest run; a spawn whose latest run
+    lacks either tier field (older events, or null) counts as untiered."""
+    completed = [r for r in _TELEMETRY.normalize_hook_spawns(events, include_legacy=True) if r.runs]
     tiered = 0
     fallbacks: dict[tuple[str, int, int], int] = {}
-    for ev in latest.values():
-        data = ev["data"]
-        req, res = _tier(data.get("requested_tier")), _tier(data.get("resolved_tier"))
+    for rec in completed:
+        req = _tier(rec.runs[-1]["requested_tier"])
+        res = _tier(rec.runs[-1]["resolved_tier"])
         if req is None or res is None:
             continue
         tiered += 1
         if res < req:
-            k = (ev.get("agent") or "(unknown)", req, res)
+            k = (rec.agent, req, res)
             fallbacks[k] = fallbacks.get(k, 0) + 1
     return {
-        "spawns": len(latest),
+        "completed_spawns": len(completed),
         "tiered": tiered,
-        "untiered": len(latest) - tiered,
+        "untiered": len(completed) - tiered,
         "fallbacks": [
             {"agent": a, "requested_tier": req, "resolved_tier": res, "count": n}
             for (a, req, res), n in sorted(fallbacks.items(), key=lambda kv: (-kv[1], kv[0]))
@@ -645,8 +635,8 @@ def cmd_tiers(args: argparse.Namespace) -> int:
         sys.stdout.write(json.dumps(agg, indent=2) + "\n")
         return 0
     total = sum(f["count"] for f in agg["fallbacks"])
-    print(f"Spawns: {agg['spawns']}  with requested+resolved tier: {agg['tiered']}  "
-          f"without: {agg['untiered']}")
+    print(f"Completed spawns (hook spawn_complete): {agg['completed_spawns']}  "
+          f"with requested+resolved tier: {agg['tiered']}  without: {agg['untiered']}")
     print(f"Fallbacks (resolved below requested): {total}")
     if agg["fallbacks"]:
         rows = [["agent", "requested->resolved", "count"]] + [

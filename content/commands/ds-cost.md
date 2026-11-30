@@ -110,20 +110,23 @@ models:
 
 `ds-cost tiers` reads the hook `spawn_complete` rows' `requested_tier` and
 `resolved_tier` (`content/references/risk-config-and-tiers.md` §Tier
-resolution and fallback). A resumed spawn counts once, by its latest row. It
-prints how many spawns carry both fields, how many do not (rows written before
-the fields existed, or with either field null), and each fallback - a spawn
-whose `resolved_tier` is below its `requested_tier` - grouped by agent and
-requested->resolved pair:
+resolution and fallback). It counts completed spawns - spawns with at least
+one hook `spawn_complete`, paired the same way `project` pairs them - so its
+count can be lower than `project`'s, which also counts spawns still running
+and, in ticketed sessions, uses the conductor's rows. A resumed spawn counts
+once, by its latest run. It prints how many completed spawns carry both
+fields, how many do not (rows written before the fields existed, or with
+either field null), and each fallback - a spawn whose `resolved_tier` is below
+its `requested_tier` - grouped by agent and requested->resolved pair:
 
 ```
-Spawns: 12  with requested+resolved tier: 9  without: 3
+Completed spawns (hook spawn_complete): 12  with requested+resolved tier: 9  without: 3
 Fallbacks (resolved below requested): 2
 agent    requested->resolved  count
 skeptic                 4->3      2
 ```
 
-`--json` emits `{spawns, tiered, untiered, fallbacks: [{agent,
+`--json` emits `{completed_spawns, tiered, untiered, fallbacks: [{agent,
 requested_tier, resolved_tier, count}]}`; `--since` filters as in `project`.
 
 ## operator subcommand
