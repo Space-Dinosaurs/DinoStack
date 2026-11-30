@@ -311,6 +311,12 @@ for (const [prompt, model, want, label] of [
   ['Tier: 3 BELOW', null, null, 'upper-case BELOW'],
   ['Tier: 3 and Risk: Elevated', null, 3, 'and starting a Risk: field'],
   ['Tier: 3 and risk-class: high', null, 3, 'and starting a hyphenated field'],
+  ['Tier: 3 and above: required', null, null, 'and above followed by a colon'],
+  ['Tier: 3 and Above: x', null, null, 'and Above followed by a colon'],
+  ['Tier: 3 AND BELOW: x', null, null, 'AND BELOW followed by a colon'],
+  ['Tier: 3 and higher: x', null, null, 'and higher followed by a colon'],
+  ['Tier: 3 and LOWER: x', null, null, 'and LOWER followed by a colon'],
+  ['Tier: 3 and aboveboard: x', null, 3, 'and starting a field that only begins with a floor word'],
   ['Tier: 3-opus', null, 3, 'Tier: 3-opus'],
   ['Tier: 4-Fable', null, 4, 'Tier: 4-Fable'],
   ['Tier: 2-sonnet (role default)', null, 2, 'Tier: 2-sonnet with an annotation'],
@@ -816,6 +822,25 @@ function runStopAsync(sb, agentId, extra, duringRun) {
     agentFile(projAgents, 'shadow', fm('not-shadow', 'haiku'));
     agentFile(userAgents, 'shadow', fm('shadow', 'opus'));
     agentFile(userAgents, 'u-file', fm('uscan', 'haiku'));
+    agentFile(userAgents, 'yamlbad', fm('yamlbad', 'haiku'));
+    agentFile(projAgents, 'yamlbad', '---\nname: yamlbad\ndescription: d\nnot a key\nmodel: opus\n---\n');
+    agentFile(projAgents, 'yamlcolon', '---\nname: yamlcolon\ndescription: Use when:\nmodel: opus\n---\n');
+    agentFile(projAgents, 'yamlnested', '---\nname: yamlnested\ndescription: x\n  y: z\nmodel: opus\n---\n');
+    agentFile(projAgents, 'yamltrail', '---\nname: yamltrail\ndescription: "a" b\nmodel: opus\n---\n');
+    agentFile(projAgents, 'yamlopen', '---\nname: yamlopen\nmodel: opus\ndescription: "a\n  b\n---\n');
+    agentFile(projAgents, 'yamlquote0', '---\nname: yamlquote0\ndescription: "a\nb"\nmodel: opus\n---\n');
+    agentFile(projAgents, 'yamlok', '---\nname: yamlok\ndescription: "a\n  b" # c: d\ntools:\n  - Read\nhooks:\n  Stop:\n    - matcher: x\nnotes: |\n  k: v\nmodel: sonnet\n---\n');
+    agentFile(projAgents, 'multitrail', '---\nname: multitrail\ndescription: "a\n  b" c\nmodel: opus\n---\n');
+    agentFile(projAgents, 'quotedkey', '---\n"name": quotedkey\ndescription: d\nmodel: haiku\n---\n');
+    agentFile(projAgents, 'blockdesc', '---\nname: blockdesc\ndescription: >-\n  folded\n  text\nmodel: haiku\n---\n');
+    agentFile(projAgents, 'explicitkey', '---\nname: explicitkey\n? extra\n: value\n# note\ndescription: d\nmodel: haiku\n---\n');
+    agentFile(projAgents, 'listdesc', '---\nname: listdesc\ndescription:\n  - x\nmodel: opus\n---\n');
+    agentFile(userAgents, 'emptydesc', fm('emptydesc', 'haiku'));
+    agentFile(projAgents, 'emptydesc', '---\nname: emptydesc\ndescription:\nmodel: opus\n---\n');
+    agentFile(projAgents, 'quoteddesc', '---\nname: quoteddesc\ndescription: ""\nmodel: opus\n---\n');
+    agentFile(projAgents, 'spaced', fm('y9 extra', 'opus'));
+    agentFile(projAgents, 'numname', fm('123', 'opus'));
+    agentFile(projAgents, 'fullcolon', fm('wide\uFF1Acolon', 'opus'));
     fs.mkdirSync(path.join(projAgents, 'unreadable.md'));
 
     const startOf = (toolUseId, agent, prompt, model) => {
@@ -827,7 +852,8 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       `role default opus, no Tier line or model -> 3 role_default (got ${role.s.data.requested_tier}/${role.s.data.requested_tier_source})`);
     writeSub(sb, 'arole', [asst(5, 'm1', { text: 'done', stop: 'end_turn', model: 'claude-opus-4-8' })],
       { agentType: 'roleop', toolUseId: 'toolu_role' });
-    runStop(sb, 'arole', { agent_type: 'roleop' });
+    const stop = runStop(sb, 'arole', { agent_type: 'roleop' });
+    assert(stop.status === 0 && stop.stdout === '', `the role stop exits 0 with empty stdout (status ${stop.status})`);
     const rc = last(eventsAt(sb.main), 'spawn_complete');
     assert(rc.data.requested_tier === 3 && rc.data.requested_tier_source === 'role_default' && rc.data.resolved_tier === 3,
       `spawn_complete copies requested_tier 3 role_default (got ${JSON.stringify([rc.data.requested_tier, rc.data.requested_tier_source])})`);
@@ -860,6 +886,24 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       ['other-agent', 3, 'a file is found by its name: even when its filename is another agent\'s'],
       ['shadow', 3, 'a project file naming another agent does not hide the user agent'],
       ['uscan', 1, 'the user dir is also resolved by name:'],
+      ['yamlbad', 1, 'a project file with an unindented non-key line does not parse, so the user agent wins'],
+      ['yamlcolon', null, 'a plain value ending in : does not parse'],
+      ['yamlnested', null, 'a key: line indented under a plain value does not parse'],
+      ['yamltrail', null, 'text after a closing quote does not parse'],
+      ['yamlopen', null, 'an unclosed quote does not parse'],
+      ['yamlquote0', null, 'an unindented quoted continuation does not parse'],
+      ['yamlok', 2, 'an indented quoted continuation, a list, a map and a block scalar parse'],
+      ['multitrail', null, 'text after a quote closed on a later line does not parse'],
+      ['quotedkey', 1, 'a quoted name key is read'],
+      ['blockdesc', 1, 'a block scalar description is read'],
+      ['explicitkey', 1, 'an explicit ? key and a comment line parse'],
+      ['listdesc', null, 'a list description: is not a string and is skipped'],
+      ['emptydesc', 1, 'an empty description: is skipped, so the user agent wins'],
+      ['quoteddesc', null, 'an empty quoted description: is skipped'],
+      ['y9 extra', 3, 'a name with spaces is read whole'],
+      ['y9', null, 'the first word of a spaced name does not match'],
+      ['123', null, 'a numeric name: is not a string and is skipped'],
+      ['wide\uFF1Acolon', null, 'a name: whose NFKC form contains : is skipped'],
     ]) {
       const { r, s } = startOf(`toolu_${agent}`, agent, 'p');
       assert(r.status === 0 && r.stdout === '' && s.agent === agent && s.data.requested_tier === want
@@ -901,6 +945,27 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       assert(r.status === 0 && s.agent === agent && s.data.requested_tier === want,
         `walk-up: ${label} -> ${want} (got ${s.data.requested_tier}, status ${r.status})`);
     }
+    const dotCwd = path.join(sb.main, '..x', 'deep');
+    fs.mkdirSync(dotCwd, { recursive: true });
+    assert(agentDefaultModel('rootonly', dotCwd, sb.main) === 'haiku',
+      'walk-up passes a directory whose name starts with .. and reaches the repo root');
+    cleanup(sb.tmp);
+  }
+  {
+    const sb = sandbox('sess-budget', false);
+    const projAgents = path.join(sb.cwd, '.claude', 'agents');
+    const userAgents = path.join(sb.configDir, 'agents');
+    fs.mkdirSync(projAgents, { recursive: true });
+    fs.mkdirSync(userAgents, { recursive: true });
+    for (let i = 0; i < 250; i += 1) {
+      fs.writeFileSync(path.join(projAgents, `p${String(i).padStart(3, '0')}.md`),
+        `---\nname: proj${i}\ndescription: "x"\nmodel: sonnet\n---\n`);
+    }
+    fs.writeFileSync(path.join(userAgents, 'renamed.md'), '---\nname: userscan\ndescription: "x"\nmodel: haiku\n---\n');
+    const r = runStart(sb, 'toolu_budget', 'userscan', 'd', 'p');
+    const s = last(eventsAt(sb.main), 'spawn_start');
+    assert(r.status === 0 && s.agent === 'userscan' && s.data.requested_tier === 1,
+      `250 project agent files do not use up the user dir's scan budget (got ${s.data.requested_tier}, status ${r.status})`);
     cleanup(sb.tmp);
   }
 

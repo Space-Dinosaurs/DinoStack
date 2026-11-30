@@ -33,10 +33,12 @@
  *     in prompt (a leading `-`/`*`/`+`/`1.` list marker and `**` bold
  *     tolerated; N is 1-4 and not followed by a word character, `+`,
  *     `.<digit>`, `-<word>` other than a model family, or whitespace then
- *     or/above/below or an `and` that does not start a `Word:` field, all
+ *     or/above/below or an `and` that does not start a `Word:` field (a
+ *     floor word above/below/higher/lower never does), all
  *     case-insensitive; so `Tier: 3. Risk`, `Tier: 3, why`, `Tier: 3-opus`
  *     and `Tier: 3 and Risk: Elevated` count while `Tier: 3 or above`,
- *     `Tier: 3 AND ABOVE`, `Tier: 3.5` and `Tier: 2-ish` do not), else
+ *     `Tier: 3 AND ABOVE`, `Tier: 3 and above: required`, `Tier: 3.5` and
+ *     `Tier: 2-ish` do not), else
  *     tierOfModel(model), else tierOfModel(roleModel).
  *   agentDefaultModel(agentName, cwd, projectRoot) -> string|null
  *     The frontmatter `model:` of the agent whose frontmatter `name:` is
@@ -47,14 +49,18 @@
  *     read, so an agent defined only there, or overridden by a managed or
  *     `--agents` definition, resolves wrongly or to null. Per dir,
  *     `<agentName>.md` is tried first, then a recursive scan (depth
- *     AGENT_SCAN_MAX_DEPTH, symlinked dirs not followed) sharing one budget
- *     of AGENT_SCAN_MAX_FILES files per call. Only regular files are read,
+ *     AGENT_SCAN_MAX_DEPTH, symlinked dirs not followed) with its own budget
+ *     of AGENT_SCAN_MAX_FILES files, so one crowded dir cannot hide a later
+ *     dir's agent; a call visits at most AGENT_WALK_MAX_LEVELS + 1 dirs.
+ *     Only regular files are read,
  *     up to AGENT_HEAD_MAX_BYTES each (in AGENT_HEAD_CHUNK_BYTES steps until
  *     the frontmatter closes), with a UTF-8 BOM stripped. As in Claude Code,
  *     a file is skipped when its frontmatter is missing or not on line 1,
- *     has no `name:` or no `description:`, or its name starts with `-`,
- *     contains `:` or exceeds 256 characters. null when no agent matches or
- *     it has no `model:` line.
+ *     does not parse as YAML (a conservative line check, see
+ *     frontmatterFields), has no non-empty string `name:` or
+ *     `description:`, or its name starts with `-`, contains `:` after NFKC
+ *     normalization or exceeds 256 characters; a name may contain spaces.
+ *     null when no agent matches or it has no string `model:`.
  *
  * Upstream deps: Node built-ins (fs, path); ./repo-root.js
  *                (resolveAgenticCwd, resolveMainRepoRoot); ./config-dir.js
@@ -75,7 +81,8 @@
  *   the callers already paid for the cwd file) and JSON-parses only
  *   primary-root lines that contain the session id. agentDefaultModel reads
  *   one file head on a direct name hit in the closest dir, else up to
- *   AGENT_SCAN_MAX_FILES heads (usually one 8 KiB chunk each).
+ *   AGENT_SCAN_MAX_FILES + 1 heads per existing agents dir (usually one
+ *   8 KiB chunk each).
  */
 
 'use strict';
@@ -90,12 +97,13 @@ const TS_RE = /"ts"\s*:\s*"([^"]+)"/;
 const MODEL_FAMILY_TIERS = [['fable', 4], ['opus', 3], ['sonnet', 2], ['haiku', 1]];
 const anyCase = (word) => word.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
 const MODEL_WORDS = MODEL_FAMILY_TIERS.map(([family]) => anyCase(family)).join('|');
+const FLOOR_WORDS = ['above', 'below', 'higher', 'lower'].map(anyCase).join('|');
 const TIER_NOT_DECLARATION = [
   '[\\w+]',
   '\\.\\d',
   `-(?!(?:${MODEL_WORDS})\\b)\\w`,
   `[ \\t]+(?:${['or', 'above', 'below'].map(anyCase).join('|')})\\b`,
-  `[ \\t]+${anyCase('and')}\\b(?![ \\t]+[A-Za-z][\\w-]*:)`,
+  `[ \\t]+${anyCase('and')}\\b(?![ \\t]+(?!(?:${FLOOR_WORDS})\\b)[A-Za-z][\\w-]*:)`,
 ].join('|');
 const TIER_LINE_RE = new RegExp(
   `^[ \\t]*(?:(?:[-*+]|\\d+[.)])[ \\t]+)?(?:\\*\\*)?Tier:(?:\\*\\*)?[ \\t]*([1-4])(?!${TIER_NOT_DECLARATION})`, 'm');
@@ -107,9 +115,17 @@ const AGENT_WALK_MAX_LEVELS = 32;
 const AGENT_NAME_MAX_CHARS = 256;
 const FRONTMATTER_OPEN_RE = /^\uFEFF?---/;
 const FRONTMATTER_RE = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
-const NAME_LINE_RE = /^name:[ \t]*["']?([^"'\s#]+)/m;
-const DESCRIPTION_LINE_RE = /^description:/m;
-const MODEL_LINE_RE = /^model:[ \t]*["']?([^"'\s#]+)/m;
+const YAML_KEY = `(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^']|'')*'|[^\\s#'"][^#]*?)`;
+const KEY_LINE_RE = new RegExp(`^(${YAML_KEY})[ \\t]*:(?:[ \\t]+|$)(.*)$`);
+const INDENTED_KEY_RE = new RegExp(`^[ \\t]+(?!-)${YAML_KEY}[ \\t]*:(?:[ \\t]|$)`);
+const QUOTE_TRAIL_OK_RE = /^(?:[ \t]+#.*)?[ \t]*$/;
+const YAML_NULL_RE = /^(?:~|null|Null|NULL)?$/;
+const YAML_NON_STRING_RE = new RegExp([
+  '(?:true|True|TRUE|false|False|FALSE)',
+  '[-+]?[0-9]+', '0o[0-7]+', '0x[0-9a-fA-F]+',
+  '[-+]?(?:\\.[0-9]+|[0-9]+(?:\\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?',
+  '[-+]?\\.(?:inf|Inf|INF)', '\\.(?:nan|NaN|NAN)',
+].map((alt) => `^${alt}$`).join('|'));
 
 function tierOfModel(model) {
   if (typeof model !== 'string') return null;
@@ -155,15 +171,122 @@ function readHead(filePath) {
   }
 }
 
+// Index just past the closing quote of the scalar opening text[0], else -1.
+function quoteEnd(text) {
+  const q = text[0];
+  for (let i = 1; i < text.length; i += 1) {
+    if (q === '"' && text[i] === '\\') i += 1;
+    else if (q === "'" && text[i] === "'" && text[i + 1] === "'") i += 1;
+    else if (text[i] === q) return i + 1;
+  }
+  return -1;
+}
+
+function stripPlainComment(text) {
+  return text.replace(/(?:^|[ \t]+)#.*$/, '').trim();
+}
+
+function startValue(rest) {
+  if (rest === '' || rest[0] === '#') return { kind: 'empty', lines: [] };
+  if (rest[0] === '"' || rest[0] === "'") {
+    const end = quoteEnd(rest);
+    if (end !== -1 && !QUOTE_TRAIL_OK_RE.test(rest.slice(end))) return null;
+    return { kind: 'quoted', text: rest, open: end === -1, lines: [] };
+  }
+  if (/^[|>][-+0-9]*[ \t]*(?:#.*)?$/.test(rest)) return { kind: 'block', header: rest, lines: [] };
+  if (/^[[{&!*|>]/.test(rest)) return { kind: 'other', lines: [] };
+  const first = stripPlainComment(rest);
+  return first.endsWith(':') ? null : { kind: 'plain', first, lines: [] };
+}
+
+// Top-level `key: value` entries of agent frontmatter, or null when it holds
+// a line that cannot parse as YAML. Deliberately conservative, so a file it
+// accepts may still fail to parse in Claude Code: it flags only an
+// unindented line that is not a `key:` entry (including the unindented
+// continuation of a quoted value), a plain value ending in `:`, a
+// `key: value` line indented under a plain value, text after a closing
+// quote, and a quote left open; it never flags flow collections, tabs,
+// anchors or duplicate keys.
+function frontmatterFields(text) {
+  const fields = new Map();
+  let cur = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (cur && cur.open) {
+      if (/^[^ \t]/.test(line)) return null;
+      cur.text += `\n${line}`;
+      const end = quoteEnd(cur.text);
+      if (end !== -1) {
+        if (!QUOTE_TRAIL_OK_RE.test(cur.text.slice(end))) return null;
+        cur.open = false;
+      }
+      continue;
+    }
+    if (/^[ \t]*$/.test(line)) {
+      if (cur) cur.lines.push('');
+      continue;
+    }
+    if (/^[ \t]/.test(line)) {
+      if (!cur || (cur.kind !== 'block' && /^[ \t]*#/.test(line))) continue;
+      if (cur.kind === 'plain' && INDENTED_KEY_RE.test(line)) return null;
+      cur.lines.push(line);
+      continue;
+    }
+    if (line[0] === '#') continue;
+    if (/^[?:](?:[ \t]|$)/.test(line)) {
+      cur = null;
+      continue;
+    }
+    const entry = KEY_LINE_RE.exec(line);
+    if (!entry) return null;
+    cur = startValue(entry[2]);
+    if (!cur) return null;
+    const key = entry[1];
+    fields.set(key[0] === '"' || key[0] === "'" ? scalarString({ kind: 'quoted', text: key, lines: [] }) : key, cur);
+  }
+  return cur && cur.open ? null : fields;
+}
+
+function foldLines(lines) {
+  return lines.map((l) => l.trim()).filter(Boolean).join(' ');
+}
+
+// The string a value resolves to, or null when it is absent, null or not a
+// string under the YAML 1.2 core schema.
+function scalarString(value) {
+  if (!value || value.kind === 'other') return null;
+  if (value.kind === 'quoted') {
+    const inner = value.text.slice(1, quoteEnd(value.text) - 1);
+    const folded = inner.split('\n').map((l) => l.trim()).join(' ');
+    if (value.text[0] === "'") return folded.replace(/''/g, "'");
+    try {
+      return JSON.parse(`"${folded}"`);
+    } catch (_) {
+      return folded;
+    }
+  }
+  if (value.kind === 'block') {
+    const content = value.lines.join('\n').replace(/\n+$/, '');
+    const indent = Math.min(...value.lines.filter((l) => l.trim()).map((l) => l.match(/^[ \t]*/)[0].length));
+    const body = content.split('\n').map((l) => l.slice(Number.isFinite(indent) ? indent : 0));
+    const joined = value.header[0] === '|' ? body.join('\n') : body.join(' ');
+    return joined === '' || value.header.includes('-') ? joined : `${joined}\n`;
+  }
+  const rest = value.lines.filter((l) => l.trim());
+  if (value.kind === 'empty' && rest.length && (/^[ \t]*-(?:[ \t]|$)/.test(rest[0]) || INDENTED_KEY_RE.test(rest[0]))) return null;
+  const plain = foldLines([value.kind === 'plain' ? value.first : '', ...rest.map(stripPlainComment)]);
+  return YAML_NULL_RE.test(plain) || YAML_NON_STRING_RE.test(plain) ? null : plain;
+}
+
 function agentFrontmatter(filePath) {
   const head = readHead(filePath);
   const fm = head === null ? null : FRONTMATTER_RE.exec(head);
-  if (!fm) return null;
-  const name = NAME_LINE_RE.exec(fm[1]);
-  if (!name || !DESCRIPTION_LINE_RE.test(fm[1])) return null;
-  if (name[1].startsWith('-') || name[1].includes(':') || name[1].length > AGENT_NAME_MAX_CHARS) return null;
-  const model = MODEL_LINE_RE.exec(fm[1]);
-  return { name: name[1], model: model ? model[1] : null };
+  const fields = fm ? frontmatterFields(fm[1]) : null;
+  if (!fields) return null;
+  const name = scalarString(fields.get('name'));
+  if (!name || !scalarString(fields.get('description'))) return null;
+  if (name.startsWith('-') || name.normalize('NFKC').includes(':') || name.length > AGENT_NAME_MAX_CHARS) return null;
+  const model = scalarString(fields.get('model'));
+  return { name, model: model && model.trim() ? model.trim() : null };
 }
 
 // Recursive, as Claude Code scans agents dirs; symlinked directories are not
@@ -216,7 +339,8 @@ function projectAgentDirs(cwd, projectRoot) {
   for (let i = 0; i < AGENT_WALK_MAX_LEVELS; i += 1) {
     dirs.push(path.join(dir, '.claude', 'agents'));
     const parent = path.dirname(dir);
-    if (dir === root || parent === dir || path.relative(root, parent).startsWith('..')) break;
+    const rel = path.relative(root, parent);
+    if (dir === root || parent === dir || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) break;
     dir = parent;
   }
   return dirs;
@@ -226,9 +350,8 @@ function agentDefaultModel(agentName, cwd, projectRoot) {
   if (typeof agentName !== 'string' || !agentName) return null;
   const dirs = typeof cwd === 'string' && cwd ? projectAgentDirs(cwd, projectRoot) : [];
   dirs.push(path.join(resolveClaudeConfigDir(), 'agents'));
-  const budget = { left: AGENT_SCAN_MAX_FILES };
   for (const dir of dirs) {
-    const agent = agentInDir(dir, agentName, budget);
+    const agent = agentInDir(dir, agentName, { left: AGENT_SCAN_MAX_FILES });
     if (agent) return agent.model;
   }
   return null;
