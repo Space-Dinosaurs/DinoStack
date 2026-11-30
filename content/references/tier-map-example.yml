@@ -30,12 +30,12 @@ codex:
   tiers:
     1: REPLACE_WITH_CODEX_CHEAP_FAST_MODEL_ID      # tier 1, replace with a real Codex model id
     2: REPLACE_WITH_CODEX_BALANCED_MODEL_ID        # tier 2, replace with a real Codex model id
-    3: REPLACE_WITH_CODEX_MAX_CAPABILITY_MODEL_ID  # tier 3, replace with a real Codex model id
+    3: REPLACE_WITH_CODEX_HIGH_CAPABILITY_MODEL_ID  # tier 3, replace with a real Codex model id
     # 4: REPLACE_WITH_CODEX_TOP_TIER_MODEL_ID      # tier 4, omit when the provider has none; Tier 4 then resolves to 3
 
 gemini:
   tiers:
     1: REPLACE_WITH_GEMINI_CHEAP_FAST_MODEL_ID      # tier 1, replace with a real Gemini model id
     2: REPLACE_WITH_GEMINI_BALANCED_MODEL_ID        # tier 2, replace with a real Gemini model id
-    3: REPLACE_WITH_GEMINI_MAX_CAPABILITY_MODEL_ID  # tier 3, replace with a real Gemini model id
+    3: REPLACE_WITH_GEMINI_HIGH_CAPABILITY_MODEL_ID  # tier 3, replace with a real Gemini model id
     # 4: REPLACE_WITH_GEMINI_TOP_TIER_MODEL_ID      # tier 4, omit when the provider has none; Tier 4 then resolves to 3

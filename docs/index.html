@@ -2706,7 +2706,7 @@
         <tr><td><strong>Hooks</strong></td><td><code>~/.codex/hooks.json</code> - requires <code>codex_hooks = true</code> in user config to enable the installer-managed hooks</td></tr>
         <tr><td><strong>Stop hook / context save</strong></td><td><code>stop-context-codex.js</code> writes continuity to <code>~/.codex/projects/[hash]/context.md</code>. Project-local <code>&lt;cwd&gt;/.agentic/context.md</code> adoption belongs to the separate context-writer-migration unit and is not part of this generator unit.</td></tr>
         <tr><td><strong>Activation config</strong></td><td>Default: <code>$HOME/.claude/agentic-engineering.json</code>. For a redirected Codex config directory, precedence is <code>AGENTIC_CONFIG_DIR</code> &gt; <code>CODEX_HOME</code> &gt; default, without validating, creating, or mutating <code>$HOME/.claude</code>.</td></tr>
-        <tr><td><strong>Tier resolution</strong></td><td><code>~/.agentic/tier-map.yml</code> - no built-in Haiku/Sonnet/Opus enum; models resolved from the map</td></tr>
+        <tr><td><strong>Tier resolution</strong></td><td><code>~/.agentic/tier-map.yml</code> - no built-in Haiku/Sonnet/Opus/Fable enum; models resolved from the map, and a tier the map lacks resolves to the highest tier below it</td></tr>
       </tbody>
     </table>
     <div class="note" style="margin-top: 12px; border-left-color: var(--cyan);">

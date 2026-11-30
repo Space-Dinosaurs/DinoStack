@@ -27,8 +27,9 @@
  *          `tool_input.description`. The architect sentinel stays at the
  *          cwd root.
  *
- *          `data.requested_tier` is the integer N from the first `Tier: <N>`
- *          line of `tool_input.prompt`, else null.
+ *          `data.requested_tier` is lib/spawn-events.js requestedTierOf():
+ *          the prompt's `Tier: <N>` line, else the tier of
+ *          `tool_input.model`, else null.
  *
  *          DS-160 correlation fields (pairs with hooks/subagent-stop-spawn-emit.js):
  *          each emitted event now carries a self-generated `data.spawn_id`
@@ -121,7 +122,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { readStdinGuarded } = require('./lib/stdin-guard.js');
 const { resolveAgenticCwdWithDiagnostics } = require('./lib/repo-root.js');
-const { spawnEventsPath } = require('./lib/spawn-events.js');
+const { spawnEventsPath, requestedTierOf } = require('./lib/spawn-events.js');
 const { resolveActiveTicket } = require('./lib/active-ticket.js');
 
 /**
@@ -175,10 +176,6 @@ async function run() {
     // through to SubagentStop.
     const spawnId = crypto.randomUUID();
 
-    const tierLine = /^[ \t]*Tier:[ \t]*(\d+)\b/m.exec(
-      typeof toolInput.prompt === 'string' ? toolInput.prompt : '');
-    const requestedTier = tierLine ? Number(tierLine[1]) : null;
-
     // Ensure .agentic/ dir exists (safe to call even if it already exists).
     const rootDiag = resolveAgenticCwdWithDiagnostics(cwd);
     const agenticDir = path.join(rootDiag.root, '.agentic');
@@ -214,7 +211,7 @@ async function run() {
         spawn_id: spawnId,
         tool_use_id: toolUseId,
         parent_agent_id: parentAgentId,
-        requested_tier: requestedTier,
+        requested_tier: requestedTierOf(toolInput.prompt, toolInput.model),
         agentic_root_drift_levels: rootDiag.driftLevels,
         agentic_root_found_git: rootDiag.foundGitAncestor,
       },

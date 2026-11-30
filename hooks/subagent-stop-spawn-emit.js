@@ -406,7 +406,7 @@ const { execFileSync } = require('child_process');
 const { readStdinGuarded } = require('./lib/stdin-guard.js');
 const { resolveClaudeConfigDir } = require('./lib/config-dir.js');
 const { resolveAgenticCwd, resolveMainRepoRoot } = require('./lib/repo-root.js');
-const { spawnEventsPath, streamLines } = require('./lib/spawn-events.js');
+const { spawnEventsPath, streamLines, tierOfModel } = require('./lib/spawn-events.js');
 const { resolveActiveTicket } = require('./lib/active-ticket.js');
 
 // Timeout for the best-effort `git diff --shortstat` subprocess used to
@@ -1339,15 +1339,6 @@ function findMatch(events, sessionId, toolUseId, agentType) {
   return fifo ? withPrior(fifo, 'fifo_same_agent') : null;
 }
 
-const MODEL_FAMILY_TIERS = [['fable', 4], ['opus', 3], ['sonnet', 2], ['haiku', 1]];
-
-function resolvedTierOf(model) {
-  if (typeof model !== 'string') return null;
-  const lower = model.toLowerCase();
-  const hit = MODEL_FAMILY_TIERS.find(([family]) => lower.includes(family));
-  return hit ? hit[1] : null;
-}
-
 /**
  * DS-246 internal-agent test: Claude Code also fires SubagentStop for its
  * own internal agents, which carry an empty or absent `agent_type` and no
@@ -1653,7 +1644,7 @@ async function run() {
         ...(runTokens ? { run_tokens: runTokens } : {}),
         ...(model ? { model, model_source: modelSource } : { model_note: modelNote || 'unavailable (transcript unreadable)' }),
         requested_tier: match ? match.requestedTier : null,
-        resolved_tier: resolvedTierOf(model),
+        resolved_tier: tierOfModel(model),
         ...qaFields,
         ...calibrationFields,
         ...(calibrationNote ? { calibration_note: calibrationNote } : {}),
@@ -1673,5 +1664,5 @@ if (require.main === module) {
 
 module.exports = {
   scanTranscript, scanTranscriptSettled, findMatch, isInternalAgent, parseQaResult, parseSkepticSignoff,
-  resolveSubagentFiles, resolvedTierOf,
+  resolveSubagentFiles,
 };

@@ -81,7 +81,7 @@ Tier: 4  (mandated security review; falls back to Tier 3 opus when fable is not 
 Spawning security-auditor.
 ```
 
-**Tier is a required field of the spawn declaration.** Every Elevated spawn carries a `Tier:` line directly below `Risk:`. The conductor either (a) names a tier explicitly with a justification, or (b) writes `Tier: <n> (role default)` to consciously accept the spawned agent's role-default tier from the Role-default tier table below. "Forgetting" to think about tier is no longer available: an Elevated declaration with no `Tier:` line is malformed. Role defaults follow the Role-default tier table below.
+**Tier is a required field of the spawn declaration.** Every Elevated spawn carries a `Tier:` line directly below `Risk:`. The conductor either (a) names a tier explicitly with a justification, or (b) writes `Tier: <n> (role default)` to consciously accept the spawned agent's role-default tier from the Role-default tier table below. "Forgetting" to think about tier is no longer available: an Elevated declaration with no `Tier:` line is malformed. Role defaults follow the Role-default tier table below. Also put the `Tier: <N>` line near the top of the spawn prompt, so the spawn telemetry hook records the requested tier (`content/references/events-log.md` Telemetry v2).
 
 **Model param mapping (Claude Code):**
 

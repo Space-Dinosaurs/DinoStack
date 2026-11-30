@@ -24,13 +24,21 @@
  *     opts.flushTail a final unterminated line is also delivered. endOffset
  *     is the byte offset after the last delivered terminated line. null
  *     when the file cannot be stat'd or opened.
+ *   tierOfModel(model) -> 1|2|3|4|null
+ *     The Claude Code tier of a model alias or id by family substring
+ *     (haiku 1, sonnet 2, opus 3, fable 4); null for anything else.
+ *   requestedTierOf(prompt, model) -> 1|2|3|4|null
+ *     The first line-anchored `Tier: <N>` declaration in prompt (a leading
+ *     list marker and `**` bold tolerated; N is 1-4 as a whole token),
+ *     else tierOfModel(model).
  *
  * Upstream deps: Node built-ins (fs, path); ./repo-root.js
  *                (resolveAgenticCwd, resolveMainRepoRoot).
  *
  * Downstream consumers: hooks/pre-tool-use-spawn-emit.js and
  *   hooks/subagent-stop-spawn-emit.js (spawnEventsPath; the stop hook also
- *   uses streamLines for transcript scans), hooks/lib/active-ticket.js
+ *   uses streamLines for transcript scans; requestedTierOf and tierOfModel
+ *   respectively), hooks/lib/active-ticket.js
  *   (streamLines), hooks/stop-context.js and hooks/lib/capture-gap.js
  *   (readSessionEventsRaw).
  *
@@ -51,6 +59,20 @@ const { resolveAgenticCwd, resolveMainRepoRoot } = require('./repo-root.js');
 
 const CHUNK_BYTES = 1024 * 1024;
 const TS_RE = /"ts"\s*:\s*"([^"]+)"/;
+const MODEL_FAMILY_TIERS = [['fable', 4], ['opus', 3], ['sonnet', 2], ['haiku', 1]];
+const TIER_LINE_RE = /^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?Tier:(?:\*\*)?[ \t]*([1-4])(?!\w|\.\d)/m;
+
+function tierOfModel(model) {
+  if (typeof model !== 'string') return null;
+  const lower = model.toLowerCase();
+  const hit = MODEL_FAMILY_TIERS.find(([family]) => lower.includes(family));
+  return hit ? hit[1] : null;
+}
+
+function requestedTierOf(prompt, model) {
+  const line = typeof prompt === 'string' ? TIER_LINE_RE.exec(prompt) : null;
+  return line ? Number(line[1]) : tierOfModel(model);
+}
 
 function spawnEventsPath(cwd) {
   return path.join(resolveMainRepoRoot(cwd).root, '.agentic', 'events.jsonl');
@@ -138,4 +160,4 @@ function streamLines(filePath, startOffset, onLine, opts) {
   return { endOffset, size };
 }
 
-module.exports = { spawnEventsPath, readSessionEventsRaw, streamLines };
+module.exports = { spawnEventsPath, readSessionEventsRaw, streamLines, tierOfModel, requestedTierOf };

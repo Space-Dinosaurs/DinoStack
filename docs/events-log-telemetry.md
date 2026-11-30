@@ -104,7 +104,10 @@ The hook-emitted variant (`hooks/pre-tool-use-spawn-emit.js`,
 `hooks/lib/repo-root.js`'s `resolveAgenticCwdWithDiagnostics`, which
 anchors the `.agentic/` write to the repo root instead of the raw payload
 `cwd` (DS-171). `found_git_ancestor:false` means no `.git` ancestor was
-found and the write fell back to the payload cwd unchanged.
+found and the write fell back to the payload cwd unchanged. It also
+carries `requested_tier`: the spawn prompt's first line-anchored
+`Tier: <N>` declaration (N 1-4), else the tier of `tool_input.model`
+(haiku 1, sonnet 2, opus 3, fable 4), else null.
 
 ### spawn_complete
 
