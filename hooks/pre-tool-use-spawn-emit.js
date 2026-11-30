@@ -63,8 +63,9 @@
  *                Reads PreToolUse payload from stdin (fd 0) via the bounded
  *                reader (see Failure modes).
  *                hooks/lib/spawn-events.js (spawnEventsPath, requestedTierOf,
- *                agentDefaultModel; the last reads the head of one
- *                `.claude/agents/<subagent_type>.md`) and
+ *                agentDefaultModel; the last reads the head of
+ *                `.claude/agents/<subagent_type>.md`, scanning that agents
+ *                dir only when the file is absent or names another agent) and
  *                hooks/lib/active-ticket.js (resolveActiveTicket; reads
  *                batch-state.json and the parent transcript, writes its
  *                .ticket-scan-<session>.json cache under the cwd root).

@@ -66,17 +66,23 @@ function readEvents(tmpDir) {
 async function testOpenSilentStdinBoundedExit() {
   console.log('\n[a] open-but-silent stdin -> bounded exit 0');
   const cwd = makeTmpProject();
+  // The bound targets the guard's 750 ms first-byte timeout, not process
+  // startup: time the same hook on a closed empty stdin (startup and module
+  // load, then an immediate exit) and allow that on top of the 1200 ms.
+  const controlStart = Date.now();
+  spawnSync(process.execPath, [hookPath], { input: '', cwd, timeout: 30000 });
+  const startupMs = Date.now() - controlStart;
   const result = await spawnSilentStdin({
     cmd: process.execPath,
     args: [hookPath],
     cwd,
-    maxWaitMs: 3000,
+    maxWaitMs: 3000 + startupMs,
   });
   assert(!result.timedOut, `hook exits on its own within the bound (elapsed ${result.elapsedMs}ms, not force-killed)`);
   assert(result.code === 0, `hook exits 0 with open-but-silent stdin (got code ${result.code})`);
   assert(
-    result.elapsedMs < 1200,
-    `hook exits within the stdin-guard CI-slack bound of 1200ms (elapsed ${result.elapsedMs}ms)`
+    result.elapsedMs - startupMs < 1200,
+    `hook exits within the stdin-guard CI-slack bound of 1200ms past startup (elapsed ${result.elapsedMs}ms, startup ${startupMs}ms)`
   );
   assert(result.stdout === '', `no stdout emitted (got: ${JSON.stringify(result.stdout)})`);
   assert(readEvents(cwd).length === 0, 'no spawn_start event emitted (no real payload arrived)');

@@ -31,15 +31,20 @@
  *     tier 1|2|3|4|null with source 'prompt' | 'model_param' |
  *     'role_default' | null. The first line-anchored `Tier: <N>` declaration
  *     in prompt (a leading `-`/`*`/`+`/`1.` list marker and `**` bold
- *     tolerated; N is 1-4 followed by end of line, `(`, or ` -`, so prose
- *     like `Tier: 3 or above` is not a declaration), else tierOfModel(model),
- *     else tierOfModel(roleModel).
+ *     tolerated; N is 1-4 and not followed by a word character, `+`, `.<digit>`,
+ *     `-<word>`, or whitespace then or/and/above/below, so `Tier: 3. Risk`,
+ *     `Tier: 3, why` and `Tier: 3 opus` count while `Tier: 3 or above`,
+ *     `Tier: 3.5` and `Tier: 2-ish` do not), else tierOfModel(model), else
+ *     tierOfModel(roleModel).
  *   agentDefaultModel(agentName, projectDir) -> string|null
- *     The frontmatter `model:` of the first `<agentName>.md` found in
- *     `<projectDir>/.claude/agents`, then `<resolveClaudeConfigDir()>/agents`
- *     (project first, as Claude Code resolves agents). Reads only the first
- *     AGENT_HEAD_BYTES; null when no file exists, it is unreadable, or it has
- *     no closed frontmatter `model:` line.
+ *     The frontmatter `model:` of the agent whose frontmatter `name:` is
+ *     agentName, in `<projectDir>/.claude/agents`, then
+ *     `<resolveClaudeConfigDir()>/agents` (project first, as Claude Code
+ *     resolves agents). Per dir, `<agentName>.md` is tried first; only when
+ *     it is absent or names another agent are up to AGENT_SCAN_MAX_FILES
+ *     other `*.md` files scanned. Reads at most AGENT_HEAD_BYTES per file and
+ *     strips a UTF-8 BOM; a file with no closed frontmatter or no `name:` is
+ *     not an agent. null when no agent matches or it has no `model:` line.
  *
  * Upstream deps: Node built-ins (fs, path); ./repo-root.js
  *                (resolveAgenticCwd, resolveMainRepoRoot); ./config-dir.js
@@ -58,7 +63,9 @@
  *
  * Performance: readSessionEventsRaw reads both files whole (the same cost
  *   the callers already paid for the cwd file) and JSON-parses only
- *   primary-root lines that contain the session id.
+ *   primary-root lines that contain the session id. agentDefaultModel reads
+ *   one file head per agents dir on a direct name hit, else up to
+ *   AGENT_SCAN_MAX_FILES heads.
  */
 
 'use strict';
@@ -71,9 +78,11 @@ const { resolveClaudeConfigDir } = require('./config-dir.js');
 const CHUNK_BYTES = 1024 * 1024;
 const TS_RE = /"ts"\s*:\s*"([^"]+)"/;
 const MODEL_FAMILY_TIERS = [['fable', 4], ['opus', 3], ['sonnet', 2], ['haiku', 1]];
-const TIER_LINE_RE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*)?Tier:(?:\*\*)?[ \t]*([1-4])(?=[ \t]*(?:\(|\r?$)|[ \t]+-)/m;
+const TIER_LINE_RE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*)?Tier:(?:\*\*)?[ \t]*([1-4])(?![\w+]|\.\d|-\w|[ \t]+(?:[Oo]r|[Aa]nd|[Aa]bove|[Bb]elow)\b)/m;
 const AGENT_HEAD_BYTES = 8192;
+const AGENT_SCAN_MAX_FILES = 200;
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+const NAME_LINE_RE = /^name:[ \t]*["']?([^"'\s#]+)/m;
 const MODEL_LINE_RE = /^model:[ \t]*["']?([^"'\s#]+)/m;
 
 function tierOfModel(model) {
@@ -109,16 +118,38 @@ function readHead(filePath) {
   }
 }
 
+function agentFrontmatter(filePath) {
+  const head = readHead(filePath);
+  const fm = head === null ? null : FRONTMATTER_RE.exec(head.replace(/^\uFEFF/, ''));
+  if (!fm) return null;
+  const name = NAME_LINE_RE.exec(fm[1]);
+  const model = MODEL_LINE_RE.exec(fm[1]);
+  return { name: name ? name[1] : null, model: model ? model[1] : null };
+}
+
+function agentInDir(dir, agentName) {
+  const direct = agentFrontmatter(path.join(dir, `${agentName}.md`));
+  if (direct && direct.name === agentName) return direct;
+  let entries;
+  try {
+    entries = fs.readdirSync(dir).filter((e) => e.endsWith('.md') && e !== `${agentName}.md`).sort();
+  } catch (_) {
+    return null;
+  }
+  for (const entry of entries.slice(0, AGENT_SCAN_MAX_FILES)) {
+    const fm = agentFrontmatter(path.join(dir, entry));
+    if (fm && fm.name === agentName) return fm;
+  }
+  return null;
+}
+
 function agentDefaultModel(agentName, projectDir) {
-  if (typeof agentName !== 'string' || !agentName || path.basename(agentName) !== agentName) return null;
+  if (typeof agentName !== 'string' || !agentName) return null;
   const dirs = [path.join(resolveClaudeConfigDir(), 'agents')];
   if (typeof projectDir === 'string' && projectDir) dirs.unshift(path.join(projectDir, '.claude', 'agents'));
   for (const dir of dirs) {
-    const head = readHead(path.join(dir, `${agentName}.md`));
-    if (head === null) continue;
-    const fm = FRONTMATTER_RE.exec(head);
-    const m = fm ? MODEL_LINE_RE.exec(fm[1]) : null;
-    return m ? m[1] : null;
+    const agent = agentInDir(dir, agentName);
+    if (agent) return agent.model;
   }
   return null;
 }

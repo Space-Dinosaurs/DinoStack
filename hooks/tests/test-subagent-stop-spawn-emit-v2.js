@@ -10,10 +10,11 @@
  *         comes from tool_input.model, else null; malformed Tier: values
  *         and an unanchored earlier mention do not count; malformed input
  *         exits 0 and writes nothing.
- *   Role  with neither, the agent file's frontmatter `model:` supplies it
- *         (project .claude/agents over the config dir's agents/); inherit,
- *         missing, garbage and unreadable files are null and exit 0; a
- *         Tier: line and a model param still win.
+ *   Role  with neither, the frontmatter `model:` of the agent whose `name:`
+ *         is the subagent_type supplies it (project .claude/agents over the
+ *         config dir's agents/); inherit, missing, garbage and unreadable
+ *         files are null and exit 0; a Tier: line and a model param still
+ *         win.
  *   QA 1  worktree cwd -> spawn_complete lands in the primary checkout's
  *         events.jsonl, nothing in the worktree's.
  *   QA 2  agent_type '' / absent with no sidecar -> no row, exit 0
@@ -196,7 +197,11 @@ function hookComplete(sessionId, spawnId, agent, secondsAgo) {
 }
 
 const last = (rows, event) => rows.filter((e) => e.event === event).pop();
-const near = (x, want, tol) => typeof x === 'number' && Math.abs(x - want) <= tol;
+// The stop hook times a run on its own clock, so the expected wall is the
+// fixture's at() offset plus the time this file ran before the hook did:
+// bound it by Date.now() taken just before and after the hook call.
+const wallFrom = (x, secondsAgo, beforeMs, afterMs) => typeof x === 'number'
+  && x >= secondsAgo + (beforeMs - NOW) / 1000 - 1 && x <= secondsAgo + (afterMs - NOW) / 1000 + 1;
 
 // ---------------------------------------------------------------------------
 console.log('\nQA 1: a worktree SubagentStop lands in the primary checkout');
@@ -281,6 +286,25 @@ for (const [prompt, model, want, label] of [
   ['Tier: 2-ish', null, null, 'Tier: 2-ish is not a declaration'],
   ['Tier: 2   \nrest', null, 2, 'trailing spaces then end of line'],
   ['Tier: 3\r\nrest', null, 3, 'a CRLF line end'],
+  ['Tier: 3. Risk: Elevated - auth', null, 3, 'Tier: 3. followed by more text'],
+  ['Tier: 3.', null, 3, 'Tier: 3. at end of line'],
+  ['**Tier: 3**', null, 3, '**Tier: 3** bold around the whole declaration'],
+  ['Tier: 3, mandated review', null, 3, 'Tier: 3, with a comma'],
+  ['Tier: 3; why', null, 3, 'Tier: 3; with a semicolon'],
+  ['Tier: 3: why', null, 3, 'Tier: 3: with a colon'],
+  ['Tier: 3(why)', null, 3, 'Tier: 3( with no space'],
+  ['Tier: 3 opus', null, 3, 'Tier: 3 followed by a model word'],
+  ['Tier: 3 \u2014 reason', null, 3, 'an em-dash annotation'],
+  ['Tier: 3\u2014reason', null, 3, 'an em dash with no space'],
+  ['Tier: 3 \u2013 reason', null, 3, 'an en-dash annotation'],
+  ['Tier: 3-', null, 3, 'a trailing hyphen'],
+  ['Tier: 3 Or above', null, null, 'capitalized Or above'],
+  ['Tier: 3 and above', null, null, 'Tier: 3 and above'],
+  ['Tier: 3 above', null, null, 'Tier: 3 above'],
+  ['Tier: 3 below', null, null, 'Tier: 3 below'],
+  ['Tier: 3+', null, null, 'Tier: 3+ is a floor'],
+  ['Tier: 3-4', null, null, 'Tier: 3-4 is a range'],
+  ['Tier: 3x', null, null, 'Tier: 3x'],
 ]) {
   const got = requestedTierOf(prompt, model).tier;
   assert(got === want, `requestedTierOf ${label} -> ${want} (got ${got})`);
@@ -431,12 +455,15 @@ console.log('\nQA 7a: resumed runs, compaction, and per-run QA results');
     userText(60, 'please also fix X', { isMeta: true }),
     asst(40, 'r2a', { text: 'run 2 done', stop: 'end_turn', u: usage(5, 7, 300, 0, 25) }),
   ], { agentType: 'engineer', toolUseId: 'toolu_res' });
+  const beforeRes = Date.now();
   runStop(sb, 'ares');
+  const afterRes = Date.now();
   const c = last(eventsAt(sb.main), 'spawn_complete');
   console.log(`    evidence: run_index ${c.data.run_index}, pair_method ${c.data.pair_method}, run_start_ts ${c.data.run_start_ts}, wall ${c.data.wall_seconds}, run_tokens ${JSON.stringify(c.data.run_tokens)}, task_id ${c.task_id}`);
   assert(c.data.run_index === 2 && c.data.pair_method === 'resume', 'second stop: run_index 2, pair_method resume');
   assert(c.data.run_start_ts === at(60), 'run_start_ts is the resume boundary');
-  assert(near(c.data.wall_seconds, 60, 5), `wall measured from the resume boundary (~60s, got ${c.data.wall_seconds})`);
+  assert(wallFrom(c.data.wall_seconds, 60, beforeRes, afterRes),
+    `wall measured from the resume boundary (60s + ${(beforeRes - NOW) / 1000}s elapsed, got ${c.data.wall_seconds})`);
   assert(c.data.run_tokens && c.data.run_tokens.output === 7 && c.data.run_tokens.cache_creation_1h === 25
     && c.data.tokens.output === 37, 'run_tokens holds run 2 only; tokens stays cumulative');
   assert(c.task_id === 'AUT-7', 'task_id copied from the paired start');
@@ -452,10 +479,12 @@ console.log('\nQA 7a: resumed runs, compaction, and per-run QA results');
     userText(95, 'This session is being continued from a previous conversation...', { isCompactSummary: true }),
     asst(80, 'c2', { text: 'done', stop: 'end_turn' }),
   ], { agentType: 'engineer', toolUseId: 'toolu_cmp' });
+  const beforeCmp = Date.now();
   runStop(sb, 'acmp');
+  const afterCmp = Date.now();
   const c = last(eventsAt(sb.main), 'spawn_complete');
   console.log(`    evidence (compaction): run_index ${c.data.run_index}, run_start_ts ${c.data.run_start_ts}, wall ${c.data.wall_seconds}`);
-  assert(c.data.run_index === 1 && c.data.run_start_ts === at(120) && near(c.data.wall_seconds, 120, 5),
+  assert(c.data.run_index === 1 && c.data.run_start_ts === at(120) && wallFrom(c.data.wall_seconds, 120, beforeCmp, afterCmp),
     'a mid-run compaction summary does not start a run: run_index 1, wall from the start');
   cleanup(sb.tmp);
 }
@@ -731,8 +760,6 @@ function runStopAsync(sb, agentId, extra, duringRun) {
     cleanup(dir);
   }
 
-  // Runs last: the wall-time cases above measure against NOW, so extra hook
-  // subprocesses before them push their walls out of tolerance under load.
   console.log('\nRole: the spawned agent\'s frontmatter model default');
   {
     const sb = sandbox('sess-role', false);
@@ -740,18 +767,27 @@ function runStopAsync(sb, agentId, extra, duringRun) {
     const userAgents = path.join(sb.configDir, 'agents');
     fs.mkdirSync(projAgents, { recursive: true });
     fs.mkdirSync(userAgents, { recursive: true });
-    const agentFile = (dir, name, body) => fs.writeFileSync(path.join(dir, `${name}.md`), body);
-    agentFile(projAgents, 'roleop', '---\nname: roleop\nmodel: opus\ndescription: "x"\n---\nbody\n');
-    agentFile(userAgents, 'both', '---\nname: both\nmodel: haiku\n---\n');
+    const agentFile = (dir, file, body) => fs.writeFileSync(path.join(dir, `${file}.md`), body);
+    const fm = (name, model) => `---\nname: ${name}\n${model ? `model: ${model}\n` : ''}description: "x"\n---\nbody\n`;
+    agentFile(projAgents, 'roleop', fm('roleop', 'opus'));
+    agentFile(userAgents, 'both', fm('both', 'haiku'));
     agentFile(projAgents, 'both', '---\nname: both\nmodel: "sonnet"\n---\n');
-    agentFile(userAgents, 'useronly', '---\nname: useronly\nmodel: haiku\n---\n');
-    agentFile(userAgents, 'inh', '---\nname: inh\nmodel: opus\n---\n');
-    agentFile(projAgents, 'inh', '---\nname: inh\nmodel: inherit\n---\n');
-    agentFile(userAgents, 'nomodel', '---\nname: nomodel\nmodel: opus\n---\n');
-    agentFile(projAgents, 'nomodel', '---\nname: nomodel\n---\n');
-    agentFile(projAgents, 'garbage', '\u0000ÿ---\nmodel: opus\n---\n');
+    agentFile(userAgents, 'useronly', fm('useronly', 'haiku'));
+    agentFile(userAgents, 'inh', fm('inh', 'opus'));
+    agentFile(projAgents, 'inh', fm('inh', 'inherit'));
+    agentFile(userAgents, 'nomodel', fm('nomodel', 'opus'));
+    agentFile(projAgents, 'nomodel', fm('nomodel', null));
+    agentFile(projAgents, 'garbage', '\u0000\u00FF---\nname: garbage\nmodel: opus\n---\n');
     agentFile(projAgents, 'unclosed', '---\nname: unclosed\nmodel: opus\n');
     agentFile(projAgents, 'bodymodel', '---\nname: bodymodel\n---\nmodel: opus\n');
+    agentFile(projAgents, 'noname', '---\nmodel: opus\n---\n');
+    agentFile(projAgents, 'bom', `\uFEFF${fm('bom', 'sonnet')}`);
+    agentFile(projAgents, 'renamed-file', fm('reviewer', 'sonnet'));
+    agentFile(projAgents, 'alias', fm('other-agent', 'opus'));
+    agentFile(projAgents, 'zz-real', fm('alias', 'haiku'));
+    agentFile(projAgents, 'shadow', fm('not-shadow', 'haiku'));
+    agentFile(userAgents, 'shadow', fm('shadow', 'opus'));
+    agentFile(userAgents, 'u-file', fm('uscan', 'haiku'));
     fs.mkdirSync(path.join(projAgents, 'unreadable.md'));
 
     const startOf = (toolUseId, agent, prompt, model) => {
@@ -767,11 +803,30 @@ function runStopAsync(sb, agentId, extra, duringRun) {
     const rc = last(eventsAt(sb.main), 'spawn_complete');
     assert(rc.data.requested_tier === 3 && rc.data.requested_tier_source === 'role_default' && rc.data.resolved_tier === 3,
       `spawn_complete copies requested_tier 3 role_default (got ${JSON.stringify([rc.data.requested_tier, rc.data.requested_tier_source])})`);
-    for (const agent of ['garbage', 'unreadable']) {
+
+    for (const [agent, want, label] of [
+      ['both', 2, 'a project agent overrides the user agent'],
+      ['useronly', 1, 'a user-level agent is read when no project agent exists'],
+      ['inh', null, 'project model: inherit wins over the user agent\'s opus -> null'],
+      ['nomodel', null, 'a project agent with no model: line wins over the user agent\'s opus -> null'],
+      ['missing', null, 'a missing agent file -> null'],
+      ['garbage', null, 'garbage before the frontmatter -> null'],
+      ['unclosed', null, 'unclosed frontmatter -> null'],
+      ['bodymodel', null, 'a model: line outside the frontmatter -> null'],
+      ['noname', null, 'frontmatter with no name: is not an agent -> null'],
+      ['unreadable', null, 'an unreadable agent file -> null'],
+      ['../agents/roleop', null, 'a path-shaped subagent_type -> null'],
+      ['bom', 2, 'a UTF-8 BOM before the frontmatter is stripped'],
+      ['reviewer', 2, 'resolved by frontmatter name: when no file has that name'],
+      ['alias', 1, 'a name: match beats a same-named file whose name: is another agent'],
+      ['other-agent', 3, 'a file is found by its name: even when its filename is another agent\'s'],
+      ['shadow', 3, 'a project file naming another agent does not hide the user agent'],
+      ['uscan', 1, 'the user dir is also resolved by name:'],
+    ]) {
       const { r, s } = startOf(`toolu_${agent}`, agent, 'p');
-      assert(r.status === 0 && r.stdout === '' && s.agent === agent && s.data.requested_tier === null
-        && s.data.requested_tier_source === null,
-      `${agent} agent file -> null, exit 0, no stdout (got ${s.data.requested_tier}/${s.data.requested_tier_source}, status ${r.status})`);
+      assert(r.status === 0 && r.stdout === '' && s.agent === agent && s.data.requested_tier === want
+        && s.data.requested_tier_source === (want === null ? null : 'role_default'),
+      `${label} -> ${want} (got ${s.data.requested_tier}/${s.data.requested_tier_source}, status ${r.status})`);
     }
     const p = startOf('toolu_prompt', 'roleop', 'Tier: 1 (cheap)');
     assert(p.s.data.requested_tier === 1 && p.s.data.requested_tier_source === 'prompt',
@@ -779,31 +834,8 @@ function runStopAsync(sb, agentId, extra, duringRun) {
     const m = startOf('toolu_param', 'roleop', 'p', 'haiku');
     assert(m.s.data.requested_tier === 1 && m.s.data.requested_tier_source === 'model_param',
       `a model param beats the role default (got ${m.s.data.requested_tier}/${m.s.data.requested_tier_source})`);
-
-    const savedEnv = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, AGENTIC_CONFIG_DIR: process.env.AGENTIC_CONFIG_DIR };
-    process.env.CLAUDE_CONFIG_DIR = sb.configDir;
-    process.env.AGENTIC_CONFIG_DIR = '';
-    for (const [agent, want, label] of [
-      ['both', 'sonnet', 'a project agent overrides the user agent'],
-      ['useronly', 'haiku', 'a user-level agent is read when no project agent exists'],
-      ['inh', 'inherit', 'project model: inherit wins over the user agent\'s opus'],
-      ['nomodel', null, 'a project agent with no model: line -> null (not the user agent\'s opus)'],
-      ['missing', null, 'a missing agent file -> null'],
-      ['garbage', null, 'garbage frontmatter -> null'],
-      ['unclosed', null, 'unclosed frontmatter -> null'],
-      ['bodymodel', null, 'a model: line outside the frontmatter -> null'],
-      ['unreadable', null, 'an unreadable agent file -> null'],
-      ['../agents/roleop', null, 'a path-shaped subagent_type -> null'],
-      ['', null, 'an empty name -> null'],
-      [42, null, 'a non-string name -> null'],
-    ]) {
-      const got = agentDefaultModel(agent, sb.cwd);
-      assert(got === want, `agentDefaultModel: ${label} -> ${want} (got ${got})`);
-    }
-    assert(requestedTierOf('p', undefined, agentDefaultModel('inh', sb.cwd)).tier === null, 'role default inherit -> requested_tier null');
-    for (const [k, v] of Object.entries(savedEnv)) {
-      if (v === undefined) delete process.env[k]; else process.env[k] = v;
-    }
+    assert(agentDefaultModel('roleop', sb.cwd) === 'opus' && agentDefaultModel('', sb.cwd) === null
+      && agentDefaultModel(42, sb.cwd) === null, 'agentDefaultModel reads the project file and nulls bad input');
     cleanup(sb.tmp);
   }
 
