@@ -12,6 +12,8 @@ Implementation: `bin/ds-cost` (Python 3 stdlib + optional pyyaml).
 ds-cost session [<session-uuid>]   # default: current project, all sessions
 ds-cost task <task_id>             # rollup for one task_id
 ds-cost project [--since YYYY-MM-DD]  # rollup across all sessions in this project
+ds-cost tiers [--since YYYY-MM-DD] [--json]
+                                        # requested vs resolved spawn tier, with fallbacks
 ds-cost team [--json]              # per-developer rollup from .agentic/session-log/
 ds-cost operator [--since YYYY-MM-DD] [--json]
                                         # cross-project rollup from ~/.agentic/session-log/
@@ -103,6 +105,26 @@ models:
     cache_creation: 18.75
     cache_read: 1.50
 ```
+
+## tiers subcommand
+
+`ds-cost tiers` reads the hook `spawn_complete` rows' `requested_tier` and
+`resolved_tier` (`content/references/risk-config-and-tiers.md` §Tier
+resolution and fallback). A resumed spawn counts once, by its latest row. It
+prints how many spawns carry both fields, how many do not (rows written before
+the fields existed, or with either field null), and each fallback - a spawn
+whose `resolved_tier` is below its `requested_tier` - grouped by agent and
+requested->resolved pair:
+
+```
+Spawns: 12  with requested+resolved tier: 9  without: 3
+Fallbacks (resolved below requested): 2
+agent    requested->resolved  count
+skeptic                 4->3      2
+```
+
+`--json` emits `{spawns, tiered, untiered, fallbacks: [{agent,
+requested_tier, resolved_tier, count}]}`; `--since` filters as in `project`.
 
 ## operator subcommand
 

@@ -1028,7 +1028,36 @@ def test_price_row_exact_only_with_1h_cache_split():
     print("PASS test_price_row_exact_only_with_1h_cache_split")
 
 
+def test_tiers_lists_fallbacks_and_tolerates_untiered_rows():
+    """`tiers` counts a resumed spawn once by its latest row, groups fallbacks
+    by agent and requested->resolved pair, and counts rows lacking the tier
+    fields (older events) as untiered instead of failing."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "events.jsonl"
+        fx.write_jsonl(path, [
+            fx.v2_complete("2026-11-01T10:00:00Z", "skeptic", "k1", requested_tier=4, resolved_tier=4),
+            fx.v2_complete("2026-11-01T11:00:00Z", "skeptic", "k1", run_index=2,
+                           requested_tier=4, resolved_tier=3),
+            fx.v2_complete("2026-11-01T12:00:00Z", "skeptic", "k2", requested_tier=4, resolved_tier=3),
+            fx.v2_complete("2026-11-01T13:00:00Z", "engineer", "e1", requested_tier=2, resolved_tier=2),
+            fx.v2_complete("2026-11-01T14:00:00Z", "engineer", "e2"),
+        ])
+        rc, out, _ = _capture_cmd(_mod.cmd_tiers, types.SimpleNamespace(since=None, json=True),
+                                  events_path=path)
+        assert rc == 0
+        agg = json.loads(out)
+        assert (agg["spawns"], agg["tiered"], agg["untiered"]) == (4, 3, 1), agg
+        assert agg["fallbacks"] == [
+            {"agent": "skeptic", "requested_tier": 4, "resolved_tier": 3, "count": 2}], agg
+        rc, out, _ = _capture_cmd(_mod.cmd_tiers, types.SimpleNamespace(since=None, json=False),
+                                  events_path=path)
+        assert rc == 0 and "Fallbacks (resolved below requested): 2" in out, out
+        assert any(l.split() == ["skeptic", "4->3", "2"] for l in out.splitlines()), out
+    print("PASS test_tiers_lists_fallbacks_and_tolerates_untiered_rows")
+
+
 if __name__ == "__main__":
+    test_tiers_lists_fallbacks_and_tolerates_untiered_rows()
     # DS-246
     test_worktree_run_includes_spawn_rows_written_to_main_checkout()
     test_hook_spawn_resumed_runs_roll_up_with_model()

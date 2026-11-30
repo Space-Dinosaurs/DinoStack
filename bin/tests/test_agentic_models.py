@@ -19,6 +19,12 @@ Test groups:
       defined).
   11. test_cli_positional_args_json - positional model args + --json produce a
       ranking payload with models[]/roles/reviewer_pool.
+  12. test_resolve_tier4_without_tier4_resolves_to_tier3 - a provider map with
+      no Tier 4 resolves a Tier 4 request to its Tier 3.
+  13. test_resolve_tier4_fable_excluded_by_available_models - an effective
+      availableModels without fable resolves Tier 4 to opus.
+  14. test_resolve_below_floor_reports_never_upward - a floor of 3 with no
+      Tier 3 available reports below_floor (CLI exit 3) and never picks Tier 4.
 
 Run with: python3 -m pytest bin/tests/test_agentic_models.py -x
        or: python3 bin/tests/test_agentic_models.py
@@ -173,6 +179,43 @@ def test_cli_positional_args_json():
     )
 
 
+def test_resolve_tier4_without_tier4_resolves_to_tier3():
+    r = _mod.resolve_tier(4, {1: "cx-mini", 2: "cx-mid", 3: "cx-max"})
+    assert (r["resolved_tier"], r["model"], r["below_floor"]) == (3, "cx-max", False), r
+    assert r["reason"] == "provider has no Tier 4", r
+
+
+def test_resolve_tier4_fable_excluded_by_available_models():
+    import json
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "proj" / ".claude").mkdir(parents=True)
+        (root / "cfg").mkdir()
+        (root / "proj" / ".claude" / "settings.json").write_text(
+            json.dumps({"availableModels": ["opus", "claude-sonnet-4-5"]}))
+        allow = _mod.effective_available_models(root / "proj", root / "cfg",
+                                                managed=root / "none.json")
+        r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow, floor=3)
+        assert (r["resolved_tier"], r["model"], r["below_floor"]) == (3, "opus", False), r
+        (root / "cfg" / "settings.json").write_text(json.dumps({"availableModels": ["fable"]}))
+        (root / "managed.json").write_text(json.dumps({"availableModels": ["opus"]}))
+        allow = _mod.effective_available_models(root / "proj", root / "cfg",
+                                                managed=root / "managed.json")
+        assert _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow)["model"] == "opus"
+    r = subprocess.run([sys.executable, str(_BIN_PATH), "--resolve-tier", "4",
+                        "--available-models", "opus,sonnet"], capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.strip() == "Tier: 4 (resolved: opus - fable not allowed)", r
+
+
+def test_resolve_below_floor_reports_never_upward():
+    r = _mod.resolve_tier(3, {1: "a", 2: "b", 4: "d"}, floor=3)
+    assert (r["resolved_tier"], r["model"], r["below_floor"]) == (2, "b", True), r
+    r = subprocess.run([sys.executable, str(_BIN_PATH), "--resolve-tier", "3", "--floor", "3",
+                        "--available-models", "sonnet,haiku,fable"], capture_output=True, text=True)
+    assert r.returncode == 3 and "sonnet" in r.stdout and "below floor" in r.stderr, r
+
+
 def main() -> int:
     failures = 0
     tests = [
@@ -187,6 +230,9 @@ def main() -> int:
         test_reviewer_pool_does_not_favor_fable_over_opus,
         test_cli_help_runs,
         test_cli_positional_args_json,
+        test_resolve_tier4_without_tier4_resolves_to_tier3,
+        test_resolve_tier4_fable_excluded_by_available_models,
+        test_resolve_below_floor_reports_never_upward,
     ]
     for t in tests:
         try:
