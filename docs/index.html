@@ -1454,12 +1454,13 @@
         <div class="rel-card" style="border-color: rgba(176,107,255,0.2); margin-top: 10px;">
           <h4 style="color: #b06bff;">Cost-Aware Tier Routing</h4>
           <ul>
-            <li><strong>Conductors declare Tier 1/2/3 at spawn time</strong> - routes lightweight tasks to faster models and critical reviews to max-capability models</li>
+            <li><strong>Conductors declare Tier 1/2/3/4 at spawn time</strong> - routes lightweight tasks to faster models and critical reviews to max-capability models</li>
             <li><strong>Tier 1</strong> - bookkeeping (Haiku): learning-extractor, wrap-ticket, goal-condition-evaluator by default; opt-in per spawn for shallow mechanical tasks</li>
             <li><strong>Tier 2</strong> - gather/execute (Sonnet): investigator, dependency and ADR-drift auditors, release-orchestrator, learnings capture - roles whose output a downstream Opus agent re-checks</li>
-            <li><strong>Tier 3</strong> - Opus for agents whose output is acted on without independent re-verification: skeptic, security-auditor, architect, engineer, debugger, orchestration-planner, product-discovery, adr-generator, qa-engineer, perf-analyst. Mandated Tier-3 reviews pass <code>fable</code> (or <code>opus</code> when Fable is not allowlisted); Plan+ADR-tier authoring never drops below Tier 3, backstopped by <code>enforce-tier.py</code></li>
+            <li><strong>Tier 3</strong> - Opus for agents whose output is acted on without independent re-verification: skeptic, security-auditor, architect, engineer, debugger, orchestration-planner, product-discovery, adr-generator, qa-engineer, perf-analyst. Mandated Tier-3 reviews and Plan+ADR-tier authoring never drop below Tier 3, backstopped by <code>enforce-tier.py</code></li>
+            <li><strong>Tier 4</strong> - the top tier (Fable): mandated Tier-3 reviews request it, as do rework at 2+ prior attempts and any role or task class a project requires at Tier 4. A tier the provider lacks or does not allow resolves to the highest allowed tier below it (Tier 4 falls back to Opus), never upward</li>
             <li><strong>Tier is a required field</strong> - every Elevated spawn carries a <code>Tier:</code> line below <code>Risk:</code>. Each agent's frontmatter <code>model:</code> sets the model when the spawn-call param is omitted; the param overrides for upgrades or budget-mode downgrades (never for mandated-Tier-3 Skeptics). Declaration without the tool-call param produces frontmatter-default behavior</li>
-            <li><strong>Codex/Gemini resolve tiers from <code>~/.agentic/tier-map.yml</code></strong> - Claude Code uses a built-in enum (<code>haiku</code>/<code>sonnet</code>/<code>opus</code>); no tier-map lookup needed for Claude</li>
+            <li><strong>Codex/Gemini resolve tiers from <code>~/.agentic/tier-map.yml</code></strong> - Claude Code uses a built-in enum (<code>haiku</code>/<code>sonnet</code>/<code>opus</code>/<code>fable</code>); no tier-map lookup needed for Claude</li>
             <li><strong>Pi/oh-my-pi can resolve roles from <code>~/.agentic/role-models.yml</code></strong> - opt-in per-role model strings plus antagonist reviewer diversity for <code>skeptic</code> and <code>security-auditor</code>; if absent, Pi uses session defaults</li>
           </ul>
         </div>
@@ -2705,7 +2706,7 @@
         <tr><td><strong>Hooks</strong></td><td><code>~/.codex/hooks.json</code> - requires <code>codex_hooks = true</code> in user config to enable the installer-managed hooks</td></tr>
         <tr><td><strong>Stop hook / context save</strong></td><td><code>stop-context-codex.js</code> writes continuity to <code>~/.codex/projects/[hash]/context.md</code>. Project-local <code>&lt;cwd&gt;/.agentic/context.md</code> adoption belongs to the separate context-writer-migration unit and is not part of this generator unit.</td></tr>
         <tr><td><strong>Activation config</strong></td><td>Default: <code>$HOME/.claude/agentic-engineering.json</code>. For a redirected Codex config directory, precedence is <code>AGENTIC_CONFIG_DIR</code> &gt; <code>CODEX_HOME</code> &gt; default, without validating, creating, or mutating <code>$HOME/.claude</code>.</td></tr>
-        <tr><td><strong>Tier resolution</strong></td><td><code>~/.agentic/tier-map.yml</code> - no built-in Haiku/Sonnet/Opus enum; models resolved from the map</td></tr>
+        <tr><td><strong>Tier resolution</strong></td><td><code>~/.agentic/tier-map.yml</code> - no built-in Haiku/Sonnet/Opus/Fable enum; models resolved from the map, and a tier the map lacks resolves to the highest tier below it</td></tr>
       </tbody>
     </table>
     <div class="note" style="margin-top: 12px; border-left-color: var(--cyan);">

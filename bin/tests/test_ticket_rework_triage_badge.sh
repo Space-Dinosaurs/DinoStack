@@ -112,7 +112,7 @@ _present "rework tickets get their own single-ticket chain" \
 _present "rework tickets are not deferred and not excluded from kickoff" \
          'neither deferred nor excluded from kickoff'
 _present "Notes cell annotation names the prior PR" \
-         'Elevated floor, may draw Tier-3 Skeptic; verify PR'
+         'Elevated floor, may draw Tier-4 Skeptic; verify PR'
 _present "Rule 2 explicitly consumes DAG-connected rework tickets (Critical fix)" \
          'including any member separately flagged .entry\.IS_REWORK: true'
 _present "Rule 2 explains why isolation would sever the in-set edge" \

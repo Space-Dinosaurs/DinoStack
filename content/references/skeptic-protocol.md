@@ -905,7 +905,7 @@ When using this strategy, the conductor declares before spawning:
 
 ```
 Risk: Elevated (multi-dimensional review) - [specific signal]
-Tier: 3 (Opus or above)
+Tier: 4 (mandated review; falls back to Tier 3 opus)
 Fanning out correctness-Skeptic + security-auditor + perf-analyst in parallel.
 ```
 

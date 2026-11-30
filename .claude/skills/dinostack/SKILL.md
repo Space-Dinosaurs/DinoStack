@@ -589,7 +589,7 @@ Plan: docs/planning/<slug>/
 Applying adversarial review.
 ```
 
-Declare tier at spawn time; role defaults per the Role-default tier table, Tier 3 is mandatory for security/auth/crypto/payments/novel-architecture/high-blast-radius units; mechanical enforcement via `hooks/enforce-tier.py` (escalate-only, fail-open); read `content/references/risk-config-and-tiers.md` §Tier Declaration Detail for the role-default table, model-param mapping, and the role-model/cross-harness routing layers.
+Declare tier at spawn time; role defaults per the Role-default tier table, Tier 3 or above is mandatory for security/auth/crypto/payments/novel-architecture/high-blast-radius units; mechanical enforcement via `hooks/enforce-tier.py` (escalate-only, fail-open); read `content/references/risk-config-and-tiers.md` §Tier Declaration Detail for the role-default table, model-param mapping, and the role-model/cross-harness routing layers.
 
 
 **Deferred at this corpus.** These rules are in force; their text is not loaded here. Read

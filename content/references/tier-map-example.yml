@@ -20,19 +20,22 @@
 # no hardcoded fallback model IDs anywhere in the repo or adapters - this
 # is deliberate so provider releases never require repo edits.
 #
-# Claude Code uses a built-in enum (haiku/sonnet/opus); no tier-map lookup
+# Claude Code uses a built-in enum (haiku/sonnet/opus/fable); no tier-map lookup
 # is needed for Claude and this file is irrelevant to Claude spawns.
 #
-# Tier 1 = cheap/fast, Tier 2 = balanced, Tier 3 = max capability.
+# Tier 1 = cheap/fast, Tier 2 = balanced, Tier 3 = high capability,
+# Tier 4 = top tier. A missing tier resolves to the highest tier below it.
 
 codex:
   tiers:
     1: REPLACE_WITH_CODEX_CHEAP_FAST_MODEL_ID      # tier 1, replace with a real Codex model id
     2: REPLACE_WITH_CODEX_BALANCED_MODEL_ID        # tier 2, replace with a real Codex model id
-    3: REPLACE_WITH_CODEX_MAX_CAPABILITY_MODEL_ID  # tier 3, replace with a real Codex model id
+    3: REPLACE_WITH_CODEX_HIGH_CAPABILITY_MODEL_ID  # tier 3, replace with a real Codex model id
+    # 4: REPLACE_WITH_CODEX_TOP_TIER_MODEL_ID      # tier 4, omit when the provider has none; Tier 4 then resolves to 3
 
 gemini:
   tiers:
     1: REPLACE_WITH_GEMINI_CHEAP_FAST_MODEL_ID      # tier 1, replace with a real Gemini model id
     2: REPLACE_WITH_GEMINI_BALANCED_MODEL_ID        # tier 2, replace with a real Gemini model id
-    3: REPLACE_WITH_GEMINI_MAX_CAPABILITY_MODEL_ID  # tier 3, replace with a real Gemini model id
+    3: REPLACE_WITH_GEMINI_HIGH_CAPABILITY_MODEL_ID  # tier 3, replace with a real Gemini model id
+    # 4: REPLACE_WITH_GEMINI_TOP_TIER_MODEL_ID      # tier 4, omit when the provider has none; Tier 4 then resolves to 3

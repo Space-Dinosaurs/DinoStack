@@ -5,6 +5,11 @@
  * subprocesses against temp fixtures; run-boundary cases also call the
  * exported scanTranscript() in-process.
  *
+ *   Tier  a `Tier: 4` prompt resolved to opus records requested_tier 4,
+ *         resolved_tier 3 and the opus model; with no Tier: line the request
+ *         comes from tool_input.model, else null; malformed Tier: values
+ *         and an unanchored earlier mention do not count; malformed input
+ *         exits 0 and writes nothing.
  *   QA 1  worktree cwd -> spawn_complete lands in the primary checkout's
  *         events.jsonl, nothing in the worktree's.
  *   QA 2  agent_type '' / absent with no sidecar -> no row, exit 0
@@ -46,6 +51,7 @@ const startHook = path.resolve(__dirname, '..', 'pre-tool-use-spawn-emit.js');
 const {
   scanTranscript, scanTranscriptSettled, parseQaResult, parseSkepticSignoff, isInternalAgent,
 } = require(stopHook);
+const { tierOfModel, requestedTierOf } = require(path.resolve(__dirname, '..', 'lib', 'spawn-events.js'));
 
 let passed = 0;
 let failed = 0;
@@ -151,11 +157,11 @@ function runStop(sb, agentId, extra = {}) {
   return spawnSync('node', [stopHook], { input: JSON.stringify(payload), cwd: sb.cwd, env: env(sb), encoding: 'utf8', timeout: 15000 });
 }
 
-function runStart(sb, toolUseId, subagentType, description) {
+function runStart(sb, toolUseId, subagentType, description, prompt = 'p', model) {
   const payload = {
     tool_name: 'Agent', cwd: sb.cwd, session_id: sb.sessionId, tool_use_id: toolUseId,
     transcript_path: sb.parentTranscript,
-    tool_input: { subagent_type: subagentType, description, prompt: 'p' },
+    tool_input: { subagent_type: subagentType, description, prompt, ...(model ? { model } : {}) },
   };
   return spawnSync('node', [startHook], { input: JSON.stringify(payload), cwd: sb.cwd, env: env(sb), encoding: 'utf8', timeout: 15000 });
 }
@@ -207,6 +213,65 @@ console.log('\nQA 1: a worktree SubagentStop lands in the primary checkout');
     `pairs to the main-root start by tool_use_id (got ${c.data.paired_spawn_id}/${c.data.pair_method})`);
   assert(c.data.telemetry_v === 2, 'row is telemetry_v 2');
   cleanup(sb.tmp);
+}
+
+// ---------------------------------------------------------------------------
+console.log('\nTier: a Tier 4 request that resolved to opus');
+{
+  const sb = sandbox('sess-tier', false);
+  runStart(sb, 'toolu_tier', 'skeptic', 'review', 'Risk: Elevated - auth\nTier: 4 (resolved: opus - fable not allowed)\nReview the diff.');
+  writeSub(sb, 'atier', [asst(5, 'm1', { text: 'done', stop: 'end_turn', model: 'claude-opus-4-8' })],
+    { agentType: 'skeptic', toolUseId: 'toolu_tier' });
+  runStop(sb, 'atier', { agent_type: 'skeptic' });
+  const rows = eventsAt(sb.main);
+  const s = last(rows, 'spawn_start');
+  const c = last(rows, 'spawn_complete');
+  assert(s.data.requested_tier === 4, `spawn_start records requested_tier 4 (got ${s.data.requested_tier})`);
+  assert(c.data.paired_spawn_id === s.data.spawn_id && c.data.requested_tier === 4 && c.data.resolved_tier === 3
+    && c.data.model === 'claude-opus-4-8',
+  `spawn_complete records requested_tier 4, resolved_tier 3, model opus (got ${JSON.stringify([c.data.requested_tier, c.data.resolved_tier, c.data.model])})`);
+  runStart(sb, 'toolu_fable', 'skeptic', 'review', 'Review the diff.', 'fable');
+  writeSub(sb, 'afable', [asst(4, 'm2', { text: 'done', stop: 'end_turn', model: 'claude-opus-4-8' })],
+    { agentType: 'skeptic', toolUseId: 'toolu_fable' });
+  runStop(sb, 'afable', { agent_type: 'skeptic' });
+  const f = last(eventsAt(sb.main), 'spawn_complete');
+  assert(f.data.requested_tier === 4 && f.data.resolved_tier === 3 && f.data.model === 'claude-opus-4-8',
+    `no Tier: line, model fable, resolved opus -> 4/3/opus (got ${JSON.stringify([f.data.requested_tier, f.data.resolved_tier, f.data.model])})`);
+  runStart(sb, 'toolu_notier', 'engineer', 'impl', 'no tier line here');
+  writeSub(sb, 'anotier', [asst(3, 'm3', { text: 'done', stop: 'end_turn', model: 'claude-opus-4-8' })],
+    { agentType: 'engineer', toolUseId: 'toolu_notier' });
+  runStop(sb, 'anotier', { agent_type: 'engineer' });
+  const n = last(eventsAt(sb.main), 'spawn_complete');
+  assert(last(eventsAt(sb.main), 'spawn_start').data.requested_tier === null && n.data.requested_tier === null
+    && n.data.resolved_tier === 3,
+  `no Tier: line and no model -> requested_tier null, resolved_tier 3 (got ${JSON.stringify([n.data.requested_tier, n.data.resolved_tier])})`);
+
+  const before = eventsAt(sb.main).length;
+  const badStart = spawnSync('node', [startHook], { input: '{not json', cwd: sb.cwd, env: env(sb), encoding: 'utf8', timeout: 15000 });
+  const badStop = spawnSync('node', [stopHook], { input: '{not json', cwd: sb.cwd, env: env(sb), encoding: 'utf8', timeout: 15000 });
+  assert(badStart.status === 0 && badStop.status === 0 && badStart.stdout === '' && eventsAt(sb.main).length === before,
+    `malformed stdin: both hooks exit 0, no stdout, no row (status ${badStart.status}/${badStop.status})`);
+  runStart(sb, 'toolu_badtier', 'engineer', 'impl', 'Tier: four', 42);
+  const b = last(eventsAt(sb.main), 'spawn_start');
+  const keys = Object.keys(s.data).sort().join(',');
+  assert(b.data.requested_tier === null && Object.keys(b.data).sort().join(',') === keys && b.data.tokens_note === 'unavailable (harness)',
+    `non-string model and unparseable Tier: -> requested_tier null, same field set as a normal start (got ${b.data.requested_tier})`);
+  cleanup(sb.tmp);
+}
+assert(tierOfModel('claude-fable-5-1') === 4 && tierOfModel('sonnet') === 2 && tierOfModel('claude-haiku-4-5') === 1
+  && tierOfModel('gpt-5') === null && tierOfModel(null) === null, 'tierOfModel maps model families and nulls the rest');
+for (const [prompt, model, want, label] of [
+  ['Tier: 44', null, null, 'Tier: 44'], ['Tier: 0', null, null, 'Tier: 0'], ['Tier: 3.5', null, null, 'Tier: 3.5'],
+  ['Tier: 44', 'opus', 3, 'Tier: 44 falls through to the model'],
+  ['Risk: Elevated\n**Tier:** 4 (role default)', null, 4, '**Tier:** 4'],
+  ['- Tier: 2 (small-unit nudge)', null, 2, '- Tier: 2'],
+  ['  Tier: 3', 'haiku', 3, 'indented Tier: 3 beats the model param'],
+  ['The old brief said `Tier: 2` here.\nTier: 4 (resolved: opus)', null, 4, 'an unanchored earlier Tier: 2 loses to the anchored line'],
+  ['Tier: 1\nTier: 4', null, 1, 'the first anchored line wins'],
+  ['Tier:3', null, 3, 'Tier:3 without a space'],
+  ['NotTier: 4', null, null, 'NotTier: 4 is not a declaration'],
+]) {
+  assert(requestedTierOf(prompt, model) === want, `requestedTierOf ${label} -> ${want} (got ${requestedTierOf(prompt, model)})`);
 }
 
 // ---------------------------------------------------------------------------
