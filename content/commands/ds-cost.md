@@ -112,8 +112,10 @@ models:
 `resolved_tier` (`content/references/risk-config-and-tiers.md` §Tier
 resolution and fallback). It counts completed spawns - spawns with at least
 one hook `spawn_complete`, paired the same way `project` pairs them - so its
-count can be lower than `project`'s, which also counts spawns still running
-and, in ticketed sessions, uses the conductor's rows. A resumed spawn counts
+count can differ from `project`'s either way: `project` also counts spawns
+still running and, in ticketed sessions, uses the conductor's rows, while
+`tiers` also counts a `spawn_complete` whose `spawn_start` is not visible,
+which `project` drops. A resumed spawn counts
 once, by its latest run. It prints how many completed spawns carry both
 fields, how many do not (rows written before the fields existed, or with
 either field null), and each fallback - a spawn whose `resolved_tier` is below

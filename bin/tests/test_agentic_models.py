@@ -27,6 +27,8 @@ Test groups:
       Tier 3 available reports below_floor (CLI exit 3) and never picks Tier 4.
   15-19. effective_allowlist scope merge, managed file + drop-ins, alias
       matching, malformed tier-map, harness detection and project root.
+  20-24. tier-map fall-through, deniedModels matching, managed-only keys,
+      --settings inline JSON and warnings, nothing allowed with a floor.
 
 Run with: python3 -m pytest bin/tests/test_agentic_models.py -x
        or: python3 bin/tests/test_agentic_models.py
@@ -187,11 +189,26 @@ def _cli(*args, env=None, cwd=None):
 
 
 def _clean_env(tmp):
+    """A fake HOME and empty config/managed dirs; PYTHONUSERBASE keeps the
+    real user site-packages visible, since the fake HOME would hide them."""
+    import site
     env = {k: v for k, v in os.environ.items()
            if k not in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")}
     env.update(HOME=str(tmp), CLAUDE_CONFIG_DIR=str(Path(tmp) / "cfg"),
-               DS_MODELS_MANAGED_SETTINGS_DIR=str(Path(tmp) / "no-managed"))
+               DS_MODELS_MANAGED_SETTINGS_DIR=str(Path(tmp) / "no-managed"),
+               PYTHONUSERBASE=os.environ.get("PYTHONUSERBASE") or site.getuserbase())
     return env
+
+
+def _yaml_in(env):
+    return subprocess.run([sys.executable, "-c", "import yaml"], env=env,
+                          capture_output=True).returncode == 0
+
+
+def _skip_without_yaml(env):
+    if not _yaml_in(env):
+        import pytest
+        pytest.skip("pyyaml is not importable by the CLI's interpreter")
 
 
 def _write(path, data):
@@ -295,11 +312,87 @@ def test_malformed_tier_map_is_no_map_with_warning():
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
+        env = _clean_env(root)
+        _skip_without_yaml(env)
         _write(root / "proj" / ".agentic" / "tier-map.yml", "codex: [unclosed\n  tiers: {")
         r = _cli("--resolve-tier", "4", "--harness", "codex", "--project-dir", str(root / "proj"),
-                 env=_clean_env(root))
+                 env=env)
         assert r.returncode == 0 and "Traceback" not in r.stderr, r
         assert "treated as no tier map" in r.stderr and "no tier map" in r.stdout, r
+
+
+def test_empty_or_absent_harness_section_falls_through_to_home_map():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        env = _clean_env(root)
+        _skip_without_yaml(env)
+        _write(root / ".agentic" / "tier-map.yml", "codex:\n  tiers:\n    3: cx-max\n")
+        for project_map in ("codex:\n  tiers: {}\n", "gemini:\n  tiers:\n    3: g\n"):
+            _write(root / "proj" / ".agentic" / "tier-map.yml", project_map)
+            r = _cli("--resolve-tier", "4", "--harness", "codex", "--project-dir",
+                     str(root / "proj"), env=env)
+            assert r.stdout.strip() == "Tier: 4 (resolved: cx-max - provider has no Tier 4)", r
+
+
+def test_denied_models_match_family_prefix_and_spellings():
+    fable = _mod.CLAUDE_TIER_MODELS
+    for denied in (["fable"], ["claude-fable-5"], ["anthropic.claude-fable-5-1-v1:0"]):
+        r = _mod.resolve_tier(4, fable, None, denied=denied)
+        assert r["model"] == "opus", (denied, r)
+    r = _mod.resolve_tier(4, fable, ["claude-fable-5-1", "claude-fable-4-9", "opus"],
+                          denied=["claude-fable-5"])
+    assert (r["model"], r["substitution"]) == ("fable", ["claude-fable-4-9"]), r
+    r = _mod.resolve_tier(4, fable, ["claude-fable-5-1", "opus"], denied=["claude-fable-5"])
+    assert r["model"] == "opus", r
+    assert _mod._covers("claude-opus-5-0", "claude-opus-5")
+    assert not _mod._covers("claude-opus-5-0", "claude-opus-5-5")
+    assert _mod._covers("claude-opus-5-5", "us.anthropic.claude-opus-5-5-20260101-v1:0")
+    assert _mod.resolve_tier(4, fable, None, denied=["opusplan", "default"])["model"] == "fable"
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _write(root / "m" / "managed-settings.json", {"deniedModels": ["claude-fable-5"]})
+        env = _clean_env(root)
+        env["DS_MODELS_MANAGED_SETTINGS_DIR"] = str(root / "m")
+        r = _cli("--resolve-tier", "4", "--harness", "claude", "--project-dir", str(root / "proj"),
+                 env=env)
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 4 (resolved: opus - fable not allowed)", r
+
+
+def test_managed_only_keys_ignored_in_other_scopes():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _write(root / "cfg" / "settings.json", {"deniedModels": ["fable"]})
+        _write(root / "proj" / ".claude" / "settings.local.json",
+               {"availableModels": ["claude-opus-4-6"], "availableModelsMatch": "exact",
+                "deniedModels": ["opus"]})
+        allow, match, denied = _allow(root)
+        assert (allow, match, denied) == (["claude-opus-4-6"], "prefix", []), (allow, match, denied)
+        assert _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow, match=match,
+                                 denied=denied)["model"] == "opus"
+
+
+def test_settings_flag_takes_inline_json_and_warns_on_bad_values():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        env = _clean_env(root)
+        base = ("--resolve-tier", "4", "--harness", "claude", "--project-dir", str(root / "proj"))
+        r = _cli(*base, "--settings", '{"availableModels": ["sonnet"]}', env=env)
+        assert r.stdout.strip() == "Tier: 4 (resolved: sonnet - fable not allowed)", r
+        r = _cli(*base, "--settings", str(root / "missing.json"), "--settings", "{not json", env=env)
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 4 (fable)", r
+        assert r.stderr.count("warning: --settings") == 2, r
+
+
+def test_nothing_allowed_with_floor_exits_3():
+    r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, ["gpt-5"], floor=1)
+    assert (r["resolved_tier"], r["below_floor"]) == (None, True), r
+    r = _cli("--resolve-tier", "4", "--floor", "1", "--harness", "claude",
+             "--available-models", "gpt-5")
+    assert r.returncode == 3 and r.stdout.strip() == "Tier: 4 (resolved: none - fable not allowed)", r
 
 
 def test_harness_detection_fails_safe_and_project_root_walks_up():
@@ -341,6 +434,11 @@ def main() -> int:
         test_alias_matching_family_version_and_opusplan,
         test_malformed_tier_map_is_no_map_with_warning,
         test_harness_detection_fails_safe_and_project_root_walks_up,
+        test_empty_or_absent_harness_section_falls_through_to_home_map,
+        test_denied_models_match_family_prefix_and_spellings,
+        test_managed_only_keys_ignored_in_other_scopes,
+        test_settings_flag_takes_inline_json_and_warns_on_bad_values,
+        test_nothing_allowed_with_floor_exits_3,
     ]
     for t in tests:
         try:

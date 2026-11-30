@@ -8,7 +8,7 @@ Purpose: Rank a caller-supplied list of AI model IDs per dinostack
 Public API: ds-models [--json] [--suggest <role>] [--all-suggestions]
             [--models-from FILE] [model ...]
             ds-models --resolve-tier N [--floor N] [--harness H]
-            [--available-models LIST] [--settings FILE]... [--project-dir DIR]
+            [--available-models LIST] [--settings FILE|JSON]... [--project-dir DIR]
             [--json]
             resolves a requested tier to the highest allowed tier at or
             below it (never upward): Claude Code tiers honor the effective
@@ -156,26 +156,49 @@ def _entry_family(entry: str) -> tuple[str | None, bool]:
     return (m.group(1), True) if m else (None, False)
 
 
+def _canon_id(entry: str) -> str:
+    """A model id in its bare Anthropic spelling: a provider prefix
+    (anthropic., us.anthropic., ...) and a provider suffix (-v1:0, @date)
+    removed."""
+    e = entry.strip().lower()
+    i = e.find("claude-")
+    e = e[i:] if i > 0 else e
+    return re.sub(r"-v\d+$", "", re.split(r"[@:\[]", e)[0])
+
+
+def _covers(denied_id: str, model_id: str) -> bool:
+    """Whether a deniedModels id blocks `model_id`: the same version in any
+    spelling, plus later minors and dated ids of a no-minor id; an id ending
+    `-0` names the major version alone."""
+    d, m = _canon_id(denied_id), _canon_id(model_id)
+    if d.endswith("-0"):
+        return re.fullmatch(re.escape(d[:-2]) + r"(-0)?(-\d{8})?", m) is not None
+    return m == d or m.startswith(d + "-")
+
+
 def _permits(model: str, allowlist: list[str] | None,
              denied: list[str] | None = None) -> tuple[bool, list[str]]:
-    """Whether the allowlist permits `model`, plus the version entries Claude
-    Code substitutes from when the model is a family alias. An entry naming
-    a specific model in a family disables that family's wildcard entry, and
-    an alias then runs the newest permitted version of its family. A
-    deniedModels entry naming the model, or a listed version, blocks it."""
+    """Whether the allowlist and deniedModels permit `model`, plus the version
+    entries Claude Code substitutes from when the model is a family alias. An
+    entry naming a specific model in a family disables that family's wildcard
+    entry, and an alias then runs the newest permitted version of its family.
+    A denied family alias blocks the whole family. A denied version of the
+    family blocks the alias unless the allowlist names a version it does not
+    cover: the resolver cannot see which versions exist, so it never assumes
+    an unlisted one escapes the deny."""
     m = model.lower()
-    blocked = {e.strip().lower() for e in denied or []}
-    if m in blocked:
+    den = denied or []
+    if m not in CLAUDE_TIER_MODELS.values():
+        return allowlist is None or any(e.strip().lower() == m for e in allowlist), []
+    if any(d.strip().lower() == m for d in den):
         return False, []
-    if allowlist is None:
-        return True, []
-    if m in CLAUDE_TIER_MODELS.values():
-        specific = [e for e in allowlist if _entry_family(e) == (m, True)
-                    and e.strip().lower() not in blocked]
-        if specific:
-            return True, specific
-        return any(e.strip().lower() == m for e in allowlist), []
-    return any(e.strip().lower() == m for e in allowlist), []
+    version_denied = any(_entry_family(d) == (m, True) for d in den)
+    listed = [] if allowlist is None else [e for e in allowlist if _entry_family(e) == (m, True)]
+    if listed:
+        specific = [e for e in listed if not any(_covers(d, e) for d in den)]
+        return bool(specific), specific
+    wildcard = allowlist is None or any(e.strip().lower() == m for e in allowlist)
+    return wildcard and not version_denied, []
 
 
 def resolve_tier(requested: int, tier_models: dict[int, str],
@@ -227,10 +250,12 @@ def _merge_lists(lists: list[list[str]]) -> list[str]:
 
 def effective_allowlist(project_dir: Path, config_dir: Path,
                         managed_dir: Path | None = None,
-                        flag_settings: list[Path] | None = None,
+                        flag_settings: list[dict] | None = None,
                         ) -> tuple[list[str] | None, str, list[str]]:
     """(availableModels, availableModelsMatch, deniedModels) as Claude Code
-    applies them; deniedModels is read from the managed file source only.
+    applies them. availableModelsMatch and deniedModels are managed-only keys
+    (Claude Code ignores them elsewhere), so only the managed file source
+    supplies them; `flag_settings` are parsed --settings documents.
     The managed file source (managed-settings.json, then managed-settings.d
     drop-ins alphabetically, lists combined) is applied as-is when it sets
     availableModels; otherwise user, project, local and --settings lists are
@@ -248,20 +273,33 @@ def effective_allowlist(project_dir: Path, config_dir: Path,
     managed = docs([managed_dir / "managed-settings.json", *drop_ins])
     local = docs([config_dir / "settings.json",
                   project_dir / ".claude" / "settings.json",
-                  project_dir / ".claude" / "settings.local.json",
-                  *(flag_settings or [])])
+                  project_dir / ".claude" / "settings.local.json"]) + list(flag_settings or [])
 
     def lists(ds, key="availableModels") -> list[list[str]]:
         return [[str(x) for x in d[key]] for d in ds if isinstance(d.get(key), list)]
 
     match = next((d["availableModelsMatch"] for d in reversed(managed)
-                  if isinstance(d.get("availableModelsMatch"), str)),
-                 next((d["availableModelsMatch"] for d in reversed(local)
-                       if isinstance(d.get("availableModelsMatch"), str)), "prefix"))
+                  if isinstance(d.get("availableModelsMatch"), str)), "prefix")
     denied = _merge_lists(lists(managed, "deniedModels"))
     if lists(managed):
         return _merge_lists(lists(managed)), match, denied
     return (_merge_lists(lists(local)) if lists(local) else None), match, denied
+
+
+def _settings_flag(value: str) -> dict:
+    """One --settings value, inline JSON or a file path, as Claude Code's
+    flag takes it; an unreadable or invalid value warns and contributes
+    nothing."""
+    try:
+        text = value if value.lstrip().startswith("{") else Path(value).read_text()
+        data = json.loads(text)
+        if not isinstance(data, dict):
+            raise ValueError("top level is not an object")
+        return data
+    except (OSError, ValueError) as exc:
+        print(f"warning: --settings {value!r} ignored ({exc.__class__.__name__}: {exc})",
+              file=sys.stderr)
+        return {}
 
 
 def _project_root(start: Path) -> Path:
@@ -281,8 +319,9 @@ def _project_root(start: Path) -> Path:
 
 def _tier_map(harness: str, project_dir: Path) -> dict[int, str] | None:
     """`<harness>.tiers` from the project tier-map.yml, else the home one;
-    None when neither file maps this harness. A file that is not valid YAML
-    is skipped with a warning."""
+    None when neither file maps this harness. A file whose harness section is
+    absent or maps no tier falls through to the next; a file that is not
+    valid YAML is skipped with a warning."""
     for path in (project_dir / ".agentic" / "tier-map.yml",
                  Path(os.path.expanduser("~/.agentic/tier-map.yml"))):
         if not path.is_file():
@@ -301,9 +340,10 @@ def _tier_map(harness: str, project_dir: Path) -> dict[int, str] | None:
             continue
         section = data.get(harness) if isinstance(data, dict) else None
         tiers = section.get("tiers") if isinstance(section, dict) else None
-        if not isinstance(tiers, dict):
-            continue
-        return {int(k): str(v) for k, v in tiers.items() if str(k).isdigit() and v}
+        mapped = {int(k): str(v) for k, v in tiers.items() if str(k).isdigit() and v} \
+            if isinstance(tiers, dict) else {}
+        if mapped:
+            return mapped
     return None
 
 
@@ -344,7 +384,8 @@ def _cmd_resolve_tier(args: argparse.Namespace) -> int:
             config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR")
                               or os.path.expanduser("~/.claude"))
             allowlist, match, denied = effective_allowlist(
-                project_dir, config_dir, flag_settings=[Path(p) for p in args.settings])
+                project_dir, config_dir,
+                flag_settings=[_settings_flag(v) for v in args.settings])
     else:
         tier_models = _tier_map(harness, project_dir)
         allowlist = None
@@ -445,10 +486,12 @@ def main(argv: list[str]) -> int:
                          "server-managed settings set the allowlist). The managed "
                          "file source is read from DS_MODELS_MANAGED_SETTINGS_DIR "
                          "when set (tests, overrides), else the OS default")
-    ap.add_argument("--settings", metavar="FILE", action="append", default=[],
-                    help="with --resolve-tier: a settings file passed to claude --settings")
+    ap.add_argument("--settings", metavar="FILE_OR_JSON", action="append", default=[],
+                    help="with --resolve-tier: a value passed to claude --settings "
+                         "(file path or inline JSON); repeatable")
     ap.add_argument("--project-dir", metavar="DIR",
-                    help="with --resolve-tier: project root (default: cwd)")
+                    help="with --resolve-tier: project root "
+                         "(default: nearest .git ancestor of cwd)")
     args = ap.parse_args(argv)
 
     if args.resolve_tier is not None:
