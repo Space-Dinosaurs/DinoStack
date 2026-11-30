@@ -57,10 +57,11 @@
  *     the frontmatter closes), with a UTF-8 BOM stripped. As in Claude Code,
  *     the frontmatter ends at the first `---` after its opening line, even
  *     mid-line, and a file is skipped when it is missing or not on line 1,
- *     does not parse as YAML (a conservative line check, see
- *     frontmatterFields), has no non-empty string `name:` or
- *     `description:`, or its name starts with `-`, contains `:` after NFKC
- *     normalization or exceeds 256 characters; a name may contain spaces.
+ *     has no non-empty string top-level `name:` or `description:`, or its
+ *     name starts with `-`, contains `:` after NFKC normalization or
+ *     exceeds 256 characters; a name may contain spaces. Frontmatter that is
+ *     not valid YAML is not detected (see frontmatterFields), so a file
+ *     Claude Code skips for that reason can still supply a model here.
  *     null when no agent matches or it has no string `model:`.
  *
  * Upstream deps: Node built-ins (fs, path); ./repo-root.js
@@ -115,11 +116,8 @@ const AGENT_SCAN_MAX_DEPTH = 5;
 const AGENT_WALK_MAX_LEVELS = 32;
 const AGENT_NAME_MAX_CHARS = 256;
 const FRONTMATTER_OPEN_RE = /^\uFEFF?---/;
-const FRONTMATTER_RE = /^\uFEFF?---\s*\n([\s\S]*?)---/;
-const YAML_KEY = `(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^']|'')*'|[^\\s#'"][^#]*?)`;
-const KEY_LINE_RE = new RegExp(`^(${YAML_KEY})[ \\t]*:(?:[ \\t]+|$)(.*)$`);
-const INDENTED_KEY_RE = new RegExp(`^[ \\t]+(?!-)${YAML_KEY}[ \\t]*:(?:[ \\t]|$)`);
-const QUOTE_TRAIL_OK_RE = /^(?:[ \t]+#.*)?[ \t]*$/;
+const FRONTMATTER_RE = /^\uFEFF?---[^\S\n]*\n([\s\S]*?)---/;
+const FIELD_KEYS = ['name', 'description', 'model'];
 const YAML_NULL_RE = /^(?:~|null|Null|NULL)?$/;
 const YAML_NON_STRING_RE = new RegExp([
   '(?:true|True|TRUE|false|False|FALSE)',
@@ -172,121 +170,91 @@ function readHead(filePath) {
   }
 }
 
-// Index just past the closing quote of the scalar opening text[0], else -1.
-function quoteEnd(text) {
-  const q = text[0];
-  for (let i = 1; i < text.length; i += 1) {
-    if (q === '"' && text[i] === '\\') i += 1;
-    else if (q === "'" && text[i] === "'" && text[i + 1] === "'") i += 1;
-    else if (text[i] === q) return i + 1;
-  }
-  return -1;
+function leadingWidth(line) {
+  let i = 0;
+  while (i < line.length && (line[i] === ' ' || line[i] === '\t')) i += 1;
+  return i;
 }
 
-function stripPlainComment(text) {
-  return text.replace(/(?:^|[ \t]+)#.*$/, '').trim();
-}
-
-function startValue(rest) {
-  if (rest === '' || rest[0] === '#') return { kind: 'empty', lines: [] };
-  if (rest[0] === '"' || rest[0] === "'") {
-    const end = quoteEnd(rest);
-    if (end !== -1 && !QUOTE_TRAIL_OK_RE.test(rest.slice(end))) return null;
-    return { kind: 'quoted', text: rest, open: end === -1, lines: [] };
-  }
-  if (/^[|>][-+0-9]*[ \t]*(?:#.*)?$/.test(rest)) return { kind: 'block', header: rest, lines: [] };
-  if (/^[[{&!*|>]/.test(rest)) return { kind: 'other', lines: [] };
-  const first = stripPlainComment(rest);
-  return first.endsWith(':') ? null : { kind: 'plain', first, lines: [] };
-}
-
-// Top-level `key: value` entries of agent frontmatter, or null when it holds
-// a line that cannot parse as YAML. Deliberately conservative, so a file it
-// accepts may still fail to parse in Claude Code: it flags only an
-// unindented line that is not a `key:` entry (including the unindented
-// continuation of a quoted value), a plain value ending in `:`, a
-// `key: value` line indented under a plain value, text after a closing
-// quote, and a quote left open; it never flags flow collections, tabs,
-// anchors or duplicate keys.
-function frontmatterFields(text) {
-  const fields = new Map();
-  let cur = null;
-  for (const line of text.split(/\r?\n/)) {
-    if (cur && cur.open) {
-      if (/^[^ \t]/.test(line)) return null;
-      cur.text += `\n${line}`;
-      const end = quoteEnd(cur.text);
-      if (end !== -1) {
-        if (!QUOTE_TRAIL_OK_RE.test(cur.text.slice(end))) return null;
-        cur.open = false;
-      }
-      continue;
-    }
-    if (/^[ \t]*$/.test(line)) {
-      if (cur) cur.lines.push('');
-      continue;
-    }
-    if (/^[ \t]/.test(line)) {
-      if (!cur || (cur.kind !== 'block' && /^[ \t]*#/.test(line))) continue;
-      if (cur.kind === 'plain' && INDENTED_KEY_RE.test(line)) return null;
-      cur.lines.push(line);
-      continue;
-    }
-    if (line[0] === '#') continue;
-    if (/^[?:](?:[ \t]|$)/.test(line)) {
-      cur = null;
-      continue;
-    }
-    const entry = KEY_LINE_RE.exec(line);
-    if (!entry) return null;
-    cur = startValue(entry[2]);
-    if (!cur) return null;
-    const key = entry[1];
-    fields.set(key[0] === '"' || key[0] === "'" ? scalarString({ kind: 'quoted', text: key, lines: [] }) : key, cur);
-  }
-  return cur && cur.open ? null : fields;
-}
-
-function foldLines(lines) {
-  return lines.map((l) => l.trim()).filter(Boolean).join(' ');
-}
-
-// The string a value resolves to, or null when it is absent, null or not a
-// string under the YAML 1.2 core schema.
-function scalarString(value) {
-  if (!value || value.kind === 'other') return null;
-  if (value.kind === 'quoted') {
-    const inner = value.text.slice(1, quoteEnd(value.text) - 1);
-    const folded = inner.split('\n').map((l) => l.trim()).join(' ');
-    if (value.text[0] === "'") return folded.replace(/''/g, "'");
-    try {
-      return JSON.parse(`"${folded}"`);
-    } catch (_) {
-      return folded;
+// The `{key, rest}` of a `key: value` line for one of FIELD_KEYS (bare or
+// quoted key), else null.
+function fieldOf(line) {
+  for (const key of FIELD_KEYS) {
+    for (const spelled of [key, `"${key}"`, `'${key}'`]) {
+      if (!line.startsWith(`${spelled}:`)) continue;
+      const rest = line.slice(spelled.length + 1);
+      if (rest === '' || rest[0] === ' ' || rest[0] === '\t') return { key, rest: rest.trim() };
     }
   }
-  if (value.kind === 'block') {
-    const content = value.lines.join('\n').replace(/\n+$/, '');
-    const indent = Math.min(...value.lines.filter((l) => l.trim()).map((l) => l.match(/^[ \t]*/)[0].length));
-    const body = content.split('\n').map((l) => l.slice(Number.isFinite(indent) ? indent : 0));
-    const joined = value.header[0] === '|' ? body.join('\n') : body.join(' ');
-    return joined === '' || value.header.includes('-') ? joined : `${joined}\n`;
+  return null;
+}
+
+function unquote(rest) {
+  const q = rest[0];
+  let end = -1;
+  for (let i = 1; i < rest.length && end === -1; i += 1) {
+    if (q === '"' && rest[i] === '\\') i += 1;
+    else if (q === "'" && rest[i] === "'" && rest[i + 1] === "'") i += 1;
+    else if (rest[i] === q) end = i;
   }
-  const rest = value.lines.filter((l) => l.trim());
-  if (value.kind === 'empty' && rest.length && (/^[ \t]*-(?:[ \t]|$)/.test(rest[0]) || INDENTED_KEY_RE.test(rest[0]))) return null;
-  const plain = foldLines([value.kind === 'plain' ? value.first : '', ...rest.map(stripPlainComment)]);
+  const inner = end === -1 ? rest.slice(1) : rest.slice(1, end);
+  if (q === "'") return inner.replace(/''/g, "'");
+  try {
+    return JSON.parse(`"${inner}"`);
+  } catch (_) {
+    return inner;
+  }
+}
+
+// The string a field's value resolves to from its own line (or, for an empty
+// value, the next non-blank line when it is indented deeper), or null when it
+// is absent, empty, null, a boolean, a number or a list under the YAML 1.2
+// core schema. A block scalar reads as its indicator (`|`, `>-`).
+function scalarOf(rest, nextLine, indent) {
+  if (rest === '' || rest[0] === '#') {
+    if (nextLine === undefined || leadingWidth(nextLine) <= indent) return null;
+    const text = nextLine.trim();
+    return text === '-' || text.startsWith('- ') ? null : text;
+  }
+  if (rest[0] === '"' || rest[0] === "'") return unquote(rest);
+  const comment = rest.search(/[ \t]#/);
+  const plain = (comment === -1 ? rest : rest.slice(0, comment)).trim();
+  if (plain === '-' || plain.startsWith('- ')) return null;
   return YAML_NULL_RE.test(plain) || YAML_NON_STRING_RE.test(plain) ? null : plain;
+}
+
+// The name, description and model values of the frontmatter's top-level
+// lines (those at the first content line's indentation). This is not a YAML
+// parser and does not check that the frontmatter parses: a file Claude Code
+// skips because its YAML is invalid is still read here. Each value comes from
+// its own line, so a value continued on later lines is read only in part.
+function frontmatterFields(text) {
+  const lines = text.split(/\r?\n/);
+  const fields = new Map();
+  let indent = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const width = leadingWidth(line);
+    if (width === line.length || line[width] === '#') continue;
+    if (indent === -1) indent = width;
+    const field = width === indent ? fieldOf(line.slice(width)) : null;
+    if (!field) continue;
+    let next = i + 1;
+    while (next < lines.length && leadingWidth(lines[next]) === lines[next].length) next += 1;
+    fields.set(field.key, scalarOf(field.rest, lines[next], indent));
+  }
+  return fields;
 }
 
 function agentFrontmatter(filePath) {
   const head = readHead(filePath);
   const fm = head === null ? null : FRONTMATTER_RE.exec(head);
-  const fields = fm ? frontmatterFields(fm[1]) : null;
-  if (!fields) return null;
-  const name = scalarString(fields.get('name'));
-  if (!name || !scalarString(fields.get('description'))) return null;
+  if (!fm) return null;
+  const fields = frontmatterFields(fm[1]);
+  const name = fields.get('name');
+  if (!name || !fields.get('description')) return null;
   if (name.startsWith('-') || name.normalize('NFKC').includes(':') || name.length > AGENT_NAME_MAX_CHARS) return null;
-  const model = scalarString(fields.get('model'));
+  const model = fields.get('model');
   return { name, model: model && model.trim() ? model.trim() : null };
 }
 

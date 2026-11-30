@@ -13,9 +13,11 @@
  *   Role  with neither, the frontmatter `model:` of the agent whose `name:`
  *         is the subagent_type supplies it (each .claude/agents from cwd up to
  *         the repo root, closest first, then the config dir's agents/, with
- *         subfolders scanned); files Claude Code skips, inherit, missing,
- *         garbage, unreadable and FIFO files are null and exit 0; a Tier:
- *         line and a model param still win.
+ *         subfolders scanned); files with no name/description or an invalid
+ *         name, inherit, missing, garbage, unreadable and FIFO files are null
+ *         and exit 0, files Claude Code loads are read, and crafted 64 KiB
+ *         heads read in under 100 ms; a Tier: line and a model param still
+ *         win.
  *   QA 1  worktree cwd -> spawn_complete lands in the primary checkout's
  *         events.jsonl, nothing in the worktree's.
  *   QA 2  agent_type '' / absent with no sidecar -> no row, exit 0
@@ -822,24 +824,39 @@ function runStopAsync(sb, agentId, extra, duringRun) {
     agentFile(projAgents, 'shadow', fm('not-shadow', 'haiku'));
     agentFile(userAgents, 'shadow', fm('shadow', 'opus'));
     agentFile(userAgents, 'u-file', fm('uscan', 'haiku'));
-    agentFile(userAgents, 'yamlbad', fm('yamlbad', 'haiku'));
-    agentFile(projAgents, 'yamlbad', '---\nname: yamlbad\ndescription: d\nnot a key\nmodel: opus\n---\n');
-    agentFile(projAgents, 'yamlcolon', '---\nname: yamlcolon\ndescription: Use when:\nmodel: opus\n---\n');
-    agentFile(projAgents, 'yamlnested', '---\nname: yamlnested\ndescription: x\n  y: z\nmodel: opus\n---\n');
-    agentFile(projAgents, 'yamltrail', '---\nname: yamltrail\ndescription: "a" b\nmodel: opus\n---\n');
-    agentFile(projAgents, 'yamlopen', '---\nname: yamlopen\nmodel: opus\ndescription: "a\n  b\n---\n');
-    agentFile(projAgents, 'yamlquote0', '---\nname: yamlquote0\ndescription: "a\nb"\nmodel: opus\n---\n');
+    for (const [file, body] of [
+      ['toplist', 'tools:\n- Read\n- Grep\n'],
+      ['bracket', 'description: [draft] thing\n'],
+      ['quotemid', 'description: "Quoted" start: then more\n'],
+      ['starval', 'description: *bold* thing\n'],
+      ['excl', 'description: !important thing\n'],
+      ['endcolonsp', 'description: Use when: \n'],
+      ['docend', '...\n'],
+      ['commentquote', 'description: "a"# x\n'],
+    ]) {
+      const desc = body.startsWith('description:') ? '' : 'description: d\n';
+      agentFile(projAgents, `cc-${file}`, `---\nname: cc-${file}\n${desc}model: opus\n${body}---\n`);
+    }
+    agentFile(projAgents, 'cc-indentedfirst', '---\n  name: cc-indentedfirst\n  description: d\n  model: opus\n---\n');
+    for (const [file, head] of [
+      ['nestname', 'name: nestname # c\ndescription: d\nmodel: haiku\nmcp:\n  name: other\n  model: opus\n'],
+      ['contdesc', 'name: contdesc\ndescription:\n\n  continued text\nmodel: haiku\n'],
+      ['sq', "name: 'sq''s'\ndescription: d\nmodel: haiku\n"],
+      ['dq', 'name: "dq\\u0065nd"\ndescription: d\nmodel: haiku\n'],
+      ['qname', 'name: "qname" # c\ndescription: d\nmodel: haiku\n'],
+      ['escq', 'name: "a\\"b"\ndescription: d\nmodel: haiku\n'],
+      ['nospace', 'name:nospace\ndescription: d\nmodel: opus\n'],
+      ['casekey', 'Name: casekey\ndescription: d\nmodel: opus\n'],
+    ]) agentFile(projAgents, file, `---\n${head}---\n`);
+    agentFile(userAgents, 'dashdesc', fm('dashdesc', 'haiku'));
+    agentFile(projAgents, 'dashdesc', '---\nname: dashdesc\ndescription: - leading dash\nmodel: opus\n---\n');
     agentFile(projAgents, 'yamlok', '---\nname: yamlok\ndescription: "a\n  b" # c: d\ntools:\n  - Read\nhooks:\n  Stop:\n    - matcher: x\nnotes: |\n  k: v\nmodel: sonnet\n---\n');
-    agentFile(projAgents, 'multitrail', '---\nname: multitrail\ndescription: "a\n  b" c\nmodel: opus\n---\n');
     agentFile(projAgents, 'quotedkey', '---\n"name": quotedkey\ndescription: d\nmodel: haiku\n---\n');
     agentFile(projAgents, 'blockdesc', '---\nname: blockdesc\ndescription: >-\n  folded\n  text\nmodel: haiku\n---\n');
-    agentFile(projAgents, 'explicitkey', '---\nname: explicitkey\n? extra\n: value\n# note\ndescription: d\nmodel: haiku\n---\n');
     agentFile(projAgents, 'listdesc', '---\nname: listdesc\ndescription:\n  - x\nmodel: opus\n---\n');
     agentFile(projAgents, 'triple', '---\ndescription: d\nmodel: haiku\nname: tri---ple\n---\n');
     agentFile(userAgents, 'cutdesc', fm('cutdesc', 'haiku'));
     agentFile(projAgents, 'cutdesc', '---\nname: cutdesc\ndescription: a---b\nmodel: opus\n---\n');
-    agentFile(userAgents, 'quotedash', fm('quotedash', 'haiku'));
-    agentFile(projAgents, 'quotedash', '---\nname: quotedash\ndescription: "a --- b"\nmodel: opus\n---\n');
     agentFile(userAgents, 'emptydesc', fm('emptydesc', 'haiku'));
     agentFile(projAgents, 'emptydesc', '---\nname: emptydesc\ndescription:\nmodel: opus\n---\n');
     agentFile(projAgents, 'quoteddesc', '---\nname: quoteddesc\ndescription: ""\nmodel: opus\n---\n');
@@ -891,22 +908,24 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       ['other-agent', 3, 'a file is found by its name: even when its filename is another agent\'s'],
       ['shadow', 3, 'a project file naming another agent does not hide the user agent'],
       ['uscan', 1, 'the user dir is also resolved by name:'],
-      ['yamlbad', 1, 'a project file with an unindented non-key line does not parse, so the user agent wins'],
-      ['yamlcolon', null, 'a plain value ending in : does not parse'],
-      ['yamlnested', null, 'a key: line indented under a plain value does not parse'],
-      ['yamltrail', null, 'text after a closing quote does not parse'],
-      ['yamlopen', null, 'an unclosed quote does not parse'],
-      ['yamlquote0', null, 'an unindented quoted continuation does not parse'],
-      ['yamlok', 2, 'an indented quoted continuation, a list, a map and a block scalar parse'],
-      ['multitrail', null, 'text after a quote closed on a later line does not parse'],
+      ...['toplist', 'bracket', 'quotemid', 'starval', 'excl', 'endcolonsp', 'docend', 'commentquote', 'indentedfirst']
+        .map((f) => [`cc-${f}`, 3, `a ${f} file Claude Code loads is read`]),
+      ['nestname', 1, 'only top-level name: and model: lines are read, and a trailing comment is dropped'],
+      ['contdesc', 1, 'an empty description: continued on a later indented line is read'],
+      ["sq's", 1, "a single-quoted name unescapes ''"],
+      ['dqend', 1, 'a double-quoted name unescapes \\u escapes'],
+      ['qname', 1, 'a double-quoted name ends at its closing quote'],
+      ['a"b', 1, 'an escaped quote does not end a double-quoted name'],
+      ['nospace', null, 'name: with no space after the colon is not a name key'],
+      ['casekey', null, 'a Name: key is not name:'],
+      ['dashdesc', 1, 'a description: that is a - list item is skipped, so the user agent wins'],
+      ['yamlok', 2, 'an indented quoted continuation, a list, a map and a block scalar are read'],
       ['quotedkey', 1, 'a quoted name key is read'],
       ['blockdesc', 1, 'a block scalar description is read'],
-      ['explicitkey', 1, 'an explicit ? key and a comment line parse'],
       ['listdesc', null, 'a list description: is not a string and is skipped'],
       ['tri', 1, 'a --- inside a value ends the frontmatter there, as in Claude Code'],
       ['tri---ple', null, 'a name: cut short by --- does not match its full text'],
       ['cutdesc', null, 'a --- inside a description line drops the later model: line'],
-      ['quotedash', 1, 'a --- inside a quoted description leaves the quote open, so the user agent wins'],
       ['emptydesc', 1, 'an empty description: is skipped, so the user agent wins'],
       ['quoteddesc', null, 'an empty quoted description: is skipped'],
       ['y9 extra', 3, 'a name with spaces is read whole'],
@@ -959,6 +978,26 @@ function runStopAsync(sb, agentId, extra, duringRun) {
     assert(agentDefaultModel('rootonly', dotCwd, sb.main) === 'haiku',
       'walk-up passes a directory whose name starts with .. and reaches the repo root');
     cleanup(sb.tmp);
+  }
+  {
+    const dir = mkdtemp('ds-fm-timing-');
+    const agentsDir = path.join(dir, '.claude', 'agents');
+    fs.mkdirSync(agentsDir, { recursive: true });
+    const pad = ' '.repeat(65000);
+    for (const [file, body] of [
+      ['spaces-value', `---\nname: tspace\ndescription:${pad}x\nmodel: opus\n---\n`],
+      ['spaces-open', `---\nname: ${pad}`],
+      ['spaces-dashes', `---${pad}`],
+      ['spaces-lines', `---\n${' \n'.repeat(32000)}---\n`],
+      ['digits', `---\nname: digits\ndescription: ${'1'.repeat(65000)}x\n---\n`],
+      ['escapes', `---\nname: escapes\ndescription: "${'\\'.repeat(65000)}\n---\n`],
+    ]) fs.writeFileSync(path.join(agentsDir, `${file}.md`), body);
+    const t0 = process.hrtime.bigint();
+    for (const name of ['spaces-value', 'spaces-open', 'spaces-dashes', 'spaces-lines', 'tspace', 'digits', 'escapes']) agentDefaultModel(name, dir, dir);
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    assert(agentDefaultModel('tspace', dir, dir) === 'opus', 'the 65,000-space description value is read');
+    assert(ms < 100, `65,000-space frontmatter heads are read in under 100 ms (took ${ms.toFixed(1)} ms)`);
+    cleanup(dir);
   }
   {
     const sb = sandbox('sess-budget', false);
