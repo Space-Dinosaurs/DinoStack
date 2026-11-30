@@ -45,6 +45,8 @@ Failure modes: invalid argument -> exit 2. No network I/O; cannot fail due
                needs pyyaml when it is absent -> exit 2. MDM and
                server-managed settings are not readable here; pass
                --available-models when they set the allowlist.
+               DS_MODELS_MANAGED_SETTINGS_DIR overrides the managed
+               settings directory (tests, overrides).
 
 Performance: Pure in-process scoring. <1 ms regardless of list length.
 """
@@ -154,16 +156,22 @@ def _entry_family(entry: str) -> tuple[str | None, bool]:
     return (m.group(1), True) if m else (None, False)
 
 
-def _permits(model: str, allowlist: list[str] | None) -> tuple[bool, list[str]]:
+def _permits(model: str, allowlist: list[str] | None,
+             denied: list[str] | None = None) -> tuple[bool, list[str]]:
     """Whether the allowlist permits `model`, plus the version entries Claude
     Code substitutes from when the model is a family alias. An entry naming
     a specific model in a family disables that family's wildcard entry, and
-    an alias then runs the newest permitted version of its family."""
+    an alias then runs the newest permitted version of its family. A
+    deniedModels entry naming the model, or a listed version, blocks it."""
+    m = model.lower()
+    blocked = {e.strip().lower() for e in denied or []}
+    if m in blocked:
+        return False, []
     if allowlist is None:
         return True, []
-    m = model.lower()
     if m in CLAUDE_TIER_MODELS.values():
-        specific = [e for e in allowlist if _entry_family(e) == (m, True)]
+        specific = [e for e in allowlist if _entry_family(e) == (m, True)
+                    and e.strip().lower() not in blocked]
         if specific:
             return True, specific
         return any(e.strip().lower() == m for e in allowlist), []
@@ -172,14 +180,15 @@ def _permits(model: str, allowlist: list[str] | None) -> tuple[bool, list[str]]:
 
 def resolve_tier(requested: int, tier_models: dict[int, str],
                  allowlist: list[str] | None = None,
-                 floor: int | None = None, match: str = "prefix") -> dict[str, Any]:
+                 floor: int | None = None, match: str = "prefix",
+                 denied: list[str] | None = None) -> dict[str, Any]:
     """Highest tier at or below `requested` whose model the provider has and
     the allowlist permits. Never resolves upward; a result below `floor`
     (or no result when a floor is set) is reported, not raised."""
     resolved, substitution = None, []
     for t in range(requested, 0, -1):
         if tier_models.get(t):
-            ok, substitution = _permits(tier_models[t], allowlist)
+            ok, substitution = _permits(tier_models[t], allowlist, denied)
             if ok:
                 resolved = t
                 break
@@ -217,10 +226,11 @@ def _merge_lists(lists: list[list[str]]) -> list[str]:
 
 
 def effective_allowlist(project_dir: Path, config_dir: Path,
-                        managed_dir: Path = MANAGED_DIR,
+                        managed_dir: Path | None = None,
                         flag_settings: list[Path] | None = None,
-                        ) -> tuple[list[str] | None, str]:
-    """(availableModels, availableModelsMatch) as Claude Code applies them.
+                        ) -> tuple[list[str] | None, str, list[str]]:
+    """(availableModels, availableModelsMatch, deniedModels) as Claude Code
+    applies them; deniedModels is read from the managed file source only.
     The managed file source (managed-settings.json, then managed-settings.d
     drop-ins alphabetically, lists combined) is applied as-is when it sets
     availableModels; otherwise user, project, local and --settings lists are
@@ -228,6 +238,9 @@ def effective_allowlist(project_dir: Path, config_dir: Path,
     file and cannot be read here: pass --available-models when they apply."""
     def docs(paths) -> list[dict]:
         return [_read_json(p) for p in paths]
+
+    if managed_dir is None:
+        managed_dir = Path(os.environ.get("DS_MODELS_MANAGED_SETTINGS_DIR") or MANAGED_DIR)
 
     drop_dir = managed_dir / "managed-settings.d"
     drop_ins = sorted(p for p in drop_dir.glob("*.json") if not p.name.startswith(".")) \
@@ -238,17 +251,17 @@ def effective_allowlist(project_dir: Path, config_dir: Path,
                   project_dir / ".claude" / "settings.local.json",
                   *(flag_settings or [])])
 
-    def lists(ds) -> list[list[str]]:
-        return [[str(x) for x in d["availableModels"]] for d in ds
-                if isinstance(d.get("availableModels"), list)]
+    def lists(ds, key="availableModels") -> list[list[str]]:
+        return [[str(x) for x in d[key]] for d in ds if isinstance(d.get(key), list)]
 
     match = next((d["availableModelsMatch"] for d in reversed(managed)
                   if isinstance(d.get("availableModelsMatch"), str)),
                  next((d["availableModelsMatch"] for d in reversed(local)
                        if isinstance(d.get("availableModelsMatch"), str)), "prefix"))
+    denied = _merge_lists(lists(managed, "deniedModels"))
     if lists(managed):
-        return _merge_lists(lists(managed)), match
-    return (_merge_lists(lists(local)) if lists(local) else None), match
+        return _merge_lists(lists(managed)), match, denied
+    return (_merge_lists(lists(local)) if lists(local) else None), match, denied
 
 
 def _project_root(start: Path) -> Path:
@@ -322,7 +335,7 @@ def _cmd_resolve_tier(args: argparse.Namespace) -> int:
               file=sys.stderr)
         return 2
     project_dir = Path(args.project_dir) if args.project_dir else _project_root(Path.cwd())
-    match = "prefix"
+    match, denied = "prefix", None
     if harness == "claude":
         tier_models: dict[int, str] | None = CLAUDE_TIER_MODELS
         if args.available_models is not None:
@@ -330,7 +343,7 @@ def _cmd_resolve_tier(args: argparse.Namespace) -> int:
         else:
             config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR")
                               or os.path.expanduser("~/.claude"))
-            allowlist, match = effective_allowlist(
+            allowlist, match, denied = effective_allowlist(
                 project_dir, config_dir, flag_settings=[Path(p) for p in args.settings])
     else:
         tier_models = _tier_map(harness, project_dir)
@@ -343,7 +356,7 @@ def _cmd_resolve_tier(args: argparse.Namespace) -> int:
             "floor": args.floor, "below_floor": False,
         }
     else:
-        result = resolve_tier(args.resolve_tier, tier_models, allowlist, args.floor, match)
+        result = resolve_tier(args.resolve_tier, tier_models, allowlist, args.floor, match, denied)
     if args.json:
         json.dump(result, sys.stdout, indent=2)
         sys.stdout.write("\n")
@@ -429,7 +442,9 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--available-models", metavar="LIST",
                     help="with --resolve-tier: comma-separated availableModels "
                          "instead of reading Claude Code settings (use when MDM or "
-                         "server-managed settings set the allowlist)")
+                         "server-managed settings set the allowlist). The managed "
+                         "file source is read from DS_MODELS_MANAGED_SETTINGS_DIR "
+                         "when set (tests, overrides), else the OS default")
     ap.add_argument("--settings", metavar="FILE", action="append", default=[],
                     help="with --resolve-tier: a settings file passed to claude --settings")
     ap.add_argument("--project-dir", metavar="DIR",

@@ -189,7 +189,8 @@ def _cli(*args, env=None, cwd=None):
 def _clean_env(tmp):
     env = {k: v for k, v in os.environ.items()
            if k not in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")}
-    env.update(HOME=str(tmp), CLAUDE_CONFIG_DIR=str(Path(tmp) / "cfg"))
+    env.update(HOME=str(tmp), CLAUDE_CONFIG_DIR=str(Path(tmp) / "cfg"),
+               DS_MODELS_MANAGED_SETTINGS_DIR=str(Path(tmp) / "no-managed"))
     return env
 
 
@@ -215,7 +216,7 @@ def test_resolve_tier4_fable_excluded_by_available_models():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         _write(root / "proj" / ".claude" / "settings.json", {"availableModels": ["opus", "sonnet"]})
-        allow, match = _allow(root)
+        allow, match, _ = _allow(root)
         r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow, floor=3)
         assert (r["resolved_tier"], r["model"], r["below_floor"]) == (3, "opus", False), r
     r = _cli("--resolve-tier", "4", "--harness", "claude", "--available-models", "opus,sonnet")
@@ -236,7 +237,7 @@ def test_non_managed_scopes_merge_and_settings_flag_joins():
         root = Path(tmp)
         _write(root / "cfg" / "settings.json", {"availableModels": ["fable"]})
         _write(root / "proj" / ".claude" / "settings.json", {"availableModels": ["opus"]})
-        allow, _ = _allow(root)
+        allow, _, _ = _allow(root)
         assert sorted(allow) == ["fable", "opus"], allow
         assert _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow)["model"] == "fable"
         _write(root / "flag.json", {"availableModels": ["haiku"]})
@@ -259,9 +260,21 @@ def test_managed_file_and_drop_ins_apply_as_is():
         _write(root / "m" / "managed-settings.d" / "10-a.json",
                {"availableModels": ["opus"], "availableModelsMatch": "exact"})
         _write(root / "m" / "managed-settings.d" / ".hidden.json", {"availableModels": ["fable"]})
-        allow, match = _allow(root, managed=root / "m")
+        allow, match, denied = _allow(root, managed=root / "m")
         assert sorted(allow) == ["opus", "sonnet"] and match == "exact", (allow, match)
         assert _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow)["model"] == "opus"
+        _write(root / "m" / "managed-settings.d" / "20-deny.json", {"deniedModels": ["opus"]})
+        allow, match, denied = _allow(root, managed=root / "m")
+        assert denied == ["opus"], denied
+        assert _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow, denied=denied)["model"] == "sonnet"
+        r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, ["claude-opus-4-6", "claude-opus-4-5"],
+                              denied=["claude-opus-4-6"])
+        assert r["substitution"] == ["claude-opus-4-5"], r
+        env = _clean_env(root)
+        env["DS_MODELS_MANAGED_SETTINGS_DIR"] = str(root / "m")
+        r = _cli("--resolve-tier", "4", "--harness", "claude", "--project-dir", str(root / "proj"),
+                 env=env)
+        assert r.stdout.strip() == "Tier: 4 (resolved: sonnet - fable not allowed)", r
 
 
 def test_alias_matching_family_version_and_opusplan():
