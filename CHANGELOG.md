@@ -3,6 +3,14 @@
 
 # Changelog
 
+## 2026-11-29
+
+### Fixes
+
+- **#1113** [an empty ignored directory is not protected content](https://github.com/Space-Dinosaurs/DinoStack/pull/1113) - tyson-solara6
+- **#1112** [pin a held detached checkout's ref-held commits](https://github.com/Space-Dinosaurs/DinoStack/pull/1112) - tyson-solara6
+- **#1111** [retire the explicit worktree path by its exact tip](https://github.com/Space-Dinosaurs/DinoStack/pull/1111) - tyson-solara6
+
 ## 2026-11-26
 
 ### Fixes
