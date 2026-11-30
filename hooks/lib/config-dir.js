@@ -29,7 +29,8 @@
  * Upstream deps: Node built-ins only (os, path). No npm dependencies.
  *
  * Downstream consumers: hooks/subagent-stop-spawn-emit.js
- *   (resolveTranscriptPath()).
+ *   (resolveTranscriptPath()), hooks/lib/spawn-events.js
+ *   (agentDefaultModel(), user-level agents dir).
  *
  * Failure modes: Never throws. An unset/blank env var is treated as
  *   absent. This is a READ-ONLY lookup (transcript discovery) - unlike a

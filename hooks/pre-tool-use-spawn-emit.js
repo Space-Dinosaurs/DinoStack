@@ -29,7 +29,11 @@
  *
  *          `data.requested_tier` is lib/spawn-events.js requestedTierOf():
  *          the prompt's `Tier: <N>` line, else the tier of
- *          `tool_input.model`, else null.
+ *          `tool_input.model`, else the tier of the spawned agent's
+ *          frontmatter `model:` default (lib/spawn-events.js
+ *          agentDefaultModel(), project `.claude/agents` first), else null;
+ *          `data.requested_tier_source` names which (`prompt` |
+ *          `model_param` | `role_default` | null).
  *
  *          DS-160 correlation fields (pairs with hooks/subagent-stop-spawn-emit.js):
  *          each emitted event now carries a self-generated `data.spawn_id`
@@ -58,7 +62,9 @@
  *                diagnostic fields on the emitted event.
  *                Reads PreToolUse payload from stdin (fd 0) via the bounded
  *                reader (see Failure modes).
- *                hooks/lib/spawn-events.js (spawnEventsPath) and
+ *                hooks/lib/spawn-events.js (spawnEventsPath, requestedTierOf,
+ *                agentDefaultModel; the last reads the head of one
+ *                `.claude/agents/<subagent_type>.md`) and
  *                hooks/lib/active-ticket.js (resolveActiveTicket; reads
  *                batch-state.json and the parent transcript, writes its
  *                .ticket-scan-<session>.json cache under the cwd root).
@@ -122,7 +128,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { readStdinGuarded } = require('./lib/stdin-guard.js');
 const { resolveAgenticCwdWithDiagnostics } = require('./lib/repo-root.js');
-const { spawnEventsPath, requestedTierOf } = require('./lib/spawn-events.js');
+const { spawnEventsPath, requestedTierOf, agentDefaultModel } = require('./lib/spawn-events.js');
 const { resolveActiveTicket } = require('./lib/active-ticket.js');
 
 /**
@@ -194,6 +200,9 @@ async function run() {
       });
     } catch (_) { /* keep the resolver_error default */ }
 
+    const requested = requestedTierOf(toolInput.prompt, toolInput.model,
+      agentDefaultModel(agentName, rootDiag.root));
+
     // Build and append the spawn_start event.
     const event = {
       ts: new Date().toISOString(),
@@ -211,7 +220,8 @@ async function run() {
         spawn_id: spawnId,
         tool_use_id: toolUseId,
         parent_agent_id: parentAgentId,
-        requested_tier: requestedTierOf(toolInput.prompt, toolInput.model),
+        requested_tier: requested.tier,
+        requested_tier_source: requested.source,
         agentic_root_drift_levels: rootDiag.driftLevels,
         agentic_root_found_git: rootDiag.foundGitAncestor,
       },

@@ -27,18 +27,28 @@
  *   tierOfModel(model) -> 1|2|3|4|null
  *     The Claude Code tier of a model alias or id by family substring
  *     (haiku 1, sonnet 2, opus 3, fable 4); null for anything else.
- *   requestedTierOf(prompt, model) -> 1|2|3|4|null
- *     The first line-anchored `Tier: <N>` declaration in prompt (a leading
- *     list marker and `**` bold tolerated; N is 1-4 as a whole token),
- *     else tierOfModel(model).
+ *   requestedTierOf(prompt, model, roleModel) -> {tier, source}
+ *     tier 1|2|3|4|null with source 'prompt' | 'model_param' |
+ *     'role_default' | null. The first line-anchored `Tier: <N>` declaration
+ *     in prompt (a leading `-`/`*`/`+`/`1.` list marker and `**` bold
+ *     tolerated; N is 1-4 followed by end of line, `(`, or ` -`, so prose
+ *     like `Tier: 3 or above` is not a declaration), else tierOfModel(model),
+ *     else tierOfModel(roleModel).
+ *   agentDefaultModel(agentName, projectDir) -> string|null
+ *     The frontmatter `model:` of the first `<agentName>.md` found in
+ *     `<projectDir>/.claude/agents`, then `<resolveClaudeConfigDir()>/agents`
+ *     (project first, as Claude Code resolves agents). Reads only the first
+ *     AGENT_HEAD_BYTES; null when no file exists, it is unreadable, or it has
+ *     no closed frontmatter `model:` line.
  *
  * Upstream deps: Node built-ins (fs, path); ./repo-root.js
- *                (resolveAgenticCwd, resolveMainRepoRoot).
+ *                (resolveAgenticCwd, resolveMainRepoRoot); ./config-dir.js
+ *                (resolveClaudeConfigDir).
  *
  * Downstream consumers: hooks/pre-tool-use-spawn-emit.js and
  *   hooks/subagent-stop-spawn-emit.js (spawnEventsPath; the stop hook also
- *   uses streamLines for transcript scans; requestedTierOf and tierOfModel
- *   respectively), hooks/lib/active-ticket.js
+ *   uses streamLines for transcript scans; requestedTierOf with
+ *   agentDefaultModel, and tierOfModel, respectively), hooks/lib/active-ticket.js
  *   (streamLines), hooks/stop-context.js and hooks/lib/capture-gap.js
  *   (readSessionEventsRaw).
  *
@@ -56,11 +66,15 @@
 const fs = require('fs');
 const path = require('path');
 const { resolveAgenticCwd, resolveMainRepoRoot } = require('./repo-root.js');
+const { resolveClaudeConfigDir } = require('./config-dir.js');
 
 const CHUNK_BYTES = 1024 * 1024;
 const TS_RE = /"ts"\s*:\s*"([^"]+)"/;
 const MODEL_FAMILY_TIERS = [['fable', 4], ['opus', 3], ['sonnet', 2], ['haiku', 1]];
-const TIER_LINE_RE = /^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?Tier:(?:\*\*)?[ \t]*([1-4])(?!\w|\.\d)/m;
+const TIER_LINE_RE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*)?Tier:(?:\*\*)?[ \t]*([1-4])(?=[ \t]*(?:\(|\r?$)|[ \t]+-)/m;
+const AGENT_HEAD_BYTES = 8192;
+const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+const MODEL_LINE_RE = /^model:[ \t]*["']?([^"'\s#]+)/m;
 
 function tierOfModel(model) {
   if (typeof model !== 'string') return null;
@@ -69,9 +83,44 @@ function tierOfModel(model) {
   return hit ? hit[1] : null;
 }
 
-function requestedTierOf(prompt, model) {
+function requestedTierOf(prompt, model, roleModel) {
   const line = typeof prompt === 'string' ? TIER_LINE_RE.exec(prompt) : null;
-  return line ? Number(line[1]) : tierOfModel(model);
+  if (line) return { tier: Number(line[1]), source: 'prompt' };
+  const fromParam = tierOfModel(model);
+  if (fromParam !== null) return { tier: fromParam, source: 'model_param' };
+  const fromRole = tierOfModel(roleModel);
+  return fromRole !== null ? { tier: fromRole, source: 'role_default' } : { tier: null, source: null };
+}
+
+function readHead(filePath) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+  } catch (_) {
+    return null;
+  }
+  try {
+    const buf = Buffer.alloc(AGENT_HEAD_BYTES);
+    return buf.toString('utf8', 0, fs.readSync(fd, buf, 0, AGENT_HEAD_BYTES, 0));
+  } catch (_) {
+    return null;
+  } finally {
+    try { fs.closeSync(fd); } catch (_) { /* ignore */ }
+  }
+}
+
+function agentDefaultModel(agentName, projectDir) {
+  if (typeof agentName !== 'string' || !agentName || path.basename(agentName) !== agentName) return null;
+  const dirs = [path.join(resolveClaudeConfigDir(), 'agents')];
+  if (typeof projectDir === 'string' && projectDir) dirs.unshift(path.join(projectDir, '.claude', 'agents'));
+  for (const dir of dirs) {
+    const head = readHead(path.join(dir, `${agentName}.md`));
+    if (head === null) continue;
+    const fm = FRONTMATTER_RE.exec(head);
+    const m = fm ? MODEL_LINE_RE.exec(fm[1]) : null;
+    return m ? m[1] : null;
+  }
+  return null;
 }
 
 function spawnEventsPath(cwd) {
@@ -160,4 +209,4 @@ function streamLines(filePath, startOffset, onLine, opts) {
   return { endOffset, size };
 }
 
-module.exports = { spawnEventsPath, readSessionEventsRaw, streamLines, tierOfModel, requestedTierOf };
+module.exports = { spawnEventsPath, readSessionEventsRaw, streamLines, tierOfModel, requestedTierOf, agentDefaultModel };

@@ -10,6 +10,10 @@
  *         comes from tool_input.model, else null; malformed Tier: values
  *         and an unanchored earlier mention do not count; malformed input
  *         exits 0 and writes nothing.
+ *   Role  with neither, the agent file's frontmatter `model:` supplies it
+ *         (project .claude/agents over the config dir's agents/); inherit,
+ *         missing, garbage and unreadable files are null and exit 0; a
+ *         Tier: line and a model param still win.
  *   QA 1  worktree cwd -> spawn_complete lands in the primary checkout's
  *         events.jsonl, nothing in the worktree's.
  *   QA 2  agent_type '' / absent with no sidecar -> no row, exit 0
@@ -51,7 +55,7 @@ const startHook = path.resolve(__dirname, '..', 'pre-tool-use-spawn-emit.js');
 const {
   scanTranscript, scanTranscriptSettled, parseQaResult, parseSkepticSignoff, isInternalAgent,
 } = require(stopHook);
-const { tierOfModel, requestedTierOf } = require(path.resolve(__dirname, '..', 'lib', 'spawn-events.js'));
+const { tierOfModel, requestedTierOf, agentDefaultModel } = require(path.resolve(__dirname, '..', 'lib', 'spawn-events.js'));
 
 let passed = 0;
 let failed = 0;
@@ -270,8 +274,27 @@ for (const [prompt, model, want, label] of [
   ['Tier: 1\nTier: 4', null, 1, 'the first anchored line wins'],
   ['Tier:3', null, 3, 'Tier:3 without a space'],
   ['NotTier: 4', null, null, 'NotTier: 4 is not a declaration'],
+  ['1. Tier: 4', null, 4, 'a numbered-list 1. Tier: 4'],
+  ['2) Tier: 2 - small unit', null, 2, 'a 2) marker with a ` -` annotation'],
+  ['Tier: 3 or above is required for this review.', null, null, 'prose Tier: 3 or above'],
+  ['Tier: 3 or above is required.\nTier: 4 (resolved: opus - fable not allowed)', null, 4, 'prose then a declaration -> the declaration'],
+  ['Tier: 2-ish', null, null, 'Tier: 2-ish is not a declaration'],
+  ['Tier: 2   \nrest', null, 2, 'trailing spaces then end of line'],
+  ['Tier: 3\r\nrest', null, 3, 'a CRLF line end'],
 ]) {
-  assert(requestedTierOf(prompt, model) === want, `requestedTierOf ${label} -> ${want} (got ${requestedTierOf(prompt, model)})`);
+  const got = requestedTierOf(prompt, model).tier;
+  assert(got === want, `requestedTierOf ${label} -> ${want} (got ${got})`);
+}
+for (const [args, want, label] of [
+  [['Tier: 2', 'opus', 'haiku'], { tier: 2, source: 'prompt' }, 'a Tier: line beats the model param and the role default'],
+  [['p', 'haiku', 'opus'], { tier: 1, source: 'model_param' }, 'the model param beats the role default'],
+  [['p', 'inherit', 'opus'], { tier: 3, source: 'role_default' }, 'an unmapped model param falls to the role default'],
+  [['p', undefined, 'sonnet'], { tier: 2, source: 'role_default' }, 'the role default alone'],
+  [['p', undefined, 'inherit'], { tier: null, source: null }, 'role default inherit -> null'],
+  [['p', undefined, null], { tier: null, source: null }, 'no source -> null'],
+]) {
+  const got = requestedTierOf(...args);
+  assert(got.tier === want.tier && got.source === want.source, `requestedTierOf ${label} (got ${JSON.stringify(got)})`);
 }
 
 // ---------------------------------------------------------------------------
@@ -706,6 +729,82 @@ function runStopAsync(sb, agentId, extra, duringRun) {
     assert(u.complete === false && u.settleNote === 'partial (final assistant record not on disk after 100 ms)',
       'a trailing real user record leaves the transcript incomplete');
     cleanup(dir);
+  }
+
+  // Runs last: the wall-time cases above measure against NOW, so extra hook
+  // subprocesses before them push their walls out of tolerance under load.
+  console.log('\nRole: the spawned agent\'s frontmatter model default');
+  {
+    const sb = sandbox('sess-role', false);
+    const projAgents = path.join(sb.cwd, '.claude', 'agents');
+    const userAgents = path.join(sb.configDir, 'agents');
+    fs.mkdirSync(projAgents, { recursive: true });
+    fs.mkdirSync(userAgents, { recursive: true });
+    const agentFile = (dir, name, body) => fs.writeFileSync(path.join(dir, `${name}.md`), body);
+    agentFile(projAgents, 'roleop', '---\nname: roleop\nmodel: opus\ndescription: "x"\n---\nbody\n');
+    agentFile(userAgents, 'both', '---\nname: both\nmodel: haiku\n---\n');
+    agentFile(projAgents, 'both', '---\nname: both\nmodel: "sonnet"\n---\n');
+    agentFile(userAgents, 'useronly', '---\nname: useronly\nmodel: haiku\n---\n');
+    agentFile(userAgents, 'inh', '---\nname: inh\nmodel: opus\n---\n');
+    agentFile(projAgents, 'inh', '---\nname: inh\nmodel: inherit\n---\n');
+    agentFile(userAgents, 'nomodel', '---\nname: nomodel\nmodel: opus\n---\n');
+    agentFile(projAgents, 'nomodel', '---\nname: nomodel\n---\n');
+    agentFile(projAgents, 'garbage', '\u0000ÿ---\nmodel: opus\n---\n');
+    agentFile(projAgents, 'unclosed', '---\nname: unclosed\nmodel: opus\n');
+    agentFile(projAgents, 'bodymodel', '---\nname: bodymodel\n---\nmodel: opus\n');
+    fs.mkdirSync(path.join(projAgents, 'unreadable.md'));
+
+    const startOf = (toolUseId, agent, prompt, model) => {
+      const r = runStart(sb, toolUseId, agent, 'd', prompt, model);
+      return { r, s: last(eventsAt(sb.main), 'spawn_start') };
+    };
+    const role = startOf('toolu_role', 'roleop', 'no tier line');
+    assert(role.s.data.requested_tier === 3 && role.s.data.requested_tier_source === 'role_default',
+      `role default opus, no Tier line or model -> 3 role_default (got ${role.s.data.requested_tier}/${role.s.data.requested_tier_source})`);
+    writeSub(sb, 'arole', [asst(5, 'm1', { text: 'done', stop: 'end_turn', model: 'claude-opus-4-8' })],
+      { agentType: 'roleop', toolUseId: 'toolu_role' });
+    runStop(sb, 'arole', { agent_type: 'roleop' });
+    const rc = last(eventsAt(sb.main), 'spawn_complete');
+    assert(rc.data.requested_tier === 3 && rc.data.requested_tier_source === 'role_default' && rc.data.resolved_tier === 3,
+      `spawn_complete copies requested_tier 3 role_default (got ${JSON.stringify([rc.data.requested_tier, rc.data.requested_tier_source])})`);
+    for (const agent of ['garbage', 'unreadable']) {
+      const { r, s } = startOf(`toolu_${agent}`, agent, 'p');
+      assert(r.status === 0 && r.stdout === '' && s.agent === agent && s.data.requested_tier === null
+        && s.data.requested_tier_source === null,
+      `${agent} agent file -> null, exit 0, no stdout (got ${s.data.requested_tier}/${s.data.requested_tier_source}, status ${r.status})`);
+    }
+    const p = startOf('toolu_prompt', 'roleop', 'Tier: 1 (cheap)');
+    assert(p.s.data.requested_tier === 1 && p.s.data.requested_tier_source === 'prompt',
+      `a Tier: line beats the role default (got ${p.s.data.requested_tier}/${p.s.data.requested_tier_source})`);
+    const m = startOf('toolu_param', 'roleop', 'p', 'haiku');
+    assert(m.s.data.requested_tier === 1 && m.s.data.requested_tier_source === 'model_param',
+      `a model param beats the role default (got ${m.s.data.requested_tier}/${m.s.data.requested_tier_source})`);
+
+    const savedEnv = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, AGENTIC_CONFIG_DIR: process.env.AGENTIC_CONFIG_DIR };
+    process.env.CLAUDE_CONFIG_DIR = sb.configDir;
+    process.env.AGENTIC_CONFIG_DIR = '';
+    for (const [agent, want, label] of [
+      ['both', 'sonnet', 'a project agent overrides the user agent'],
+      ['useronly', 'haiku', 'a user-level agent is read when no project agent exists'],
+      ['inh', 'inherit', 'project model: inherit wins over the user agent\'s opus'],
+      ['nomodel', null, 'a project agent with no model: line -> null (not the user agent\'s opus)'],
+      ['missing', null, 'a missing agent file -> null'],
+      ['garbage', null, 'garbage frontmatter -> null'],
+      ['unclosed', null, 'unclosed frontmatter -> null'],
+      ['bodymodel', null, 'a model: line outside the frontmatter -> null'],
+      ['unreadable', null, 'an unreadable agent file -> null'],
+      ['../agents/roleop', null, 'a path-shaped subagent_type -> null'],
+      ['', null, 'an empty name -> null'],
+      [42, null, 'a non-string name -> null'],
+    ]) {
+      const got = agentDefaultModel(agent, sb.cwd);
+      assert(got === want, `agentDefaultModel: ${label} -> ${want} (got ${got})`);
+    }
+    assert(requestedTierOf('p', undefined, agentDefaultModel('inh', sb.cwd)).tier === null, 'role default inherit -> requested_tier null');
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+    cleanup(sb.tmp);
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);
