@@ -27,18 +27,43 @@
  *   tierOfModel(model) -> 1|2|3|4|null
  *     The Claude Code tier of a model alias or id by family substring
  *     (haiku 1, sonnet 2, opus 3, fable 4); null for anything else.
- *   requestedTierOf(prompt, model) -> 1|2|3|4|null
- *     The first line-anchored `Tier: <N>` declaration in prompt (a leading
- *     list marker and `**` bold tolerated; N is 1-4 as a whole token),
- *     else tierOfModel(model).
+ *   requestedTierOf(prompt, model, roleModel) -> {tier, source}
+ *     tier 1|2|3|4|null with source 'prompt' | 'model_param' |
+ *     'role_default' | null. The first line-anchored `Tier: <N>` declaration
+ *     in prompt (a leading `-`/`*`/`+`/`1.` list marker and `**` bold
+ *     tolerated; N is 1-4 and not followed by a word character, `+`,
+ *     `.<digit>`, `-<word>` other than a model family, or whitespace then
+ *     or/above/below or an `and` that does not start a `Word:` field, all
+ *     case-insensitive; so `Tier: 3. Risk`, `Tier: 3, why`, `Tier: 3-opus`
+ *     and `Tier: 3 and Risk: Elevated` count while `Tier: 3 or above`,
+ *     `Tier: 3 AND ABOVE`, `Tier: 3.5` and `Tier: 2-ish` do not), else
+ *     tierOfModel(model), else tierOfModel(roleModel).
+ *   agentDefaultModel(agentName, cwd, projectRoot) -> string|null
+ *     The frontmatter `model:` of the agent whose frontmatter `name:` is
+ *     agentName, read only from the project agents dirs (`.claude/agents`
+ *     in cwd and each parent up to projectRoot, closest first) and then the
+ *     user agents dir (`<resolveClaudeConfigDir()>/agents`). Managed-settings
+ *     agents, `--agents` JSON, plugin agents and `--add-dir` agents are not
+ *     read, so an agent defined only there, or overridden by a managed or
+ *     `--agents` definition, resolves wrongly or to null. Per dir,
+ *     `<agentName>.md` is tried first, then a recursive scan (depth
+ *     AGENT_SCAN_MAX_DEPTH, symlinked dirs not followed) sharing one budget
+ *     of AGENT_SCAN_MAX_FILES files per call. Only regular files are read,
+ *     up to AGENT_HEAD_MAX_BYTES each (in AGENT_HEAD_CHUNK_BYTES steps until
+ *     the frontmatter closes), with a UTF-8 BOM stripped. As in Claude Code,
+ *     a file is skipped when its frontmatter is missing or not on line 1,
+ *     has no `name:` or no `description:`, or its name starts with `-`,
+ *     contains `:` or exceeds 256 characters. null when no agent matches or
+ *     it has no `model:` line.
  *
  * Upstream deps: Node built-ins (fs, path); ./repo-root.js
- *                (resolveAgenticCwd, resolveMainRepoRoot).
+ *                (resolveAgenticCwd, resolveMainRepoRoot); ./config-dir.js
+ *                (resolveClaudeConfigDir).
  *
  * Downstream consumers: hooks/pre-tool-use-spawn-emit.js and
  *   hooks/subagent-stop-spawn-emit.js (spawnEventsPath; the stop hook also
- *   uses streamLines for transcript scans; requestedTierOf and tierOfModel
- *   respectively), hooks/lib/active-ticket.js
+ *   uses streamLines for transcript scans; requestedTierOf with
+ *   agentDefaultModel, and tierOfModel, respectively), hooks/lib/active-ticket.js
  *   (streamLines), hooks/stop-context.js and hooks/lib/capture-gap.js
  *   (readSessionEventsRaw).
  *
@@ -48,7 +73,9 @@
  *
  * Performance: readSessionEventsRaw reads both files whole (the same cost
  *   the callers already paid for the cwd file) and JSON-parses only
- *   primary-root lines that contain the session id.
+ *   primary-root lines that contain the session id. agentDefaultModel reads
+ *   one file head on a direct name hit in the closest dir, else up to
+ *   AGENT_SCAN_MAX_FILES heads (usually one 8 KiB chunk each).
  */
 
 'use strict';
@@ -56,11 +83,33 @@
 const fs = require('fs');
 const path = require('path');
 const { resolveAgenticCwd, resolveMainRepoRoot } = require('./repo-root.js');
+const { resolveClaudeConfigDir } = require('./config-dir.js');
 
 const CHUNK_BYTES = 1024 * 1024;
 const TS_RE = /"ts"\s*:\s*"([^"]+)"/;
 const MODEL_FAMILY_TIERS = [['fable', 4], ['opus', 3], ['sonnet', 2], ['haiku', 1]];
-const TIER_LINE_RE = /^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?Tier:(?:\*\*)?[ \t]*([1-4])(?!\w|\.\d)/m;
+const anyCase = (word) => word.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
+const MODEL_WORDS = MODEL_FAMILY_TIERS.map(([family]) => anyCase(family)).join('|');
+const TIER_NOT_DECLARATION = [
+  '[\\w+]',
+  '\\.\\d',
+  `-(?!(?:${MODEL_WORDS})\\b)\\w`,
+  `[ \\t]+(?:${['or', 'above', 'below'].map(anyCase).join('|')})\\b`,
+  `[ \\t]+${anyCase('and')}\\b(?![ \\t]+[A-Za-z][\\w-]*:)`,
+].join('|');
+const TIER_LINE_RE = new RegExp(
+  `^[ \\t]*(?:(?:[-*+]|\\d+[.)])[ \\t]+)?(?:\\*\\*)?Tier:(?:\\*\\*)?[ \\t]*([1-4])(?!${TIER_NOT_DECLARATION})`, 'm');
+const AGENT_HEAD_CHUNK_BYTES = 8192;
+const AGENT_HEAD_MAX_BYTES = 65536;
+const AGENT_SCAN_MAX_FILES = 200;
+const AGENT_SCAN_MAX_DEPTH = 5;
+const AGENT_WALK_MAX_LEVELS = 32;
+const AGENT_NAME_MAX_CHARS = 256;
+const FRONTMATTER_OPEN_RE = /^\uFEFF?---/;
+const FRONTMATTER_RE = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+const NAME_LINE_RE = /^name:[ \t]*["']?([^"'\s#]+)/m;
+const DESCRIPTION_LINE_RE = /^description:/m;
+const MODEL_LINE_RE = /^model:[ \t]*["']?([^"'\s#]+)/m;
 
 function tierOfModel(model) {
   if (typeof model !== 'string') return null;
@@ -69,9 +118,120 @@ function tierOfModel(model) {
   return hit ? hit[1] : null;
 }
 
-function requestedTierOf(prompt, model) {
+function requestedTierOf(prompt, model, roleModel) {
   const line = typeof prompt === 'string' ? TIER_LINE_RE.exec(prompt) : null;
-  return line ? Number(line[1]) : tierOfModel(model);
+  if (line) return { tier: Number(line[1]), source: 'prompt' };
+  const fromParam = tierOfModel(model);
+  if (fromParam !== null) return { tier: fromParam, source: 'model_param' };
+  const fromRole = tierOfModel(roleModel);
+  return fromRole !== null ? { tier: fromRole, source: 'role_default' } : { tier: null, source: null };
+}
+
+// O_NONBLOCK so a FIFO named *.md cannot block the open; fstat then rejects
+// anything that is not a regular file.
+function readHead(filePath) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
+  } catch (_) {
+    return null;
+  }
+  try {
+    if (!fs.fstatSync(fd).isFile()) return null;
+    const buf = Buffer.alloc(AGENT_HEAD_MAX_BYTES);
+    let total = 0;
+    while (total < AGENT_HEAD_MAX_BYTES) {
+      const n = fs.readSync(fd, buf, total, Math.min(AGENT_HEAD_CHUNK_BYTES, AGENT_HEAD_MAX_BYTES - total), total);
+      if (n <= 0) break;
+      total += n;
+      const text = buf.toString('utf8', 0, total);
+      if (!FRONTMATTER_OPEN_RE.test(text) || FRONTMATTER_RE.test(text)) break;
+    }
+    return buf.toString('utf8', 0, total);
+  } catch (_) {
+    return null;
+  } finally {
+    try { fs.closeSync(fd); } catch (_) { /* ignore */ }
+  }
+}
+
+function agentFrontmatter(filePath) {
+  const head = readHead(filePath);
+  const fm = head === null ? null : FRONTMATTER_RE.exec(head);
+  if (!fm) return null;
+  const name = NAME_LINE_RE.exec(fm[1]);
+  if (!name || !DESCRIPTION_LINE_RE.test(fm[1])) return null;
+  if (name[1].startsWith('-') || name[1].includes(':') || name[1].length > AGENT_NAME_MAX_CHARS) return null;
+  const model = MODEL_LINE_RE.exec(fm[1]);
+  return { name: name[1], model: model ? model[1] : null };
+}
+
+// Recursive, as Claude Code scans agents dirs; symlinked directories are not
+// descended (Dirent.isDirectory() is false for a link), so a link loop cannot
+// recurse.
+function scanAgents(dir, agentName, budget, depth, skipFile) {
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch (_) {
+    return null;
+  }
+  entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const subdirs = [];
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      subdirs.push(entry.name);
+      continue;
+    }
+    if (!entry.name.endsWith('.md') || entry.name === skipFile) continue;
+    if (budget.left <= 0) return null;
+    budget.left -= 1;
+    const fm = agentFrontmatter(path.join(dir, entry.name));
+    if (fm && fm.name === agentName) return fm;
+  }
+  if (depth >= AGENT_SCAN_MAX_DEPTH) return null;
+  for (const sub of subdirs) {
+    const hit = scanAgents(path.join(dir, sub), agentName, budget, depth + 1, null);
+    if (hit || budget.left <= 0) return hit;
+  }
+  return null;
+}
+
+function agentInDir(dir, agentName, budget) {
+  const directFile = `${agentName}.md`;
+  const direct = agentFrontmatter(path.join(dir, directFile));
+  if (direct && direct.name === agentName) return direct;
+  return scanAgents(dir, agentName, budget, 0, directFile);
+}
+
+function projectAgentDirs(cwd, projectRoot) {
+  let dir;
+  try {
+    dir = fs.realpathSync(cwd);
+  } catch (_) {
+    dir = cwd;
+  }
+  const root = typeof projectRoot === 'string' && projectRoot ? projectRoot : dir;
+  const dirs = [];
+  for (let i = 0; i < AGENT_WALK_MAX_LEVELS; i += 1) {
+    dirs.push(path.join(dir, '.claude', 'agents'));
+    const parent = path.dirname(dir);
+    if (dir === root || parent === dir || path.relative(root, parent).startsWith('..')) break;
+    dir = parent;
+  }
+  return dirs;
+}
+
+function agentDefaultModel(agentName, cwd, projectRoot) {
+  if (typeof agentName !== 'string' || !agentName) return null;
+  const dirs = typeof cwd === 'string' && cwd ? projectAgentDirs(cwd, projectRoot) : [];
+  dirs.push(path.join(resolveClaudeConfigDir(), 'agents'));
+  const budget = { left: AGENT_SCAN_MAX_FILES };
+  for (const dir of dirs) {
+    const agent = agentInDir(dir, agentName, budget);
+    if (agent) return agent.model;
+  }
+  return null;
 }
 
 function spawnEventsPath(cwd) {
@@ -160,4 +320,4 @@ function streamLines(filePath, startOffset, onLine, opts) {
   return { endOffset, size };
 }
 
-module.exports = { spawnEventsPath, readSessionEventsRaw, streamLines, tierOfModel, requestedTierOf };
+module.exports = { spawnEventsPath, readSessionEventsRaw, streamLines, tierOfModel, requestedTierOf, agentDefaultModel };

@@ -62,7 +62,8 @@
  *            else the sidecar alias unless `inherit`; `model_source` says
  *            which. `resolved_tier` maps that model by family (haiku 1,
  *            sonnet 2, opus 3, fable 4; null when unmapped or absent);
- *            `requested_tier` is copied from the paired start, else null.
+ *            `requested_tier` and `requested_tier_source` are copied from
+ *            the paired start, else null.
  *          - task_id: copied from the paired start (`task_id_source:
  *            "paired_start"`), else lib/active-ticket.js with the sidecar's
  *            `description` and `toolUseId`.
@@ -1292,8 +1293,8 @@ function readRecentEvents(eventsPath) {
  * `data.session_uuid`, nothing matches (degrades to unpaired, never an
  * unscoped cross-session guess).
  *
- * Returns {spawnId, startTs, agent, toolUseId, taskId, pairMethod,
- * priorCompletes[]} where priorCompletes are the hook spawn_completes
+ * Returns {spawnId, startTs, agent, toolUseId, taskId, requestedTier,
+ * requestedTierSource, pairMethod, priorCompletes[]} where priorCompletes are the hook spawn_completes
  * already paired to that start - run() numbers the run from them.
  */
 function findMatch(events, sessionId, toolUseId, agentType) {
@@ -1321,6 +1322,7 @@ function findMatch(events, sessionId, toolUseId, agentType) {
       spawnId: d.spawn_id, startTs: ev.ts, agent: ev.agent, toolUseId: d.tool_use_id || null,
       taskId: typeof ev.task_id === 'string' && ev.task_id ? ev.task_id : null,
       requestedTier: Number.isInteger(d.requested_tier) ? d.requested_tier : null,
+      requestedTierSource: typeof d.requested_tier_source === 'string' ? d.requested_tier_source : null,
     });
   }
 
@@ -1644,6 +1646,7 @@ async function run() {
         ...(runTokens ? { run_tokens: runTokens } : {}),
         ...(model ? { model, model_source: modelSource } : { model_note: modelNote || 'unavailable (transcript unreadable)' }),
         requested_tier: match ? match.requestedTier : null,
+        requested_tier_source: match ? match.requestedTierSource : null,
         resolved_tier: tierOfModel(model),
         ...qaFields,
         ...calibrationFields,

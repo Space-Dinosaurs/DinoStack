@@ -106,8 +106,16 @@ anchors the `.agentic/` write to the repo root instead of the raw payload
 `cwd` (DS-171). `found_git_ancestor:false` means no `.git` ancestor was
 found and the write fell back to the payload cwd unchanged. It also
 carries `requested_tier`: the spawn prompt's first line-anchored
-`Tier: <N>` declaration (N 1-4), else the tier of `tool_input.model`
-(haiku 1, sonnet 2, opus 3, fable 4), else null.
+`Tier: <N>` declaration (N 1-4; prose such as `Tier: 3 or above` does not
+count), else the tier of `tool_input.model` (haiku 1, sonnet 2, opus 3,
+fable 4), else the tier of the spawned agent's frontmatter `model:` default
+(the agent whose frontmatter `name:` is the `subagent_type`, searched
+recursively in each `.claude/agents/` from the payload `cwd` up to the
+repo root, closest first, then the harness config dir's `agents/`;
+managed, `--agents`, plugin and `--add-dir` agents are not read), else
+null.
+`requested_tier_source` names which: `prompt`, `model_param`,
+`role_default`, or null.
 
 ### spawn_complete
 
@@ -151,10 +159,13 @@ partial `tokens` plus `tokens_note: "partial (final assistant record not on
 disk after 1000 ms)"`. The Skeptic and QA parses read the SubagentStop
 payload's `last_assistant_message`, falling back to the transcript only when
 it is absent. It does NOT carry the conductor-side `tier`/`status` fields
-above; instead it carries `data.requested_tier` (from the paired hook
-`spawn_start`, which parses the spawn prompt's `Tier: <N>` line) and
+above; instead it carries `data.requested_tier` and
+`data.requested_tier_source` (from the paired hook `spawn_start`) and
 `data.resolved_tier` (the resolved model's tier: haiku 1, sonnet 2, opus 3,
-fable 4), each null when unknown. See
+fable 4), each null when unknown. A `spawn_complete` paired to a
+`spawn_start` written before `requested_tier_source` existed carries
+`requested_tier` with `requested_tier_source` null (source unknown), so a
+null source does not always mean no tier was requested. See
 [content/references/events-log.md](../content/references/events-log.md) for
 the full schema and how consumers avoid double-counting the two variants.
 
