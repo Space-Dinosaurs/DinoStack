@@ -103,9 +103,9 @@ def _model_param_rows():
         if not line.startswith("|"):
             break
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        models = re.findall(r'`model: "([a-z]+)"`', cells[1])
-        assert len(models) == 1, f"tier {cells[0]}: expected one model param, got {cells[1]}"
-        rows[cells[0]] = models[0]
+        model = re.fullmatch(r'`model: "([a-z]+)"`', cells[1])
+        assert model, f"tier {cells[0]}: expected exactly one model param, got {cells[1]}"
+        rows[cells[0]] = model.group(1)
     return rows
 
 

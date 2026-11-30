@@ -60,7 +60,9 @@
  *            partial `tokens` carry a `tokens_note: "partial (...)"`.
  *          - Model: transcript `message.model` first (never `<synthetic>`),
  *            else the sidecar alias unless `inherit`; `model_source` says
- *            which.
+ *            which. `resolved_tier` maps that model by family (haiku 1,
+ *            sonnet 2, opus 3, fable 4; null when unmapped or absent);
+ *            `requested_tier` is copied from the paired start, else null.
  *          - task_id: copied from the paired start (`task_id_source:
  *            "paired_start"`), else lib/active-ticket.js with the sidecar's
  *            `description` and `toolUseId`.
@@ -1318,6 +1320,7 @@ function findMatch(events, sessionId, toolUseId, agentType) {
     starts.push({
       spawnId: d.spawn_id, startTs: ev.ts, agent: ev.agent, toolUseId: d.tool_use_id || null,
       taskId: typeof ev.task_id === 'string' && ev.task_id ? ev.task_id : null,
+      requestedTier: Number.isInteger(d.requested_tier) ? d.requested_tier : null,
     });
   }
 
@@ -1334,6 +1337,15 @@ function findMatch(events, sessionId, toolUseId, agentType) {
   if (!agentType) return null;
   const fifo = starts.find((s) => !pairedIds.has(s.spawnId) && s.agent === agentType);
   return fifo ? withPrior(fifo, 'fifo_same_agent') : null;
+}
+
+const MODEL_FAMILY_TIERS = [['fable', 4], ['opus', 3], ['sonnet', 2], ['haiku', 1]];
+
+function resolvedTierOf(model) {
+  if (typeof model !== 'string') return null;
+  const lower = model.toLowerCase();
+  const hit = MODEL_FAMILY_TIERS.find(([family]) => lower.includes(family));
+  return hit ? hit[1] : null;
 }
 
 /**
@@ -1640,6 +1652,8 @@ async function run() {
           : { tokens_note: tokensNote || 'unavailable (transcript unreadable)' }),
         ...(runTokens ? { run_tokens: runTokens } : {}),
         ...(model ? { model, model_source: modelSource } : { model_note: modelNote || 'unavailable (transcript unreadable)' }),
+        requested_tier: match ? match.requestedTier : null,
+        resolved_tier: resolvedTierOf(model),
         ...qaFields,
         ...calibrationFields,
         ...(calibrationNote ? { calibration_note: calibrationNote } : {}),
@@ -1659,5 +1673,5 @@ if (require.main === module) {
 
 module.exports = {
   scanTranscript, scanTranscriptSettled, findMatch, isInternalAgent, parseQaResult, parseSkepticSignoff,
-  resolveSubagentFiles,
+  resolveSubagentFiles, resolvedTierOf,
 };

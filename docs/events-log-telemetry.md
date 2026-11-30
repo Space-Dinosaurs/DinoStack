@@ -148,7 +148,10 @@ partial `tokens` plus `tokens_note: "partial (final assistant record not on
 disk after 1000 ms)"`. The Skeptic and QA parses read the SubagentStop
 payload's `last_assistant_message`, falling back to the transcript only when
 it is absent. It does NOT carry the conductor-side `tier`/`status` fields
-above. See
+above; instead it carries `data.requested_tier` (from the paired hook
+`spawn_start`, which parses the spawn prompt's `Tier: <N>` line) and
+`data.resolved_tier` (the resolved model's tier: haiku 1, sonnet 2, opus 3,
+fable 4), each null when unknown. See
 [content/references/events-log.md](../content/references/events-log.md) for
 the full schema and how consumers avoid double-counting the two variants.
 

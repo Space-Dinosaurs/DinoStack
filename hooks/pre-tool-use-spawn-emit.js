@@ -27,6 +27,9 @@
  *          `tool_input.description`. The architect sentinel stays at the
  *          cwd root.
  *
+ *          `data.requested_tier` is the integer N from the first `Tier: <N>`
+ *          line of `tool_input.prompt`, else null.
+ *
  *          DS-160 correlation fields (pairs with hooks/subagent-stop-spawn-emit.js):
  *          each emitted event now carries a self-generated `data.spawn_id`
  *          (crypto.randomUUID(), never null) plus `data.tool_use_id` (from the
@@ -172,6 +175,10 @@ async function run() {
     // through to SubagentStop.
     const spawnId = crypto.randomUUID();
 
+    const tierLine = /^[ \t]*Tier:[ \t]*(\d+)\b/m.exec(
+      typeof toolInput.prompt === 'string' ? toolInput.prompt : '');
+    const requestedTier = tierLine ? Number(tierLine[1]) : null;
+
     // Ensure .agentic/ dir exists (safe to call even if it already exists).
     const rootDiag = resolveAgenticCwdWithDiagnostics(cwd);
     const agenticDir = path.join(rootDiag.root, '.agentic');
@@ -207,6 +214,7 @@ async function run() {
         spawn_id: spawnId,
         tool_use_id: toolUseId,
         parent_agent_id: parentAgentId,
+        requested_tier: requestedTier,
         agentic_root_drift_levels: rootDiag.driftLevels,
         agentic_root_found_git: rootDiag.foundGitAncestor,
       },

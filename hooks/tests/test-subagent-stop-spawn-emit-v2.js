@@ -5,6 +5,8 @@
  * subprocesses against temp fixtures; run-boundary cases also call the
  * exported scanTranscript() in-process.
  *
+ *   Tier  a `Tier: 4` prompt resolved to opus records requested_tier 4,
+ *         resolved_tier 3 and the opus model; no Tier: line gives null.
  *   QA 1  worktree cwd -> spawn_complete lands in the primary checkout's
  *         events.jsonl, nothing in the worktree's.
  *   QA 2  agent_type '' / absent with no sidecar -> no row, exit 0
@@ -44,7 +46,7 @@ const { spawn, spawnSync } = require('child_process');
 const stopHook = path.resolve(__dirname, '..', 'subagent-stop-spawn-emit.js');
 const startHook = path.resolve(__dirname, '..', 'pre-tool-use-spawn-emit.js');
 const {
-  scanTranscript, scanTranscriptSettled, parseQaResult, parseSkepticSignoff, isInternalAgent,
+  scanTranscript, scanTranscriptSettled, parseQaResult, parseSkepticSignoff, isInternalAgent, resolvedTierOf,
 } = require(stopHook);
 
 let passed = 0;
@@ -151,11 +153,11 @@ function runStop(sb, agentId, extra = {}) {
   return spawnSync('node', [stopHook], { input: JSON.stringify(payload), cwd: sb.cwd, env: env(sb), encoding: 'utf8', timeout: 15000 });
 }
 
-function runStart(sb, toolUseId, subagentType, description) {
+function runStart(sb, toolUseId, subagentType, description, prompt = 'p') {
   const payload = {
     tool_name: 'Agent', cwd: sb.cwd, session_id: sb.sessionId, tool_use_id: toolUseId,
     transcript_path: sb.parentTranscript,
-    tool_input: { subagent_type: subagentType, description, prompt: 'p' },
+    tool_input: { subagent_type: subagentType, description, prompt },
   };
   return spawnSync('node', [startHook], { input: JSON.stringify(payload), cwd: sb.cwd, env: env(sb), encoding: 'utf8', timeout: 15000 });
 }
@@ -208,6 +210,28 @@ console.log('\nQA 1: a worktree SubagentStop lands in the primary checkout');
   assert(c.data.telemetry_v === 2, 'row is telemetry_v 2');
   cleanup(sb.tmp);
 }
+
+// ---------------------------------------------------------------------------
+console.log('\nTier: a Tier 4 request that resolved to opus');
+{
+  const sb = sandbox('sess-tier', false);
+  runStart(sb, 'toolu_tier', 'skeptic', 'review', 'Risk: Elevated - auth\nTier: 4 (resolved: opus - fable not allowed)\nReview the diff.');
+  writeSub(sb, 'atier', [asst(5, 'm1', { text: 'done', stop: 'end_turn', model: 'claude-opus-4-8' })],
+    { agentType: 'skeptic', toolUseId: 'toolu_tier' });
+  runStop(sb, 'atier', { agent_type: 'skeptic' });
+  const rows = eventsAt(sb.main);
+  const s = last(rows, 'spawn_start');
+  const c = last(rows, 'spawn_complete');
+  assert(s.data.requested_tier === 4, `spawn_start records requested_tier 4 (got ${s.data.requested_tier})`);
+  assert(c.data.paired_spawn_id === s.data.spawn_id && c.data.requested_tier === 4 && c.data.resolved_tier === 3
+    && c.data.model === 'claude-opus-4-8',
+  `spawn_complete records requested_tier 4, resolved_tier 3, model opus (got ${JSON.stringify([c.data.requested_tier, c.data.resolved_tier, c.data.model])})`);
+  runStart(sb, 'toolu_notier', 'engineer', 'impl', 'no tier line here');
+  assert(last(eventsAt(sb.main), 'spawn_start').data.requested_tier === null, 'a prompt without a Tier: line records requested_tier null');
+  cleanup(sb.tmp);
+}
+assert(resolvedTierOf('claude-fable-5-1') === 4 && resolvedTierOf('sonnet') === 2 && resolvedTierOf('claude-haiku-4-5') === 1
+  && resolvedTierOf('gpt-5') === null && resolvedTierOf(null) === null, 'resolvedTierOf maps model families and nulls the rest');
 
 // ---------------------------------------------------------------------------
 console.log('\nQA 2: internal agents, unresolvable stops, then a real pairing');

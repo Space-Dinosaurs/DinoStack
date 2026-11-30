@@ -3,7 +3,7 @@
 # Edit as needed. The conductor reads project file first, then user file.
 #
 # Schema: presets keyed by <agent>:<variant>.
-# Each preset has: agent (string), tier (1|2|3), brief_prefix (string).
+# Each preset has: agent (string), tier (1|2|3|4), brief_prefix (string).
 
 presets:
   engineer:default:
