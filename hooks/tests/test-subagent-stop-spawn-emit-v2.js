@@ -847,6 +847,21 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       ['escq', 'name: "a\\"b"\ndescription: d\nmodel: haiku\n'],
       ['nospace', 'name:nospace\ndescription: d\nmodel: opus\n'],
       ['casekey', 'Name: casekey\ndescription: d\nmodel: opus\n'],
+      ['spacecolon', 'name : spacecolon\ndescription : d\nmodel : haiku\n'],
+      ['numcont', 'name: numcont\ndescription: 42\n  agents for you\nmodel: haiku\n'],
+      ['cmtcont', 'name: cmtcont\ndescription:\n# c\n  text\nmodel: haiku\n'],
+      ['namecont', 'name: y8\n  more\ndescription: d\nmodel: haiku\n'],
+      ['cmtfirst', '  # note\nname: cmtfirst\ndescription: d\nmodel: haiku\n'],
+      ['crlfcont', 'name: crlfcont\r\ndescription:\r\n  text\r\nmodel: haiku\r\n'],
+      ['bracketend', 'name: bracketend\ndescription: [draft] x]\nmodel: opus\n'],
+      ['qmodelsp', 'name: qmodelsp\ndescription: d\nmodel: " opus "\n'],
+      ['flowseq', 'name: flowseq\ndescription: [a, b]\nmodel: opus\n'],
+      ['flowmap', 'name: flowmap\ndescription: {a: b}\nmodel: opus\n'],
+      ['blockmap', 'name: blockmap\ndescription:\n  key: v\nmodel: opus\n'],
+      ['tildedesc', 'name: tildedesc\ndescription: ~\nmodel: opus\n'],
+      ['nulldesc', 'name: nulldesc\ndescription: null\nmodel: opus\n'],
+      ['hashonly', 'name: hashonly\ndescription: #only comment\nmodel: opus\n'],
+      ['cmtonly', 'name: cmtonly\ndescription:\n  # c\nmodel: opus\n'],
     ]) agentFile(projAgents, file, `---\n${head}---\n`);
     agentFile(userAgents, 'dashdesc', fm('dashdesc', 'haiku'));
     agentFile(projAgents, 'dashdesc', '---\nname: dashdesc\ndescription: - leading dash\nmodel: opus\n---\n');
@@ -918,6 +933,21 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       ['a"b', 1, 'an escaped quote does not end a double-quoted name'],
       ['nospace', null, 'name: with no space after the colon is not a name key'],
       ['casekey', null, 'a Name: key is not name:'],
+      ['spacecolon', 1, 'spaces before a key colon are allowed'],
+      ['numcont', 1, 'a plain value continued on an indented line is one string'],
+      ['cmtcont', 1, 'a comment line between an empty value and its indented text is skipped'],
+      ['y8 more', 1, 'a plain name continued on an indented line is read whole'],
+      ['cmtfirst', 1, 'an indented comment line before the first key does not set the indentation'],
+      ['crlfcont', 1, 'CRLF line endings are split off before keys and continuations are read'],
+      ['bracketend', 3, 'a value that starts with [ but does not close there is a string'],
+      ['qmodelsp', 3, 'a quoted model is read'],
+      ['flowseq', null, 'a flow sequence description: is not a string'],
+      ['flowmap', null, 'a flow mapping description: is not a string'],
+      ['blockmap', null, 'a block mapping description: is not a string'],
+      ['tildedesc', null, 'a ~ description: is null'],
+      ['nulldesc', null, 'a null description: is null'],
+      ['hashonly', null, 'a description: holding only a comment is empty'],
+      ['cmtonly', null, 'an empty description: followed only by an indented comment is empty'],
       ['dashdesc', 1, 'a description: that is a - list item is skipped, so the user agent wins'],
       ['yamlok', 2, 'an indented quoted continuation, a list, a map and a block scalar are read'],
       ['quotedkey', 1, 'a quoted name key is read'],
@@ -944,6 +974,7 @@ function runStopAsync(sb, agentId, extra, duringRun) {
     const m = startOf('toolu_param', 'roleop', 'p', 'haiku');
     assert(m.s.data.requested_tier === 1 && m.s.data.requested_tier_source === 'model_param',
       `a model param beats the role default (got ${m.s.data.requested_tier}/${m.s.data.requested_tier_source})`);
+    assert(agentDefaultModel('qmodelsp', sb.cwd) === 'opus', 'a quoted model value is trimmed');
     assert(agentDefaultModel('roleop', sb.cwd) === 'opus' && agentDefaultModel('', sb.cwd) === null
       && agentDefaultModel(42, sb.cwd) === null, 'agentDefaultModel reads the project file and nulls bad input');
     cleanup(sb.tmp);
@@ -981,6 +1012,10 @@ function runStopAsync(sb, agentId, extra, duringRun) {
   }
   {
     const dir = mkdtemp('ds-fm-timing-');
+    const emptyConfig = mkdtemp('ds-fm-timing-cfg-');
+    const savedEnv = { AGENTIC_CONFIG_DIR: process.env.AGENTIC_CONFIG_DIR, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
+    process.env.AGENTIC_CONFIG_DIR = emptyConfig;
+    process.env.CLAUDE_CONFIG_DIR = emptyConfig;
     const agentsDir = path.join(dir, '.claude', 'agents');
     fs.mkdirSync(agentsDir, { recursive: true });
     const pad = ' '.repeat(65000);
@@ -991,12 +1026,19 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       ['spaces-lines', `---\n${' \n'.repeat(32000)}---\n`],
       ['digits', `---\nname: digits\ndescription: ${'1'.repeat(65000)}x\n---\n`],
       ['escapes', `---\nname: escapes\ndescription: "${'\\'.repeat(65000)}\n---\n`],
+      ['brackets', `---\nname: brackets\ndescription: ${'['.repeat(65000)}\n---\n`],
+      ['continued', `---\nname: continued\ndescription: x\n${'  y\n'.repeat(16000)}---\n`],
     ]) fs.writeFileSync(path.join(agentsDir, `${file}.md`), body);
     const t0 = process.hrtime.bigint();
-    for (const name of ['spaces-value', 'spaces-open', 'spaces-dashes', 'spaces-lines', 'tspace', 'digits', 'escapes']) agentDefaultModel(name, dir, dir);
+    for (const name of ['spaces-value', 'spaces-open', 'spaces-dashes', 'spaces-lines', 'tspace', 'digits', 'escapes', 'brackets', 'continued']) agentDefaultModel(name, dir, dir);
     const ms = Number(process.hrtime.bigint() - t0) / 1e6;
     assert(agentDefaultModel('tspace', dir, dir) === 'opus', 'the 65,000-space description value is read');
     assert(ms < 100, `65,000-space frontmatter heads are read in under 100 ms (took ${ms.toFixed(1)} ms)`);
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    cleanup(emptyConfig);
     cleanup(dir);
   }
   {

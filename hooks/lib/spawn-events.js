@@ -57,12 +57,18 @@
  *     the frontmatter closes), with a UTF-8 BOM stripped. As in Claude Code,
  *     the frontmatter ends at the first `---` after its opening line, even
  *     mid-line, and a file is skipped when it is missing or not on line 1,
- *     has no non-empty string top-level `name:` or `description:`, or its
+ *     has no non-empty string top-level `name:` or `description:` (null,
+ *     boolean, number, list and mapping values are not strings), or its
  *     name starts with `-`, contains `:` after NFKC normalization or
- *     exceeds 256 characters; a name may contain spaces. Frontmatter that is
- *     not valid YAML is not detected (see frontmatterFields), so a file
- *     Claude Code skips for that reason can still supply a model here.
- *     null when no agent matches or it has no string `model:`.
+ *     exceeds 256 characters; a name may contain spaces. Known gaps, all
+ *     in frontmatterFields: frontmatter that is not valid YAML is not
+ *     detected, so a file Claude Code skips for that reason can still
+ *     supply a model here; a quoted value is read from its first line
+ *     only; a block scalar reads as its indicator, so a block-scalar name
+ *     never matches the name Claude Code reads and an empty block-scalar
+ *     description counts as present; a `[`/`{` value that does not close at the end of its line
+ *     is read as a string. null when no agent matches or it has no string
+ *     `model:`.
  *
  * Upstream deps: Node built-ins (fs, path); ./repo-root.js
  *                (resolveAgenticCwd, resolveMainRepoRoot); ./config-dir.js
@@ -118,6 +124,7 @@ const AGENT_NAME_MAX_CHARS = 256;
 const FRONTMATTER_OPEN_RE = /^\uFEFF?---/;
 const FRONTMATTER_RE = /^\uFEFF?---[^\S\n]*\n([\s\S]*?)---/;
 const FIELD_KEYS = ['name', 'description', 'model'];
+const MAPPING_KEY_RE = /^[^\s#'"\-?][^:]*:(?:[ \t]|$)/;
 const YAML_NULL_RE = /^(?:~|null|Null|NULL)?$/;
 const YAML_NON_STRING_RE = new RegExp([
   '(?:true|True|TRUE|false|False|FALSE)',
@@ -177,12 +184,14 @@ function leadingWidth(line) {
 }
 
 // The `{key, rest}` of a `key: value` line for one of FIELD_KEYS (bare or
-// quoted key), else null.
+// quoted key, optionally followed by spaces before the colon), else null.
 function fieldOf(line) {
   for (const key of FIELD_KEYS) {
     for (const spelled of [key, `"${key}"`, `'${key}'`]) {
-      if (!line.startsWith(`${spelled}:`)) continue;
-      const rest = line.slice(spelled.length + 1);
+      if (!line.startsWith(spelled)) continue;
+      const colon = spelled.length + leadingWidth(line.slice(spelled.length));
+      if (line[colon] !== ':') continue;
+      const rest = line.slice(colon + 1);
       if (rest === '' || rest[0] === ' ' || rest[0] === '\t') return { key, rest: rest.trim() };
     }
   }
@@ -206,28 +215,41 @@ function unquote(rest) {
   }
 }
 
-// The string a field's value resolves to from its own line (or, for an empty
-// value, the next non-blank line when it is indented deeper), or null when it
-// is absent, empty, null, a boolean, a number or a list under the YAML 1.2
-// core schema. A block scalar reads as its indicator (`|`, `>-`).
-function scalarOf(rest, nextLine, indent) {
+// True when text opens with `[` or `{` and that bracket closes at its end.
+function isFlowCollection(text) {
+  if (text[0] !== '[' && text[0] !== '{') return false;
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '[' || text[i] === '{') depth += 1;
+    else if ((text[i] === ']' || text[i] === '}') && --depth === 0) return i === text.length - 1;
+  }
+  return false;
+}
+
+// The string a field's value resolves to, or null when it is absent, empty,
+// null, a boolean, a number, a list or a mapping under the YAML 1.2 core
+// schema. more holds the trimmed lines indented deeper than the key that
+// follow it (comment lines dropped): an empty value reads from them, and a
+// plain value continued on them is one string. A block scalar reads as its
+// indicator (`|`, `>-`).
+function scalarOf(rest, more) {
   if (rest === '' || rest[0] === '#') {
-    if (nextLine === undefined || leadingWidth(nextLine) <= indent) return null;
-    const text = nextLine.trim();
-    return text === '-' || text.startsWith('- ') ? null : text;
+    if (!more.length || more[0] === '-' || more[0].startsWith('- ') || MAPPING_KEY_RE.test(more[0])) return null;
+    return more.join(' ');
   }
   if (rest[0] === '"' || rest[0] === "'") return unquote(rest);
   const comment = rest.search(/[ \t]#/);
   const plain = (comment === -1 ? rest : rest.slice(0, comment)).trim();
   if (plain === '-' || plain.startsWith('- ')) return null;
-  return YAML_NULL_RE.test(plain) || YAML_NON_STRING_RE.test(plain) ? null : plain;
+  if (more.length) return [plain, ...more].join(' ');
+  return YAML_NULL_RE.test(plain) || YAML_NON_STRING_RE.test(plain) || isFlowCollection(plain) ? null : plain;
 }
 
 // The name, description and model values of the frontmatter's top-level
 // lines (those at the first content line's indentation). This is not a YAML
 // parser and does not check that the frontmatter parses: a file Claude Code
-// skips because its YAML is invalid is still read here. Each value comes from
-// its own line, so a value continued on later lines is read only in part.
+// skips because its YAML is invalid is still read here. A quoted value is
+// read from its own line only.
 function frontmatterFields(text) {
   const lines = text.split(/\r?\n/);
   const fields = new Map();
@@ -239,9 +261,15 @@ function frontmatterFields(text) {
     if (indent === -1) indent = width;
     const field = width === indent ? fieldOf(line.slice(width)) : null;
     if (!field) continue;
-    let next = i + 1;
-    while (next < lines.length && leadingWidth(lines[next]) === lines[next].length) next += 1;
-    fields.set(field.key, scalarOf(field.rest, lines[next], indent));
+    const more = [];
+    while (i + 1 < lines.length) {
+      const next = lines[i + 1];
+      const w = leadingWidth(next);
+      if (w < next.length && next[w] !== '#' && w <= indent) break;
+      if (w < next.length && next[w] !== '#') more.push(next.trim());
+      i += 1;
+    }
+    fields.set(field.key, scalarOf(field.rest, more));
   }
   return fields;
 }
