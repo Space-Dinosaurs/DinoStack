@@ -261,6 +261,8 @@ def _run_from_complete(ev: dict, data: dict) -> dict:
         "findings_count": data.get("findings_count") if isinstance(data.get("findings_count"), dict) else None,
         "signed_off": data.get("signed_off"),
         "iteration": data.get("iteration"),
+        "requested_tier": data.get("requested_tier"),
+        "resolved_tier": data.get("resolved_tier"),
     }
 
 

@@ -113,6 +113,8 @@ REVIEWED_NOT_DISPOSABLE: Dict[str, str] = {
     "qa.md": "protected: authored QA runbook",
     "qa.md.snapshot-*": "protected: per-ticket qa.md snapshot written at /ds-implement-ticket Phase 0b, removed by bin/ds-ticket-finish merge",
     "tracker.yml": "protected: operator tracker overlay",
+    "tier-map.yml": "protected: operator-authored Codex/Gemini tier map, read by bin/ds-models --resolve-tier",
+    "managed-settings.json": "not-project: Claude Code's system managed settings file, read (never written) by bin/ds-models --resolve-tier",
     "identity.yml": "protected: operator identity override",
     "team.yml": "protected: operator team config",
     "learnings.md": "protected: curated learnings",

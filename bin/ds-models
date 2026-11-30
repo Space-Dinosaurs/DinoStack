@@ -7,6 +7,16 @@ Purpose: Rank a caller-supplied list of AI model IDs per dinostack
 
 Public API: ds-models [--json] [--suggest <role>] [--all-suggestions]
             [--models-from FILE] [model ...]
+            ds-models --resolve-tier N [--floor N] [--harness H]
+            [--available-models LIST] [--settings FILE|JSON]... [--project-dir DIR]
+            [--json]
+            resolves a requested tier to the highest allowed tier at or
+            below it (never upward): Claude Code tiers honor the effective
+            `availableModels`/`availableModelsMatch` settings, Codex/Gemini
+            tiers come from tier-map.yml. --harness is detected from the
+            Claude Code or Codex environment when omitted; undetectable ->
+            exit 2. Exit 3 when the result is below --floor (surface to the
+            operator, do not spawn).
             Model IDs arrive via positional args, --models-from FILE (one id
             per line), or stdin (when piped). All three sources are combined.
             Empty input -> empty suggestions, exit 0.
@@ -15,16 +25,28 @@ Public API: ds-models [--json] [--suggest <role>] [--all-suggestions]
             Exit code 0 on success; 2 on invalid arguments.
             Never writes to disk, never makes network calls.
 
-Upstream deps: Python 3 stdlib (argparse, json, sys).
+Upstream deps: Python 3 stdlib (argparse, json, os, re, sys, pathlib);
+               hooks/lib/repo_root.py (project root, degrades to cwd);
+               pyyaml only for --resolve-tier on codex/gemini with a
+               tier-map.yml present.
 
 Downstream consumers: bin/ds-configure (TUI; uses --json);
                       content/references/model-discovery.md (spec);
                       content/sections/04-risk-classification.md (tier);
-                      content/references/role-models.md.
+                      content/references/role-models.md;
+                      content/references/risk-config-and-tiers.md
+                      (--resolve-tier, the tier fallback rule).
 
 Failure modes: invalid argument -> exit 2. No network I/O; cannot fail due
                to connectivity. Empty model list -> suggestions with
                primary=None for every role; always exits 0.
+               --resolve-tier: unreadable settings files and tier maps
+               are skipped (a tier map with a warning); a tier map that
+               needs pyyaml when it is absent -> exit 2. MDM and
+               server-managed settings are not readable here; pass
+               --available-models when they set the allowlist.
+               DS_MODELS_MANAGED_SETTINGS_DIR overrides the managed
+               settings directory (tests, overrides).
 
 Performance: Pure in-process scoring. <1 ms regardless of list length.
 """
@@ -33,7 +55,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import sys
+from pathlib import Path
 from typing import Any
 
 # Heuristics for per-role ranking. These are *hints*, not opinions -- the
@@ -107,6 +132,284 @@ def _suggestions(models: list[str]) -> dict[str, Any]:
     return out
 
 
+CLAUDE_TIER_MODELS: dict[int, str] = {1: "haiku", 2: "sonnet", 3: "opus", 4: "fable"}
+
+MANAGED_DIR = (
+    Path("/Library/Application Support/ClaudeCode") if sys.platform == "darwin"
+    else Path(r"C:\Program Files\ClaudeCode") if sys.platform == "win32"
+    else Path("/etc/claude-code")
+)
+
+# A version-prefix or full model id naming a family: claude-opus-4-6,
+# claude-3-opus-20240229, anthropic.claude-opus-4-6-v1. `opusplan` and other
+# names that merely contain a family word do not match.
+_FAMILY_ID_RE = re.compile(
+    r"(?:^|[./:])claude-(?:\d+(?:-\d+)*-)?(haiku|sonnet|opus|fable)(?=-|$)")
+
+
+def _entry_family(entry: str) -> tuple[str | None, bool]:
+    """(family, is_specific) for one availableModels entry."""
+    e = entry.strip().lower()
+    if e in CLAUDE_TIER_MODELS.values():
+        return e, False
+    m = _FAMILY_ID_RE.search(e)
+    return (m.group(1), True) if m else (None, False)
+
+
+def _canon_id(entry: str) -> str:
+    """A model id in its bare Anthropic spelling: a provider prefix
+    (anthropic., us.anthropic., ...) and a provider suffix (-v1:0, @date)
+    removed."""
+    e = entry.strip().lower()
+    i = e.find("claude-")
+    e = e[i:] if i > 0 else e
+    return re.sub(r"-v\d+$", "", re.split(r"[@:\[]", e)[0])
+
+
+def _covers(denied_id: str, model_id: str) -> bool:
+    """Whether a deniedModels id blocks `model_id`: the same version in any
+    spelling, plus later minors and dated ids of a no-minor id; an id ending
+    `-0` names the major version alone."""
+    d, m = _canon_id(denied_id), _canon_id(model_id)
+    if d.endswith("-0"):
+        return re.fullmatch(re.escape(d[:-2]) + r"(-0)?(-\d{8})?", m) is not None
+    return m == d or m.startswith(d + "-")
+
+
+def _permits(model: str, allowlist: list[str] | None,
+             denied: list[str] | None = None) -> tuple[bool, list[str]]:
+    """Whether the allowlist and deniedModels permit `model`, plus the version
+    entries Claude Code substitutes from when the model is a family alias. An
+    entry naming a specific model in a family disables that family's wildcard
+    entry, and an alias then runs the newest permitted version of its family.
+    A denied family alias blocks the whole family. A denied version of the
+    family blocks the alias unless the allowlist names a version it does not
+    cover: the resolver cannot see which versions exist, so it never assumes
+    an unlisted one escapes the deny."""
+    m = model.lower()
+    den = denied or []
+    if m not in CLAUDE_TIER_MODELS.values():
+        return allowlist is None or any(e.strip().lower() == m for e in allowlist), []
+    if any(d.strip().lower() == m for d in den):
+        return False, []
+    version_denied = any(_entry_family(d) == (m, True) for d in den)
+    listed = [] if allowlist is None else [e for e in allowlist if _entry_family(e) == (m, True)]
+    if listed:
+        specific = [e for e in listed if not any(_covers(d, e) for d in den)]
+        return bool(specific), specific
+    wildcard = allowlist is None or any(e.strip().lower() == m for e in allowlist)
+    return wildcard and not version_denied, []
+
+
+def resolve_tier(requested: int, tier_models: dict[int, str],
+                 allowlist: list[str] | None = None,
+                 floor: int | None = None, match: str = "prefix",
+                 denied: list[str] | None = None) -> dict[str, Any]:
+    """Highest tier at or below `requested` whose model the provider has and
+    the allowlist permits. Never resolves upward; a result below `floor`
+    (or no result when a floor is set) is reported, not raised."""
+    resolved, substitution = None, []
+    for t in range(requested, 0, -1):
+        if tier_models.get(t):
+            ok, substitution = _permits(tier_models[t], allowlist, denied)
+            if ok:
+                resolved = t
+                break
+    if resolved == requested:
+        reason = None
+    elif not tier_models.get(requested):
+        reason = f"provider has no Tier {requested}"
+    else:
+        reason = f"{tier_models[requested]} not allowed"
+    return {
+        "requested_tier": requested,
+        "resolved_tier": resolved,
+        "model": tier_models[resolved] if resolved else None,
+        "reason": reason,
+        "substitution": substitution if resolved else [],
+        "match": match,
+        "floor": floor,
+        "below_floor": floor is not None and (resolved is None or resolved < floor),
+    }
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _merge_lists(lists: list[list[str]]) -> list[str]:
+    out: list[str] = []
+    for lst in lists:
+        out += [x for x in lst if x not in out]
+    return out
+
+
+def effective_allowlist(project_dir: Path, config_dir: Path,
+                        managed_dir: Path | None = None,
+                        flag_settings: list[dict] | None = None,
+                        ) -> tuple[list[str] | None, str, list[str]]:
+    """(availableModels, availableModelsMatch, deniedModels) as Claude Code
+    applies them. availableModelsMatch and deniedModels are managed-only keys
+    (Claude Code ignores them elsewhere), so only the managed file source
+    supplies them; `flag_settings` are parsed --settings documents.
+    The managed file source (managed-settings.json, then managed-settings.d
+    drop-ins alphabetically, lists combined) is applied as-is when it sets
+    availableModels; otherwise user, project, local and --settings lists are
+    concatenated and deduplicated. MDM and server-managed sources outrank the
+    file and cannot be read here: pass --available-models when they apply."""
+    def docs(paths) -> list[dict]:
+        return [_read_json(p) for p in paths]
+
+    if managed_dir is None:
+        managed_dir = Path(os.environ.get("DS_MODELS_MANAGED_SETTINGS_DIR") or MANAGED_DIR)
+
+    drop_dir = managed_dir / "managed-settings.d"
+    drop_ins = sorted(p for p in drop_dir.glob("*.json") if not p.name.startswith(".")) \
+        if drop_dir.is_dir() else []
+    managed = docs([managed_dir / "managed-settings.json", *drop_ins])
+    local = docs([config_dir / "settings.json",
+                  project_dir / ".claude" / "settings.json",
+                  project_dir / ".claude" / "settings.local.json"]) + list(flag_settings or [])
+
+    def lists(ds, key="availableModels") -> list[list[str]]:
+        return [[str(x) for x in d[key]] for d in ds if isinstance(d.get(key), list)]
+
+    match = next((d["availableModelsMatch"] for d in reversed(managed)
+                  if isinstance(d.get("availableModelsMatch"), str)), "prefix")
+    denied = _merge_lists(lists(managed, "deniedModels"))
+    if lists(managed):
+        return _merge_lists(lists(managed)), match, denied
+    return (_merge_lists(lists(local)) if lists(local) else None), match, denied
+
+
+def _settings_flag(value: str) -> dict:
+    """One --settings value, inline JSON or a file path, as Claude Code's
+    flag takes it; an unreadable or invalid value warns and contributes
+    nothing."""
+    try:
+        text = value if value.lstrip().startswith("{") else Path(value).read_text()
+        data = json.loads(text)
+        if not isinstance(data, dict):
+            raise ValueError("top level is not an object")
+        return data
+    except (OSError, ValueError) as exc:
+        print(f"warning: --settings {value!r} ignored ({exc.__class__.__name__}: {exc})",
+              file=sys.stderr)
+        return {}
+
+
+def _project_root(start: Path) -> Path:
+    """Nearest ancestor holding a `.git` entry (hooks/lib/repo_root.py),
+    else `start`."""
+    try:
+        import importlib.machinery as _ilm
+        import importlib.util as _ilu
+        path = Path(__file__).resolve().parent.parent / "hooks" / "lib" / "repo_root.py"
+        loader = _ilm.SourceFileLoader("_ds_models_repo_root", str(path))
+        mod = _ilu.module_from_spec(_ilu.spec_from_loader(loader.name, loader))
+        loader.exec_module(mod)
+        return Path(mod.resolve_agentic_cwd(str(start)))
+    except Exception:
+        return start
+
+
+def _tier_map(harness: str, project_dir: Path) -> dict[int, str] | None:
+    """`<harness>.tiers` from the project tier-map.yml, else the home one;
+    None when neither file maps this harness. A file whose harness section is
+    absent or maps no tier falls through to the next; a file that is not
+    valid YAML is skipped with a warning."""
+    for path in (project_dir / ".agentic" / "tier-map.yml",
+                 Path(os.path.expanduser("~/.agentic/tier-map.yml"))):
+        if not path.is_file():
+            continue
+        try:
+            import yaml  # type: ignore
+        except ImportError:
+            print("error: reading tier-map.yml requires pyyaml (pip install pyyaml)",
+                  file=sys.stderr)
+            sys.exit(2)
+        try:
+            data = yaml.safe_load(path.read_text()) or {}
+        except (OSError, yaml.YAMLError) as exc:
+            print(f"warning: {path} unreadable ({exc.__class__.__name__}); treated as no tier map",
+                  file=sys.stderr)
+            continue
+        section = data.get(harness) if isinstance(data, dict) else None
+        tiers = section.get("tiers") if isinstance(section, dict) else None
+        mapped = {int(k): str(v) for k, v in tiers.items() if str(k).isdigit() and v} \
+            if isinstance(tiers, dict) else {}
+        if mapped:
+            return mapped
+    return None
+
+
+def _detect_harness() -> str | None:
+    env = os.environ
+    codex = bool(env.get("CODEX_THREAD_ID"))
+    claude = bool(env.get("CLAUDE_CODE_SESSION_ID")) or env.get("CLAUDECODE") == "1"
+    if codex == claude:
+        return None
+    return "codex" if codex else "claude"
+
+
+def _tier_note(r: dict[str, Any]) -> str:
+    req = r["requested_tier"]
+    if r["model"] is None:
+        return f"Tier: {req} (resolved: none - {r['reason']})"
+    note = f"resolved: {r['model']} - {r['reason']}" if r["reason"] else r["model"]
+    if r["substitution"]:
+        how = "among" if r["match"] == "exact" else "matching"
+        note += (f"; Claude Code runs the newest permitted {r['model']} {how} "
+                 f"{', '.join(r['substitution'])}")
+    return f"Tier: {req} ({note})"
+
+
+def _cmd_resolve_tier(args: argparse.Namespace) -> int:
+    harness = args.harness or _detect_harness()
+    if harness is None:
+        print("error: cannot determine the harness; pass --harness claude|codex|gemini",
+              file=sys.stderr)
+        return 2
+    project_dir = Path(args.project_dir) if args.project_dir else _project_root(Path.cwd())
+    match, denied = "prefix", None
+    if harness == "claude":
+        tier_models: dict[int, str] | None = CLAUDE_TIER_MODELS
+        if args.available_models is not None:
+            allowlist = [x.strip() for x in args.available_models.split(",") if x.strip()]
+        else:
+            config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR")
+                              or os.path.expanduser("~/.claude"))
+            allowlist, match, denied = effective_allowlist(
+                project_dir, config_dir,
+                flag_settings=[_settings_flag(v) for v in args.settings])
+    else:
+        tier_models = _tier_map(harness, project_dir)
+        allowlist = None
+    if tier_models is None:
+        result: dict[str, Any] = {
+            "requested_tier": args.resolve_tier, "resolved_tier": None, "model": None,
+            "reason": "no tier map: omit --model (CLI session default)",
+            "substitution": [], "match": match,
+            "floor": args.floor, "below_floor": False,
+        }
+    else:
+        result = resolve_tier(args.resolve_tier, tier_models, allowlist, args.floor, match, denied)
+    if args.json:
+        json.dump(result, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+    else:
+        print(_tier_note(result))
+    if result["below_floor"]:
+        print(f"below floor Tier {args.floor}: surface to the operator, do not spawn",
+              file=sys.stderr)
+        return 3
+    return 0
+
+
 def _print_human(payload: dict[str, Any]) -> None:
     print(f"Models provided: {len(payload['models'])}")
     print("")
@@ -170,7 +473,29 @@ def main(argv: list[str]) -> int:
                     help="print only one role's primary recommendation")
     ap.add_argument("--all-suggestions", action="store_true",
                     help="print the full ranking for every role")
+    ap.add_argument("--resolve-tier", type=int, choices=range(1, 5), metavar="N",
+                    help="resolve tier N to a model by the fallback rule")
+    ap.add_argument("--floor", type=int, choices=range(1, 5), metavar="N",
+                    help="with --resolve-tier: exit 3 when the result is below tier N")
+    ap.add_argument("--harness", choices=("claude", "codex", "gemini"),
+                    help="with --resolve-tier: whose tier mapping to use "
+                         "(default: detected from the environment)")
+    ap.add_argument("--available-models", metavar="LIST",
+                    help="with --resolve-tier: comma-separated availableModels "
+                         "instead of reading Claude Code settings (use when MDM or "
+                         "server-managed settings set the allowlist). The managed "
+                         "file source is read from DS_MODELS_MANAGED_SETTINGS_DIR "
+                         "when set (tests, overrides), else the OS default")
+    ap.add_argument("--settings", metavar="FILE_OR_JSON", action="append", default=[],
+                    help="with --resolve-tier: a value passed to claude --settings "
+                         "(file path or inline JSON); repeatable")
+    ap.add_argument("--project-dir", metavar="DIR",
+                    help="with --resolve-tier: project root "
+                         "(default: nearest .git ancestor of cwd)")
     args = ap.parse_args(argv)
+
+    if args.resolve_tier is not None:
+        return _cmd_resolve_tier(args)
 
     models = _collect_models(args)
     payload = _suggestions(models)

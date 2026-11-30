@@ -12,6 +12,7 @@ Purpose: Read .agentic/events.jsonl and render per-agent / per-task /
 Public API: ds-cost session [<session_uuid>]
             ds-cost task <task_id>
             ds-cost project [--since <YYYY-MM-DD>]
+            ds-cost tiers [--since YYYY-MM-DD] [--json]
             ds-cost team [--json]
             ds-cost operator [--since YYYY-MM-DD] [--json]
             ds-cost retro [--since YYYY-MM-DD] [--until YYYY-MM-DD]
@@ -28,6 +29,11 @@ Public API: ds-cost session [<session_uuid>]
             conductor_overreach (ratio_trigger=true) rollup line, by ISO
             week, when any such events are present in the filtered event
             set (see _conductor_overreach_summary).
+            `tiers` reads requested_tier/resolved_tier from completed hook
+            spawns (paired by _telemetry.normalize_hook_spawns) and lists
+            fallbacks (resolved below requested) by agent and
+            requested->resolved pair; spawns without the fields count as
+            untiered.
 
 Upstream deps: Python 3 stdlib (json, sys, os, argparse, datetime, pathlib,
                subprocess, re), plus hooks/lib/repo_root.py
@@ -551,31 +557,96 @@ def cmd_task(args: argparse.Namespace) -> int:
     return 0
 
 
+def _events_since(events: list[dict], since: str | None) -> list[dict] | None:
+    """Events whose ts is on or after `since`; None (after printing the
+    error) when `since` is not a YYYY-MM-DD date."""
+    if not since:
+        return events
+    try:
+        cutoff = _dt.date.fromisoformat(since)
+    except ValueError:
+        print(f"ds-cost: invalid --since date: {since}", file=sys.stderr)
+        return None
+    def keep(e: dict) -> bool:
+        ts = e.get("ts") or ""
+        try:
+            d = _dt.datetime.fromisoformat(
+                ts.replace("Z", "+00:00")
+            ).date()
+        except ValueError:
+            return False
+        return d >= cutoff
+    return _filter_events(events, keep)
+
+
 def cmd_project(args: argparse.Namespace) -> int:
     events, skipped = _load_events()
-    if args.since:
-        try:
-            cutoff = _dt.date.fromisoformat(args.since)
-        except ValueError:
-            print(f"ds-cost: invalid --since date: {args.since}",
-                  file=sys.stderr)
-            return 2
-        def keep(e: dict) -> bool:
-            ts = e.get("ts") or ""
-            try:
-                d = _dt.datetime.fromisoformat(
-                    ts.replace("Z", "+00:00")
-                ).date()
-            except ValueError:
-                return False
-            return d >= cutoff
-        events = _filter_events(events, keep)
+    events = _events_since(events, args.since)
+    if events is None:
+        return 2
     pricing, updated, perr = _load_pricing()
     agg = _aggregate_by_agent(events)
     sys.stdout.write(_render_table(agg, pricing, updated, perr, skipped))
     overreach_line = _conductor_overreach_summary(events)
     if overreach_line:
         print(overreach_line)
+    return 0
+
+
+def _tier(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _aggregate_tiers(events: list[dict]) -> dict:
+    """Tier fallbacks over completed hook spawns (spawns with at least one
+    hook spawn_complete, paired by _telemetry.normalize_hook_spawns). A
+    resumed spawn counts once, by its latest run; a spawn whose latest run
+    lacks either tier field (older events, or null) counts as untiered."""
+    completed = [r for r in _TELEMETRY.normalize_hook_spawns(events, include_legacy=True) if r.runs]
+    tiered = 0
+    fallbacks: dict[tuple[str, int, int], int] = {}
+    for rec in completed:
+        req = _tier(rec.runs[-1]["requested_tier"])
+        res = _tier(rec.runs[-1]["resolved_tier"])
+        if req is None or res is None:
+            continue
+        tiered += 1
+        if res < req:
+            k = (rec.agent, req, res)
+            fallbacks[k] = fallbacks.get(k, 0) + 1
+    return {
+        "completed_spawns": len(completed),
+        "tiered": tiered,
+        "untiered": len(completed) - tiered,
+        "fallbacks": [
+            {"agent": a, "requested_tier": req, "resolved_tier": res, "count": n}
+            for (a, req, res), n in sorted(fallbacks.items(), key=lambda kv: (-kv[1], kv[0]))
+        ],
+    }
+
+
+def cmd_tiers(args: argparse.Namespace) -> int:
+    events, skipped = _load_events()
+    events = _events_since(events, args.since)
+    if events is None:
+        return 2
+    agg = _aggregate_tiers(events)
+    if args.json:
+        sys.stdout.write(json.dumps(agg, indent=2) + "\n")
+        return 0
+    total = sum(f["count"] for f in agg["fallbacks"])
+    print(f"Completed spawns (hook spawn_complete): {agg['completed_spawns']}  "
+          f"with requested+resolved tier: {agg['tiered']}  without: {agg['untiered']}")
+    print(f"Fallbacks (resolved below requested): {total}")
+    if agg["fallbacks"]:
+        rows = [["agent", "requested->resolved", "count"]] + [
+            [f["agent"], f"{f['requested_tier']}->{f['resolved_tier']}", f["count"]]
+            for f in agg["fallbacks"]
+        ]
+        for line in _LIB.format_columns(rows):
+            print(line)
+    if skipped:
+        print(f"{skipped} events skipped due to malformed lines.")
     return 0
 
 
@@ -1266,6 +1337,13 @@ def main(argv: list[str]) -> int:
     p_p.add_argument("--since", default=None,
                      help="YYYY-MM-DD lower bound on event timestamp")
     p_p.set_defaults(func=cmd_project)
+    p_tiers = sub.add_parser(
+        "tiers", help="requested vs resolved spawn tier, with fallbacks")
+    p_tiers.add_argument("--since", default=None,
+                         help="YYYY-MM-DD lower bound on event timestamp")
+    p_tiers.add_argument("--json", action="store_true",
+                         help="emit machine-readable JSON instead of text")
+    p_tiers.set_defaults(func=cmd_tiers)
     p_team = sub.add_parser("team", help="per-developer rollup from .agentic/session-log/")
     p_team.add_argument("--json", action="store_true",
                         help="emit machine-readable JSON instead of a table")
