@@ -192,65 +192,96 @@ def _one_version(denies: list[str]) -> bool:
     return len(keys) == 1
 
 
-# Providers where a version prefix with no minor (claude-sonnet-5) is
-# documented to match the alias's usual model (Sonnet 5.5); elsewhere the
-# usual model may be another major or a provider-form id the bare prefix
-# does not match.
-_PREFIX_MATCHES_ALIAS = ("vertex", "foundry")
+PROVIDERS = ("anthropic", "anthropic-aws", "anthropic-google-cloud",
+             "bedrock", "mantle", "vertex", "foundry")
+SUBSTITUTING_PROVIDERS = ("anthropic", "anthropic-aws")
+
+# The model each family alias resolves to per provider, as Claude Code
+# documents it (code.claude.com/docs/en/model-config.md "Model aliases" table
+# and the Bedrock, Mantle and Agent Platform model ID formats; read
+# 2026-11-30). It tracks the docs and goes stale when an alias moves;
+# ANTHROPIC_DEFAULT_<FAMILY>_MODEL overrides it. Fable resolves to Fable 5 in
+# Claude apps gateway sessions, which the resolver does not detect.
+_ALIAS_MODELS: dict[str, dict[str, str]] = {
+    "anthropic": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
+                  "haiku": "claude-haiku-5-5", "fable": "claude-fable-5-2"},
+    "anthropic-aws": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-4-6",
+                      "haiku": "claude-haiku-4-5", "fable": "claude-fable-5-2"},
+    "anthropic-google-cloud": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
+                               "haiku": "claude-haiku-4-5", "fable": "claude-fable-5-2"},
+    "bedrock": {"opus": "us.anthropic.claude-opus-5-5", "sonnet": "us.anthropic.claude-sonnet-4-5",
+                "haiku": "us.anthropic.claude-haiku-4-5", "fable": "us.anthropic.claude-fable-5-2"},
+    "mantle": {"opus": "anthropic.claude-opus-5-5", "sonnet": "anthropic.claude-sonnet-5",
+               "haiku": "anthropic.claude-haiku-4-5", "fable": "anthropic.claude-fable-5-2"},
+    "vertex": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
+               "haiku": "claude-haiku-4-5@20251001", "fable": "claude-fable-5-2"},
+    "foundry": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
+                "haiku": "claude-haiku-4-5", "fable": "claude-fable-5-2"},
+}
+
+
+def _entry_matches(entry: str, model_id: str, match: str) -> bool:
+    """Whether an availableModels version entry matches `model_id`. Claude
+    Code does not strip a provider prefix (us.anthropic., anthropic.) or an
+    Agent Platform @date, so an id carrying one is matched only by an entry
+    carrying one too; the comparison itself is on the bare Anthropic id."""
+    e, t = entry.strip().lower(), model_id.strip().lower()
+    if "anthropic." in t and "anthropic." not in e:
+        return False
+    if "@" in t and "@" + t.split("@", 1)[1].split("[")[0] not in e:
+        return False
+    ce, ct = re.sub(r"-\d{8}$", "", _canon_id(e)), _canon_id(t)
+    return ct == ce or (match != "exact" and ct.startswith(ce + "-"))
 
 
 def _permits(model: str, allowlist: list[str] | None,
              denied: list[str] | None = None, provider: str = "anthropic",
-             match: str = "prefix") -> tuple[bool, list[str]]:
+             match: str = "prefix", pins: dict[str, str] | None = None,
+             ) -> tuple[bool, list[str]]:
     """Whether the allowlist and deniedModels permit `model`, plus the version
-    entries Claude Code substitutes from when the model is a family alias. An
-    entry naming a specific model in a family disables that family's wildcard
-    entry. On the Anthropic API and Claude Platform on AWS a blocked alias runs
-    the newest permitted version of its family, so any un-denied version entry
-    permits it. Elsewhere a blocked alias falls back to
-    CLAUDE_CODE_SUBAGENT_MODEL or the main model, and a version entry permits
-    the alias only when it matches the alias's usual model: the resolver
-    cannot see that model's id, so it credits only a no-minor prefix
-    (claude-opus-5) under prefix matching on Agent Platform and Foundry,
-    assuming it names the current major, and no version deny of the family.
-    A denied family alias blocks the whole family. Otherwise a denied version
-    of the family blocks the alias, except where Claude Code substitutes and
-    the denies name one version (any other release stays permitted) or the
-    allowlist names a version they do not cover."""
+    entries Claude Code substitutes from when the model is a family alias.
+    An alias is permitted on every provider when an entry covers its usual
+    model (`pins`, else _ALIAS_MODELS) and no deny does: its family entry,
+    unless an entry naming a specific model in the family disables that
+    wildcard, or a version entry matching the usual model id. Only on the
+    Anthropic API and Claude Platform on AWS does Claude Code run a blocked
+    alias on the newest permitted version of its family: then any un-denied
+    version entry permits it, and with the family entry a deny of one version
+    (any other release stays permitted). Elsewhere a blocked alias falls back
+    to CLAUDE_CODE_SUBAGENT_MODEL or the main model."""
     m = model.lower()
     den = denied or []
-    substitutes = provider in SUBSTITUTING_PROVIDERS
     if m not in CLAUDE_TIER_MODELS.values():
         return allowlist is None or any(e.strip().lower() == m for e in allowlist), []
     if any(d.strip().lower() == m for d in den):
         return False, []
-    version_denies = [d for d in den if _entry_family(d) == (m, True)]
+    usual = (pins or {}).get(m) or _ALIAS_MODELS[provider][m]
     listed = [] if allowlist is None else [e for e in allowlist if _entry_family(e) == (m, True)]
+    wildcard = allowlist is None or (not listed and any(e.strip().lower() == m for e in allowlist))
+    if (wildcard or any(_entry_matches(e, usual, match) for e in listed)) \
+            and not any(_covers(d, usual) for d in den):
+        return True, []
+    if provider not in SUBSTITUTING_PROVIDERS:
+        return False, []
     if listed:
-        if substitutes:
-            specific = [e for e in listed if not any(_covers(d, e) for d in den)]
-            return bool(specific), specific
-        credited = (provider in _PREFIX_MATCHES_ALIAS and match == "prefix" and not version_denies
-                    and any(re.fullmatch(rf"claude-{m}(?:-\d+)?", e.strip().lower())
-                            for e in listed))
-        return credited, []
-    wildcard = allowlist is None or any(e.strip().lower() == m for e in allowlist)
-    return wildcard and (not version_denies
-                         or (substitutes and _one_version(version_denies))), []
+        specific = [e for e in listed if not any(_covers(d, e) for d in den)]
+        return bool(specific), specific
+    return wildcard and _one_version([d for d in den if _entry_family(d) == (m, True)]), []
 
 
 def resolve_tier(requested: int, tier_models: dict[int, str],
                  allowlist: list[str] | None = None,
                  floor: int | None = None, match: str = "prefix",
                  denied: list[str] | None = None,
-                 provider: str = "anthropic") -> dict[str, Any]:
+                 provider: str = "anthropic",
+                 pins: dict[str, str] | None = None) -> dict[str, Any]:
     """Highest tier at or below `requested` whose model the provider has and
     the allowlist permits. Never resolves upward; a result below `floor`
     (or no result when a floor is set) is reported, not raised."""
     resolved, substitution = None, []
     for t in range(requested, 0, -1):
         if tier_models.get(t):
-            ok, substitution = _permits(tier_models[t], allowlist, denied, provider, match)
+            ok, substitution = _permits(tier_models[t], allowlist, denied, provider, match, pins)
             if ok:
                 resolved = t
                 break
@@ -396,24 +427,27 @@ def _tier_map(harness: str, project_dir: Path) -> dict[int, str] | None:
     return None
 
 
-PROVIDERS = ("anthropic", "anthropic-aws", "anthropic-google-cloud",
-             "bedrock", "mantle", "vertex", "foundry")
-SUBSTITUTING_PROVIDERS = ("anthropic", "anthropic-aws")
-
 # Claude Code's provider-selection variables, highest precedence first. The
-# docs rank Bedrock and Foundry above Claude Platform on AWS and Claude Models
-# on Google Cloud above Agent Platform; where they are silent, a provider
+# docs rank Bedrock and Foundry above Claude Platform on AWS, and Bedrock,
+# Foundry and Claude Platform on AWS above Claude Models on Google Cloud,
+# which outranks Agent Platform; where they are silent (Mantle), a provider
 # without family-alias substitution ranks first.
 _PROVIDER_ENV = (("CLAUDE_CODE_USE_BEDROCK", "bedrock"), ("CLAUDE_CODE_USE_FOUNDRY", "foundry"),
                  ("CLAUDE_CODE_USE_MANTLE", "mantle"),
+                 ("CLAUDE_CODE_USE_ANTHROPIC_AWS", "anthropic-aws"),
                  ("CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "anthropic-google-cloud"),
-                 ("CLAUDE_CODE_USE_VERTEX", "vertex"),
-                 ("CLAUDE_CODE_USE_ANTHROPIC_AWS", "anthropic-aws"))
+                 ("CLAUDE_CODE_USE_VERTEX", "vertex"))
+
+
+def _pins() -> dict[str, str]:
+    """ANTHROPIC_DEFAULT_<FAMILY>_MODEL values that are set."""
+    return {f: v for f in CLAUDE_TIER_MODELS.values()
+            if (v := os.environ.get(f"ANTHROPIC_DEFAULT_{f.upper()}_MODEL", "").strip())}
 
 
 def _detect_provider() -> str:
     for var, provider in _PROVIDER_ENV:
-        if os.environ.get(var, "").strip().lower() in ("1", "true", "yes", "on"):
+        if os.environ.get(var, "").lower() in ("1", "true", "yes", "on"):
             return provider
     return "anthropic"
 
@@ -470,7 +504,7 @@ def _cmd_resolve_tier(args: argparse.Namespace) -> int:
         }
     else:
         result = resolve_tier(args.resolve_tier, tier_models, allowlist, args.floor, match, denied,
-                              provider)
+                              provider, _pins())
     if args.json:
         json.dump(result, sys.stdout, indent=2)
         sys.stdout.write("\n")
@@ -548,17 +582,17 @@ def main(argv: list[str]) -> int:
                     help="print the full ranking for every role")
     ap.add_argument("--resolve-tier", type=int, choices=range(1, 5), metavar="N",
                     help="resolve tier N to a model by the fallback rule. Claude "
-                         "Code: on anthropic and anthropic-aws a blocked family alias "
-                         "runs the newest permitted version, so any un-denied version "
-                         "entry (claude-opus-4-6) permits it; elsewhere a version entry "
-                         "permits the alias only when it matches the alias's usual "
-                         "model, credited only for a no-minor prefix (claude-opus-5) "
-                         "under prefix matching on vertex and foundry. On anthropic and "
-                         "anthropic-aws a deniedModels entry for one Fable version "
-                         "(claude-fable-5-1) leaves fable permitted, and a broader one "
-                         "(claude-fable-5, claude-fable) steps fable down to opus "
-                         "unless an un-denied Fable version is allowlisted; elsewhere "
-                         "any Fable version deny steps it down")
+                         "Code: an alias is allowed when an availableModels entry "
+                         "covers the model it resolves to on the provider (opus: Opus "
+                         "5.5 everywhere; a built-in table that tracks the Claude Code "
+                         "docs, overridden by ANTHROPIC_DEFAULT_<FAMILY>_MODEL) and no "
+                         "deniedModels entry does. On anthropic and anthropic-aws a "
+                         "blocked alias runs the newest permitted version, so any "
+                         "un-denied version entry (claude-opus-4-6) permits it, and a "
+                         "deny of one Fable version (claude-fable-5-2) leaves fable "
+                         "permitted while a broader one (claude-fable-5, claude-fable) "
+                         "steps fable down to opus unless an un-denied Fable version is "
+                         "allowlisted; elsewhere a blocked alias steps down")
     ap.add_argument("--floor", type=int, choices=range(1, 5), metavar="N",
                     help="with --resolve-tier: exit 3 when the result is below tier N")
     ap.add_argument("--harness", choices=("claude", "codex", "gemini"),
