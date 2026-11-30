@@ -31,7 +31,8 @@
  *          the prompt's `Tier: <N>` line, else the tier of
  *          `tool_input.model`, else the tier of the spawned agent's
  *          frontmatter `model:` default (lib/spawn-events.js
- *          agentDefaultModel(), project `.claude/agents` first), else null;
+ *          agentDefaultModel(), project `.claude/agents` dirs first), else
+ *          null;
  *          `data.requested_tier_source` names which (`prompt` |
  *          `model_param` | `role_default` | null).
  *
@@ -63,9 +64,9 @@
  *                Reads PreToolUse payload from stdin (fd 0) via the bounded
  *                reader (see Failure modes).
  *                hooks/lib/spawn-events.js (spawnEventsPath, requestedTierOf,
- *                agentDefaultModel; the last reads the head of
- *                `.claude/agents/<subagent_type>.md`, scanning that agents
- *                dir only when the file is absent or names another agent) and
+ *                agentDefaultModel; the last reads agent file heads from the
+ *                project `.claude/agents` dirs between cwd and the repo root
+ *                and the user agents dir) and
  *                hooks/lib/active-ticket.js (resolveActiveTicket; reads
  *                batch-state.json and the parent transcript, writes its
  *                .ticket-scan-<session>.json cache under the cwd root).
@@ -202,7 +203,7 @@ async function run() {
     } catch (_) { /* keep the resolver_error default */ }
 
     const requested = requestedTierOf(toolInput.prompt, toolInput.model,
-      agentDefaultModel(agentName, rootDiag.root));
+      agentDefaultModel(agentName, cwd, rootDiag.root));
 
     // Build and append the spawn_start event.
     const event = {

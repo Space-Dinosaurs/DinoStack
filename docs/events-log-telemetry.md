@@ -109,9 +109,11 @@ carries `requested_tier`: the spawn prompt's first line-anchored
 `Tier: <N>` declaration (N 1-4; prose such as `Tier: 3 or above` does not
 count), else the tier of `tool_input.model` (haiku 1, sonnet 2, opus 3,
 fable 4), else the tier of the spawned agent's frontmatter `model:` default
-(the agent whose frontmatter `name:` is the `subagent_type`, in the
-project's `.claude/agents/` first, then the harness config dir's
-`agents/`), else null.
+(the agent whose frontmatter `name:` is the `subagent_type`, searched
+recursively in each `.claude/agents/` from the payload `cwd` up to the
+repo root, closest first, then the harness config dir's `agents/`;
+managed, `--agents`, plugin and `--add-dir` agents are not read), else
+null.
 `requested_tier_source` names which: `prompt`, `model_param`,
 `role_default`, or null.
 

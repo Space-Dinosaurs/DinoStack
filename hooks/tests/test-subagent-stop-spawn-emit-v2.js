@@ -11,10 +11,11 @@
  *         and an unanchored earlier mention do not count; malformed input
  *         exits 0 and writes nothing.
  *   Role  with neither, the frontmatter `model:` of the agent whose `name:`
- *         is the subagent_type supplies it (project .claude/agents over the
- *         config dir's agents/); inherit, missing, garbage and unreadable
- *         files are null and exit 0; a Tier: line and a model param still
- *         win.
+ *         is the subagent_type supplies it (each .claude/agents from cwd up to
+ *         the repo root, closest first, then the config dir's agents/, with
+ *         subfolders scanned); files Claude Code skips, inherit, missing,
+ *         garbage, unreadable and FIFO files are null and exit 0; a Tier:
+ *         line and a model param still win.
  *   QA 1  worktree cwd -> spawn_complete lands in the primary checkout's
  *         events.jsonl, nothing in the worktree's.
  *   QA 2  agent_type '' / absent with no sidecar -> no row, exit 0
@@ -305,6 +306,16 @@ for (const [prompt, model, want, label] of [
   ['Tier: 3+', null, null, 'Tier: 3+ is a floor'],
   ['Tier: 3-4', null, null, 'Tier: 3-4 is a range'],
   ['Tier: 3x', null, null, 'Tier: 3x'],
+  ['Tier: 3 OR above', null, null, 'upper-case OR above'],
+  ['Tier: 3 AND ABOVE', null, null, 'upper-case AND ABOVE'],
+  ['Tier: 3 BELOW', null, null, 'upper-case BELOW'],
+  ['Tier: 3 and Risk: Elevated', null, 3, 'and starting a Risk: field'],
+  ['Tier: 3 and risk-class: high', null, 3, 'and starting a hyphenated field'],
+  ['Tier: 3-opus', null, 3, 'Tier: 3-opus'],
+  ['Tier: 4-Fable', null, 4, 'Tier: 4-Fable'],
+  ['Tier: 2-sonnet (role default)', null, 2, 'Tier: 2-sonnet with an annotation'],
+  ['Tier: 1-HAIKU', null, 1, 'Tier: 1-HAIKU'],
+  ['Tier: 3-opusx', null, null, 'Tier: 3-opusx is not a model word'],
 ]) {
   const got = requestedTierOf(prompt, model).tier;
   assert(got === want, `requestedTierOf ${label} -> ${want} (got ${got})`);
@@ -771,16 +782,33 @@ function runStopAsync(sb, agentId, extra, duringRun) {
     const fm = (name, model) => `---\nname: ${name}\n${model ? `model: ${model}\n` : ''}description: "x"\n---\nbody\n`;
     agentFile(projAgents, 'roleop', fm('roleop', 'opus'));
     agentFile(userAgents, 'both', fm('both', 'haiku'));
-    agentFile(projAgents, 'both', '---\nname: both\nmodel: "sonnet"\n---\n');
+    agentFile(projAgents, 'both', fm('both', '"sonnet"'));
+    agentFile(userAgents, 'nodesc', fm('nodesc', 'opus'));
+    agentFile(projAgents, 'nodesc', '---\nname: nodesc\nmodel: sonnet\n---\n');
     agentFile(userAgents, 'useronly', fm('useronly', 'haiku'));
     agentFile(userAgents, 'inh', fm('inh', 'opus'));
     agentFile(projAgents, 'inh', fm('inh', 'inherit'));
     agentFile(userAgents, 'nomodel', fm('nomodel', 'opus'));
     agentFile(projAgents, 'nomodel', fm('nomodel', null));
-    agentFile(projAgents, 'garbage', '\u0000\u00FF---\nname: garbage\nmodel: opus\n---\n');
-    agentFile(projAgents, 'unclosed', '---\nname: unclosed\nmodel: opus\n');
-    agentFile(projAgents, 'bodymodel', '---\nname: bodymodel\n---\nmodel: opus\n');
-    agentFile(projAgents, 'noname', '---\nmodel: opus\n---\n');
+    agentFile(projAgents, 'garbage', '\u0000\u00FF---\nname: garbage\nmodel: opus\ndescription: "x"\n---\n');
+    agentFile(projAgents, 'unclosed', '---\nname: unclosed\nmodel: opus\ndescription: "x"\n');
+    agentFile(projAgents, 'bodymodel', '---\nname: bodymodel\ndescription: "x"\n---\nmodel: opus\n');
+    agentFile(projAgents, 'noname', '---\nmodel: opus\ndescription: "x"\n---\n');
+    agentFile(projAgents, 'badcolon', fm('bad:colon', 'opus'));
+    agentFile(projAgents, 'dash', fm('-dash', 'opus'));
+    agentFile(projAgents, 'longname', fm('n'.repeat(257), 'opus'));
+    agentFile(projAgents, 'bigfm', `---\nname: bigfm\ndescription: "${'x'.repeat(20000)}"\nmodel: sonnet\n---\n`);
+    agentFile(projAgents, 'bombig', `\uFEFF---\nname: bombig\ndescription: "${'x'.repeat(20000)}"\nmodel: sonnet\n---\n`);
+    fs.mkdirSync(path.join(projAgents, 'review'));
+    agentFile(path.join(projAgents, 'review'), 'deep', fm('deepone', 'haiku'));
+    const tooDeep = path.join(projAgents, 'a', 'b', 'c', 'd', 'e', 'f');
+    fs.mkdirSync(tooDeep, { recursive: true });
+    agentFile(tooDeep, 'toodeep', fm('toodeep', 'opus'));
+    fs.symlinkSync(projAgents, path.join(projAgents, 'loop'));
+    fs.writeFileSync(path.join(sb.tmp, 'real-agent.md'), fm('linked', 'sonnet'));
+    fs.symlinkSync(path.join(sb.tmp, 'real-agent.md'), path.join(projAgents, 'linkfile.md'));
+    const fifo = spawnSync('mkfifo', [path.join(projAgents, 'fifoagent.md')]);
+    assert(fifo.status === 0, `mkfifo fixture created (status ${fifo.status})`);
     agentFile(projAgents, 'bom', `\uFEFF${fm('bom', 'sonnet')}`);
     agentFile(projAgents, 'renamed-file', fm('reviewer', 'sonnet'));
     agentFile(projAgents, 'alias', fm('other-agent', 'opus'));
@@ -810,6 +838,16 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       ['inh', null, 'project model: inherit wins over the user agent\'s opus -> null'],
       ['nomodel', null, 'a project agent with no model: line wins over the user agent\'s opus -> null'],
       ['missing', null, 'a missing agent file -> null'],
+      ['nodesc', 3, 'a project file with no description: is skipped, so the user agent wins'],
+      ['bad:colon', null, 'a name: containing : is skipped'],
+      ['-dash', null, 'a name: starting with - is skipped'],
+      ['n'.repeat(257), null, 'a name: over 256 characters is skipped'],
+      ['bigfm', 2, 'a frontmatter longer than 8 KiB is read'],
+      ['bombig', 2, 'a BOM-prefixed frontmatter longer than 8 KiB is read'],
+      ['deepone', 1, 'an agent in a subfolder is found'],
+      ['toodeep', null, 'an agent below the depth cap is not scanned'],
+      ['linked', 2, 'a symlinked agent file is read'],
+      ['fifoagent', null, 'a FIFO named <type>.md is skipped without blocking'],
       ['garbage', null, 'garbage before the frontmatter -> null'],
       ['unclosed', null, 'unclosed frontmatter -> null'],
       ['bodymodel', null, 'a model: line outside the frontmatter -> null'],
@@ -836,6 +874,33 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       `a model param beats the role default (got ${m.s.data.requested_tier}/${m.s.data.requested_tier_source})`);
     assert(agentDefaultModel('roleop', sb.cwd) === 'opus' && agentDefaultModel('', sb.cwd) === null
       && agentDefaultModel(42, sb.cwd) === null, 'agentDefaultModel reads the project file and nulls bad input');
+    cleanup(sb.tmp);
+  }
+  {
+    const sb = sandbox('sess-walk', false);
+    git(sb.main, ['init', '-q']);
+    sb.cwd = path.join(sb.main, 'pkg', 'sub');
+    fs.mkdirSync(sb.cwd, { recursive: true });
+    const agentsAt = (dir) => {
+      const d = path.join(dir, '.claude', 'agents');
+      fs.mkdirSync(d, { recursive: true });
+      return d;
+    };
+    const fm = (name, model) => `---\nname: ${name}\nmodel: ${model}\ndescription: "x"\n---\n`;
+    fs.writeFileSync(path.join(agentsAt(sb.main), 'rootonly.md'), fm('rootonly', 'haiku'));
+    fs.writeFileSync(path.join(agentsAt(sb.main), 'c.md'), fm('closest', 'opus'));
+    fs.writeFileSync(path.join(agentsAt(path.join(sb.main, 'pkg')), 'c.md'), fm('closest', 'sonnet'));
+    fs.writeFileSync(path.join(agentsAt(sb.tmp), 'above.md'), fm('aboveroot', 'opus'));
+    for (const [agent, want, label] of [
+      ['closest', 2, 'the .claude/agents closest to cwd wins over the repo root\'s'],
+      ['rootonly', 1, 'an agent at the repo root is found from a subdirectory cwd'],
+      ['aboveroot', null, 'no .claude/agents above the repo root is read'],
+    ]) {
+      const r = runStart(sb, `toolu_walk_${agent}`, agent, 'd', 'p');
+      const s = last(eventsAt(sb.main), 'spawn_start');
+      assert(r.status === 0 && s.agent === agent && s.data.requested_tier === want,
+        `walk-up: ${label} -> ${want} (got ${s.data.requested_tier}, status ${r.status})`);
+    }
     cleanup(sb.tmp);
   }
 
