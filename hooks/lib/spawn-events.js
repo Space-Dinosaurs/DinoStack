@@ -55,7 +55,8 @@
  *     Only regular files are read,
  *     up to AGENT_HEAD_MAX_BYTES each (in AGENT_HEAD_CHUNK_BYTES steps until
  *     the frontmatter closes), with a UTF-8 BOM stripped. As in Claude Code,
- *     a file is skipped when its frontmatter is missing or not on line 1,
+ *     the frontmatter ends at the first `---` after its opening line, even
+ *     mid-line, and a file is skipped when it is missing or not on line 1,
  *     does not parse as YAML (a conservative line check, see
  *     frontmatterFields), has no non-empty string `name:` or
  *     `description:`, or its name starts with `-`, contains `:` after NFKC
@@ -114,7 +115,7 @@ const AGENT_SCAN_MAX_DEPTH = 5;
 const AGENT_WALK_MAX_LEVELS = 32;
 const AGENT_NAME_MAX_CHARS = 256;
 const FRONTMATTER_OPEN_RE = /^\uFEFF?---/;
-const FRONTMATTER_RE = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+const FRONTMATTER_RE = /^\uFEFF?---\s*\n([\s\S]*?)---/;
 const YAML_KEY = `(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^']|'')*'|[^\\s#'"][^#]*?)`;
 const KEY_LINE_RE = new RegExp(`^(${YAML_KEY})[ \\t]*:(?:[ \\t]+|$)(.*)$`);
 const INDENTED_KEY_RE = new RegExp(`^[ \\t]+(?!-)${YAML_KEY}[ \\t]*:(?:[ \\t]|$)`);

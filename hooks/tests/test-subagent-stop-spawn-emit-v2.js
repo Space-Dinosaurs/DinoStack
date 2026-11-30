@@ -835,6 +835,11 @@ function runStopAsync(sb, agentId, extra, duringRun) {
     agentFile(projAgents, 'blockdesc', '---\nname: blockdesc\ndescription: >-\n  folded\n  text\nmodel: haiku\n---\n');
     agentFile(projAgents, 'explicitkey', '---\nname: explicitkey\n? extra\n: value\n# note\ndescription: d\nmodel: haiku\n---\n');
     agentFile(projAgents, 'listdesc', '---\nname: listdesc\ndescription:\n  - x\nmodel: opus\n---\n');
+    agentFile(projAgents, 'triple', '---\ndescription: d\nmodel: haiku\nname: tri---ple\n---\n');
+    agentFile(userAgents, 'cutdesc', fm('cutdesc', 'haiku'));
+    agentFile(projAgents, 'cutdesc', '---\nname: cutdesc\ndescription: a---b\nmodel: opus\n---\n');
+    agentFile(userAgents, 'quotedash', fm('quotedash', 'haiku'));
+    agentFile(projAgents, 'quotedash', '---\nname: quotedash\ndescription: "a --- b"\nmodel: opus\n---\n');
     agentFile(userAgents, 'emptydesc', fm('emptydesc', 'haiku'));
     agentFile(projAgents, 'emptydesc', '---\nname: emptydesc\ndescription:\nmodel: opus\n---\n');
     agentFile(projAgents, 'quoteddesc', '---\nname: quoteddesc\ndescription: ""\nmodel: opus\n---\n');
@@ -898,6 +903,10 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       ['blockdesc', 1, 'a block scalar description is read'],
       ['explicitkey', 1, 'an explicit ? key and a comment line parse'],
       ['listdesc', null, 'a list description: is not a string and is skipped'],
+      ['tri', 1, 'a --- inside a value ends the frontmatter there, as in Claude Code'],
+      ['tri---ple', null, 'a name: cut short by --- does not match its full text'],
+      ['cutdesc', null, 'a --- inside a description line drops the later model: line'],
+      ['quotedash', 1, 'a --- inside a quoted description leaves the quote open, so the user agent wins'],
       ['emptydesc', 1, 'an empty description: is skipped, so the user agent wins'],
       ['quoteddesc', null, 'an empty quoted description: is skipped'],
       ['y9 extra', 3, 'a name with spaces is read whole'],
