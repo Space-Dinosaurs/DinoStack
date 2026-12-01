@@ -3,6 +3,23 @@
 
 # Changelog
 
+## 2026-12-01
+
+### Fixes
+
+- **#1117** [requested-tier lookup reads agent files like Claude Code](https://github.com/Space-Dinosaurs/DinoStack/pull/1117) - tyson-solara6
+
+## 2026-11-30
+
+### Features
+
+- **#1114** [give Fable its own tier (Tier 4); Tier 3 is Opus only](https://github.com/Space-Dinosaurs/DinoStack/pull/1114) - tyson-solara6
+
+### Fixes
+
+- **#1116** [infer requested_tier from the agent's model default](https://github.com/Space-Dinosaurs/DinoStack/pull/1116) - tyson-solara6
+- **#1115** [executable tier fallback, ds-cost tiers view, budget wording](https://github.com/Space-Dinosaurs/DinoStack/pull/1115) - tyson-solara6
+
 ## 2026-11-29
 
 ### Fixes
