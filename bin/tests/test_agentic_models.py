@@ -35,6 +35,7 @@ Test groups:
   32-36. documented alias models per provider, provider precedence, pinned
       values, Bedrock/Mantle provider-form prefixes, unplaceable denies.
   37. modelOverrides keys are matched by their Anthropic id.
+  38. AWS profile files parsed like the SDK; bad or blocking files never crash.
 
 Run with: python3 -m pytest bin/tests/test_agentic_models.py -x
        or: python3 bin/tests/test_agentic_models.py
@@ -189,9 +190,9 @@ def test_cli_positional_args_json():
     )
 
 
-def _cli(*args, env=None, cwd=None):
+def _cli(*args, env=None, cwd=None, timeout=None):
     return subprocess.run([sys.executable, str(_BIN_PATH), *args], capture_output=True,
-                          text=True, env=env, cwd=cwd, stdin=subprocess.DEVNULL)
+                          text=True, env=env, cwd=cwd, stdin=subprocess.DEVNULL, timeout=timeout)
 
 
 def _clean_env(tmp):
@@ -201,7 +202,7 @@ def _clean_env(tmp):
     env = {k: v for k, v in os.environ.items()
            if k not in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID",
                         "CLAUDE_CODE_SUBAGENT_MODEL", "AWS_REGION", "AWS_DEFAULT_REGION",
-                        "ANTHROPIC_BEDROCK_REGION_PREFIX", "AWS_CONFIG_FILE",
+                        "ANTHROPIC_BEDROCK_REGION_PREFIX", "AWS_PROFILE", "AWS_CONFIG_FILE",
                         "AWS_SHARED_CREDENTIALS_FILE")
            and not k.startswith("CLAUDE_CODE_USE_")
            and not (k.startswith("ANTHROPIC_DEFAULT_") and k.endswith("_MODEL"))}
@@ -742,25 +743,70 @@ def test_model_overrides_check_the_anthropic_id():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         arn = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/opus"
-        _write(root / "proj" / ".claude" / "settings.json",
-               {"modelOverrides": {"claude-opus-5-5": arn}})
-        assert _mod.effective_model_overrides(root / "proj", root / "cfg",
-                                              managed_dir=root / "m") == {"claude-opus-5-5"}
-        _write(root / "cfg" / "settings.json", {"modelOverrides": ["claude-sonnet-4-5"]})
-        assert _mod.effective_model_overrides(root / "proj", root / "cfg",
-                                              managed_dir=root / "m") == {"claude-opus-5-5"}
+        project = root / "proj" / ".claude" / "settings.json"
+        _write(root / "cfg" / "settings.json", {"modelOverrides": ["claude-opus-5-5"]})
         env = {**_clean_env(root), "DS_MODELS_MANAGED_SETTINGS_DIR": str(root / "m")}
-        args = ("--resolve-tier", "3", "--harness", "claude", "--provider", "bedrock",
-                "--project-dir", str(root / "proj"), "--available-models", "claude-opus-5-5,sonnet")
-        assert _cli(*args, env=env).stdout.strip() == "Tier: 3 (opus)"
+        flag = ("--resolve-tier", "3", "--harness", "claude", "--provider", "bedrock",
+                "--project-dir", str(root / "proj"))
+        listed = flag + ("--available-models", "claude-opus-5-5,sonnet")
+        settings_list = '{"availableModels": ["claude-opus-5-5", "sonnet"]}'
+        opus, sonnet = "Tier: 3 (opus)", "Tier: 3 (resolved: sonnet - opus not allowed)"
+        _write(project, {"modelOverrides": {"claude-opus-5-5": arn}})
+        assert _cli(*flag, "--settings", settings_list, env=env).stdout.strip() == opus
+        assert _cli(*listed, env=env).stdout.strip() == sonnet
+        _write(project, {"modelOverrides": {"us.anthropic.claude-opus-5-5": arn}})
+        assert _cli(*flag, "--settings", settings_list, env=env).stdout.strip() == sonnet
+        _write(project, {"modelOverrides": {"claude-opus-5-5": arn}})
+        _write(root / "m" / "managed-settings.json", {"availableModels": None})
+        assert _cli(*flag, "--settings", settings_list, env=env).stdout.strip() == opus
         _write(root / "m" / "managed-settings.json", {"availableModels": ["claude-opus-5-5", "sonnet"]})
-        assert _mod.effective_model_overrides(root / "proj", root / "cfg",
-                                              managed_dir=root / "m") == set()
-        r = _cli(*args[:-2], env=env)
-        assert r.stdout.strip() == "Tier: 3 (resolved: sonnet - opus not allowed)", r
+        assert _cli(*flag, env=env).stdout.strip() == sonnet
         _write(root / "m" / "managed-settings.d" / "10-o.json",
                {"modelOverrides": {"claude-opus-5-5": arn}})
-        assert _cli(*args[:-2], env=env).stdout.strip() == "Tier: 3 (opus)"
+        assert _cli(*flag, env=env).stdout.strip() == opus
+        assert _cli(*listed, env=env).stdout.strip() == opus
+
+
+def test_aws_profile_files_parse_like_the_sdk_and_never_block():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        env = _clean_env(root)
+        config = root / "aws-config"
+        args = ("--resolve-tier", "3", "--harness", "claude", "--provider", "bedrock",
+                "--available-models")
+
+        def prefix_for(text, profile=None):
+            _write(config, text)
+            e = {**env, "AWS_CONFIG_FILE": str(config), **({"AWS_PROFILE": profile} if profile else {})}
+            for pre in ("us", "eu", "global"):
+                r = _cli(*args, f"{pre}.anthropic.claude-opus-5-5,sonnet", env=e)
+                assert r.returncode == 0 and "Traceback" not in r.stderr, r
+                if r.stdout.strip() == "Tier: 3 (opus)":
+                    return pre
+            return None
+
+        assert prefix_for("[default]\nregion = eu-west-1 # work\n") == "eu"
+        assert prefix_for("[default]\nregion = eu-west-1 ; work\n") == "eu"
+        assert prefix_for("[default]\nregion = us-east-1\nregion = eu-west-1\n") == "eu"
+        assert prefix_for("[profile default]\nregion = eu-west-1\n") == "eu"
+        assert prefix_for("[profile default]\nregion = us-west-2\n[default]\nregion = eu-west-1\n") == "eu"
+        assert prefix_for("[default]\ns3 =\n  region = eu-west-1\n") == "us"
+        assert prefix_for("[Default]\nregion = eu-west-1\n") == "us"
+        assert prefix_for("[work]\nregion = eu-west-1\n", profile="work") == "us"
+        assert prefix_for("[default]\nregion = eusc-de-east-1\n") == "global"
+        assert prefix_for("[default]\nregion = eu.west\n") == "us"
+        assert prefix_for("[default]\nregion = eu-west-1\n#" + "x" * (1 << 20) + "\n") == "us"
+        config.write_bytes(b"[default]\nregion = eu-west-1\n\xff\xfe\n")
+        for provider in ("anthropic", "bedrock"):
+            r = _cli("--resolve-tier", "3", "--harness", "claude", "--provider", provider,
+                     env={**env, "AWS_CONFIG_FILE": str(config)})
+            assert r.returncode == 0 and "Traceback" not in r.stderr, (provider, r)
+        config.unlink()
+        os.mkfifo(config)
+        r = _cli(*args, "us.anthropic.claude-opus-5-5,sonnet",
+                 env={**env, "AWS_CONFIG_FILE": str(config)}, timeout=20)
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 3 (opus)", r
 
 
 def test_unplaceable_deny_is_ignored():
@@ -816,6 +862,7 @@ def main() -> int:
         test_provider_form_entries_need_the_resolved_prefix,
         test_unplaceable_deny_is_ignored,
         test_model_overrides_check_the_anthropic_id,
+        test_aws_profile_files_parse_like_the_sdk_and_never_block,
     ]
     for t in tests:
         try:
