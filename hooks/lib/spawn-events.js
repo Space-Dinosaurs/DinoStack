@@ -67,10 +67,13 @@
  *     indented one, is read from its first line only; a block scalar reads
  *     as a plain value continued from its indicator onto its content lines
  *     (`|` then `text` reads `| text`), so a block-scalar name never
- *     matches the name Claude Code reads and
- *     an empty block-scalar description counts as present; a `[`/`{` value
- *     that does not close at the end of its line is read as a string. null when no agent matches or it has no string
- *     `model:`.
+ *     matches the name Claude Code reads and an empty block-scalar
+ *     description counts as present; a `[`/`{` value that does not close
+ *     at the end of its line is read as a string; a tag is read as part of
+ *     the value (`!!str 42` reads `!!str 42`, where YAML gives `42`); an
+ *     explicit `? key` entry is not read as a key, and a `? k` value on the
+ *     next indented line reads as a string where YAML gives a mapping.
+ *     null when no agent matches or it has no string `model:`.
  *
  * Upstream deps: Node built-ins (fs, path); ./repo-root.js
  *                (resolveAgenticCwd, resolveMainRepoRoot); ./config-dir.js
@@ -126,7 +129,7 @@ const AGENT_NAME_MAX_CHARS = 256;
 const FRONTMATTER_OPEN_RE = /^\uFEFF?---/;
 const FRONTMATTER_RE = /^\uFEFF?---[^\S\n]*\n([\s\S]*?)---/;
 const FIELD_KEYS = ['name', 'description', 'model'];
-const MAPPING_KEY_RE = /^[^\s#'"\-?][^:]*:(?:[ \t]|$)/;
+const MAPPING_KEY_RE = /^(?:[^\s#'"\-?][^:]*|"(?:[^"\\]|\\.)*"[ \t]*|'(?:[^']|'')*'[ \t]*):(?:[ \t]|$)/;
 const YAML_NULL_RE = /^(?:~|null|Null|NULL)?$/;
 const YAML_NON_STRING_RE = new RegExp([
   '(?:true|True|TRUE|false|False|FALSE)',

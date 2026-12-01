@@ -43,7 +43,10 @@ Failure modes: invalid argument -> exit 2. No network I/O; cannot fail due
                --resolve-tier: unreadable settings files and tier maps
                are skipped (a tier map with a warning), and a settings
                or AWS file that is not a regular file of at most 1 MiB
-               is unreadable (never opened blocking); a tier map that
+               is unreadable (never opened blocking); bytes in them that
+               are not UTF-8 decode to U+FFFD, as Node decodes them; a
+               settings file nested too deeply to parse is skipped (a
+               --settings value with a warning); a tier map that
                needs pyyaml when it is absent -> exit 2. MDM and
                server-managed settings are not readable here; pass
                --available-models when they set the allowlist.
@@ -463,7 +466,7 @@ def _settings_flag(value: str) -> dict:
         if not isinstance(data, dict):
             raise ValueError("top level is not an object")
         return data
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         print(f"warning: --settings {value!r} ignored ({exc.__class__.__name__}: {exc})",
               file=sys.stderr)
         return {}
@@ -552,8 +555,9 @@ def _read_ini(path: str) -> dict[str, dict[str, str]] | None:
     at line start or after whitespace starts a comment, JavaScript
     whitespace (a UTF-8 BOM included) is trimmed, `[profile name]`,
     `[sso-session name]` and `[services name]` (name optionally in matching
-    quotes) are keyed `prefix.name` and other sections by their literal
-    text, section names and keys are case-sensitive, the last duplicate key
+    quotes) are keyed `prefix.name`, any other `[word name]` section
+    (`[foo bar]`, `[Profile w]`) is dropped, and other sections are keyed
+    by their literal text, section names and keys are case-sensitive, the last duplicate key
     wins, a key with an empty value opens a sub-section whose following
     indented keys are stored as `sub.key`, and any other indented key is
     its own key. A [__proto__] or [profile __proto__] section voids the

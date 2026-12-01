@@ -400,6 +400,11 @@ def test_settings_flag_takes_inline_json_and_warns_on_bad_values():
         r = _cli(*base, "--settings", str(root / "missing.json"), "--settings", "{not json", env=env)
         assert r.returncode == 0 and r.stdout.strip() == "Tier: 4 (fable)", r
         assert r.stderr.count("warning: --settings") == 2, r
+        _write(root / "deep.json", "[" * 200000)
+        r = _cli(*base, "--settings", str(root / "deep.json"), "--settings", '{"a":' + "[" * 200000,
+                 env=env)
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 4 (fable)", r
+        assert r.stderr.count("warning: --settings") == 2 and "Traceback" not in r.stderr, r
 
 
 def test_nothing_allowed_with_floor_exits_3():

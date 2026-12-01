@@ -868,6 +868,8 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       ['nlquote', 'name:\n  "nlq"\ndescription: d\nmodel: haiku\n'],
       ['nlnumcont', 'name: nlnumcont\ndescription:\n  42\n  agents\nmodel: haiku\n'],
       ['contcmt', 'name: y7\n  more # c\ndescription: d\nmodel: haiku\n'],
+      ['nldqkey', 'name: nldqkey\ndescription:\n  "a\\"": b\nmodel: opus\n'],
+      ['nlsqkey', "name: nlsqkey\ndescription:\n  'a''' :\nmodel: opus\n"],
     ]) agentFile(projAgents, file, `---\n${head}---\n`);
     agentFile(userAgents, 'dashdesc', fm('dashdesc', 'haiku'));
     agentFile(projAgents, 'dashdesc', '---\nname: dashdesc\ndescription: - leading dash\nmodel: opus\n---\n');
@@ -960,6 +962,8 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       ['nlq', 1, 'a quoted name on the next indented line is unquoted'],
       ['nlnumcont', 1, 'a number continued past the next indented line is one string'],
       ['y7 more', 1, 'a comment is dropped from a continuation line'],
+      ['nldqkey', null, 'a double-quoted key on the next indented line is a mapping, not a string'],
+      ['nlsqkey', null, 'a single-quoted key on the next indented line is a mapping, not a string'],
       ['dashdesc', 1, 'a description: that is a - list item is skipped, so the user agent wins'],
       ['yamlok', 2, 'an indented quoted continuation, a list, a map and a block scalar are read'],
       ['quotedkey', 1, 'a quoted name key is read'],
