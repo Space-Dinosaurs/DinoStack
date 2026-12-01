@@ -7,7 +7,7 @@ Purpose: Rank a caller-supplied list of AI model IDs per dinostack
 
 Public API: ds-models [--json] [--suggest <role>] [--all-suggestions]
             [--models-from FILE] [model ...]
-            ds-models --resolve-tier N [--floor N] [--harness H]
+            ds-models --resolve-tier N [--floor N] [--harness H] [--provider P]
             [--available-models LIST] [--settings FILE|JSON]... [--project-dir DIR]
             [--json]
             resolves a requested tier to the highest allowed tier at or
@@ -54,9 +54,11 @@ Performance: Pure in-process scoring. <1 ms regardless of list length.
 from __future__ import annotations
 
 import argparse
+import configparser
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 from typing import Any
@@ -166,52 +168,169 @@ def _canon_id(entry: str) -> str:
     return re.sub(r"-v\d+$", "", re.split(r"[@:\[]", e)[0])
 
 
+def _placeable(model_id: str) -> bool:
+    """Whether an id names a family with an optional version (claude-fable,
+    claude-fable-5-1, claude-3-opus-20240229), so other ids can extend it. An
+    id such as claude-fable-latest names no version and is not modelled."""
+    return re.fullmatch(r"claude-(?:\d+(?:-\d+)*-)?(?:haiku|sonnet|opus|fable)(?:-\d+)*",
+                        _canon_id(model_id)) is not None
+
+
 def _covers(denied_id: str, model_id: str) -> bool:
-    """Whether a deniedModels id blocks `model_id`: the same version in any
-    spelling, plus later minors and dated ids of a no-minor id; an id ending
-    `-0` names the major version alone."""
+    """Whether a deniedModels id blocks `model_id`: the same id in any
+    spelling, plus, for a placeable id, later minors and dated ids of a
+    no-minor id; an id ending `-0` names the major version alone."""
     d, m = _canon_id(denied_id), _canon_id(model_id)
+    if m == d:
+        return True
+    if not _placeable(d):
+        return False
     if d.endswith("-0"):
         return re.fullmatch(re.escape(d[:-2]) + r"(-0)?(-\d{8})?", m) is not None
     return m == d or m.startswith(d + "-")
 
 
+def _one_version(denies: list[str]) -> bool:
+    """Whether the family's version denies all name the same single version
+    in any spelling: claude-fable-5-1, claude-fable-5-0, a dated id such as
+    claude-fable-5-20260101 or claude-3-opus-20240229. A deny naming more than
+    one version (claude-fable-5, claude-fable) or an id the resolver cannot
+    place (claude-fable-latest) is not one version."""
+    keys = set()
+    for d in denies:
+        c = _canon_id(d)
+        if not re.fullmatch(r"claude-[a-z]+-\d+-(?:\d{1,2}|\d{8})(?:-\d{8})?"
+                            r"|claude-\d+(?:-\d+)*-[a-z]+(?:-\d{8})?", c):
+            return False
+        keys.add(re.sub(r"-0$", "", re.sub(r"-\d{8}$", "", c)))
+    return len(keys) == 1
+
+
+PROVIDERS = ("anthropic", "anthropic-aws", "anthropic-google-cloud",
+             "bedrock", "mantle", "vertex", "foundry")
+SUBSTITUTING_PROVIDERS = ("anthropic", "anthropic-aws")
+
+# The model each family alias resolves to per provider, as Claude Code
+# documents it (code.claude.com/docs/en/model-config.md "Model aliases" table
+# and the Bedrock, Mantle and Agent Platform model ID formats; read
+# 2026-11-30). It tracks the docs and goes stale when an alias moves;
+# ANTHROPIC_DEFAULT_<FAMILY>_MODEL overrides it. Bedrock ids take a
+# cross-region inference-profile prefix (_bedrock_prefix). Fable resolves to
+# Fable 5 in Claude apps gateway sessions, which the resolver does not detect.
+_ALIAS_MODELS: dict[str, dict[str, str]] = {
+    "anthropic": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
+                  "haiku": "claude-haiku-5-5", "fable": "claude-fable-5-2"},
+    "anthropic-aws": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-4-6",
+                      "haiku": "claude-haiku-4-5", "fable": "claude-fable-5-2"},
+    "anthropic-google-cloud": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
+                               "haiku": "claude-haiku-4-5", "fable": "claude-fable-5-2"},
+    "bedrock": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-4-5",
+                "haiku": "claude-haiku-4-5", "fable": "claude-fable-5-2"},
+    "mantle": {"opus": "anthropic.claude-opus-5-5", "sonnet": "anthropic.claude-sonnet-5",
+               "haiku": "anthropic.claude-haiku-4-5", "fable": "anthropic.claude-fable-5-2"},
+    "vertex": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
+               "haiku": "claude-haiku-4-5@20251001", "fable": "claude-fable-5-2"},
+    "foundry": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
+                "haiku": "claude-haiku-4-5", "fable": "claude-fable-5-2"},
+}
+
+
+def _provider_prefix(model_id: str) -> str | None:
+    i = model_id.find("claude-")
+    return model_id[:i] if i >= 0 else None
+
+
+def _entry_matches(entry: str, model_id: str, match: str) -> bool:
+    """Whether an availableModels entry matches `model_id`. An entry equal to
+    the id always matches. Claude Code does not strip a provider prefix
+    (us.anthropic., anthropic.) or an Agent Platform @date, so otherwise the
+    entry must carry the same prefix, and the same @date when the id has one;
+    the version comparison is on the bare Anthropic id, where an undated id
+    and its dated form match under either matching mode."""
+    e, t = (x.strip().lower().removesuffix("[1m]") for x in (entry, model_id))
+    if e == t:
+        return True
+    pe = _provider_prefix(e)
+    if pe is None or pe != _provider_prefix(t):
+        return False
+    if "@" in t and "@" + t.split("@", 1)[1] not in e:
+        return False
+    ce, ct = _canon_id(e), _canon_id(t)
+    ce0, ct0 = (re.sub(r"-\d{8}$", "", x) for x in (ce, ct))
+    return (ct == ce or (ce0 == ct0 and (ce0 == ce or ct0 == ct))
+            or (match != "exact" and ct.startswith(ce + "-")))
+
+
+def _alias_targets(family: str, provider: str, pins: dict[str, str] | None,
+                   bedrock_prefix: str, overrides: set[str] | None) -> list[str]:
+    """The id `family`'s alias is checked against: the pin when set; else the
+    documented model, on Bedrock under the inference-profile prefix, or its
+    Anthropic id when a modelOverrides key maps that id (Claude Code checks
+    the allowlist against the Anthropic id, not the override value)."""
+    if (pins or {}).get(family):
+        return [pins[family]]
+    base = _ALIAS_MODELS[provider][family]
+    anthropic_id = _canon_id(base)
+    if any(re.sub(r"-\d{8}$", "", _canon_id(k)) == anthropic_id for k in overrides or ()):
+        return [anthropic_id]
+    return [f"{bedrock_prefix}.anthropic.{base}"] if provider == "bedrock" else [base]
+
+
 def _permits(model: str, allowlist: list[str] | None,
-             denied: list[str] | None = None) -> tuple[bool, list[str]]:
+             denied: list[str] | None = None, provider: str = "anthropic",
+             match: str = "prefix", pins: dict[str, str] | None = None,
+             bedrock_prefix: str = "us",
+             overrides: set[str] | None = None) -> tuple[bool, list[str]]:
     """Whether the allowlist and deniedModels permit `model`, plus the version
-    entries Claude Code substitutes from when the model is a family alias. An
-    entry naming a specific model in a family disables that family's wildcard
-    entry, and an alias then runs the newest permitted version of its family.
-    A denied family alias blocks the whole family. A denied version of the
-    family blocks the alias unless the allowlist names a version it does not
-    cover: the resolver cannot see which versions exist, so it never assumes
-    an unlisted one escapes the deny."""
+    entries Claude Code substitutes from when the model is a family alias.
+    An alias is permitted on every provider when an entry covers its usual
+    model (`pins`, else _ALIAS_MODELS) and no deny does: an entry equal to
+    the pin, its family entry, unless an entry naming a specific model in the
+    family disables that wildcard, or a version entry matching the usual
+    model id. A deny naming no version (claude-fable-latest) is not modelled. Only on the
+    Anthropic API and Claude Platform on AWS does Claude Code run a blocked
+    alias on the newest permitted version of its family: then any un-denied
+    version entry permits it, and with the family entry a deny of one version
+    (any other release stays permitted). Elsewhere a blocked alias falls back
+    to CLAUDE_CODE_SUBAGENT_MODEL or the main model."""
     m = model.lower()
     den = denied or []
     if m not in CLAUDE_TIER_MODELS.values():
         return allowlist is None or any(e.strip().lower() == m for e in allowlist), []
     if any(d.strip().lower() == m for d in den):
         return False, []
-    version_denied = any(_entry_family(d) == (m, True) for d in den)
+    targets = _alias_targets(m, provider, pins, bedrock_prefix, overrides)
     listed = [] if allowlist is None else [e for e in allowlist if _entry_family(e) == (m, True)]
+    wildcard = allowlist is None or (not listed and any(e.strip().lower() == m for e in allowlist))
+    candidates = list(allowlist or []) if (pins or {}).get(m) else listed
+    if (wildcard or any(_entry_matches(e, t, match) for e in candidates for t in targets)) \
+            and not any(_covers(d, targets[0]) for d in den):
+        return True, []
+    if provider not in SUBSTITUTING_PROVIDERS:
+        return False, []
     if listed:
         specific = [e for e in listed if not any(_covers(d, e) for d in den)]
         return bool(specific), specific
-    wildcard = allowlist is None or any(e.strip().lower() == m for e in allowlist)
-    return wildcard and not version_denied, []
+    return wildcard and _one_version([d for d in den if _entry_family(d) == (m, True)
+                                      and _placeable(d)]), []
 
 
 def resolve_tier(requested: int, tier_models: dict[int, str],
                  allowlist: list[str] | None = None,
                  floor: int | None = None, match: str = "prefix",
-                 denied: list[str] | None = None) -> dict[str, Any]:
+                 denied: list[str] | None = None,
+                 provider: str = "anthropic",
+                 pins: dict[str, str] | None = None,
+                 bedrock_prefix: str = "us",
+                 overrides: set[str] | None = None) -> dict[str, Any]:
     """Highest tier at or below `requested` whose model the provider has and
     the allowlist permits. Never resolves upward; a result below `floor`
     (or no result when a floor is set) is reported, not raised."""
     resolved, substitution = None, []
     for t in range(requested, 0, -1):
         if tier_models.get(t):
-            ok, substitution = _permits(tier_models[t], allowlist, denied)
+            ok, substitution = _permits(tier_models[t], allowlist, denied, provider, match, pins,
+                                        bedrock_prefix, overrides)
             if ok:
                 resolved = t
                 break
@@ -248,6 +367,37 @@ def _merge_lists(lists: list[list[str]]) -> list[str]:
     return out
 
 
+def _settings_docs(project_dir: Path, config_dir: Path, managed_dir: Path | None,
+                   flag_settings: list[dict] | None) -> tuple[list[dict], list[dict]]:
+    """(managed file documents, user/project/local/--settings documents)."""
+    if managed_dir is None:
+        managed_dir = Path(os.environ.get("DS_MODELS_MANAGED_SETTINGS_DIR") or MANAGED_DIR)
+    drop_dir = managed_dir / "managed-settings.d"
+    drop_ins = sorted(p for p in drop_dir.glob("*.json") if not p.name.startswith(".")) \
+        if drop_dir.is_dir() else []
+    managed = [_read_json(p) for p in (managed_dir / "managed-settings.json", *drop_ins)]
+    local = [_read_json(p) for p in (config_dir / "settings.json",
+                                     project_dir / ".claude" / "settings.json",
+                                     project_dir / ".claude" / "settings.local.json")]
+    return managed, local + list(flag_settings or [])
+
+
+def effective_model_overrides(project_dir: Path, config_dir: Path,
+                              managed_dir: Path | None = None,
+                              flag_settings: list[dict] | None = None,
+                              managed_only: bool = False) -> set[str]:
+    """The Anthropic model ids that modelOverrides maps; a key that is not
+    an Anthropic id (us.anthropic.claude-opus-5-5) is ignored, as Claude Code
+    ignores unknown keys. Only managed overrides apply when the managed file
+    sets availableModels, or with `managed_only` (an allowlist from MDM or
+    server-managed settings, passed as --available-models)."""
+    managed, local = _settings_docs(project_dir, config_dir, managed_dir, flag_settings)
+    if managed_only or any(d.get("availableModels") is not None for d in managed):
+        local = []
+    return {k for d in managed + local if isinstance(d.get("modelOverrides"), dict)
+            for k in d["modelOverrides"] if re.fullmatch(r"claude-[a-z0-9-]+", k)}
+
+
 def effective_allowlist(project_dir: Path, config_dir: Path,
                         managed_dir: Path | None = None,
                         flag_settings: list[dict] | None = None,
@@ -259,28 +409,26 @@ def effective_allowlist(project_dir: Path, config_dir: Path,
     The managed file source (managed-settings.json, then managed-settings.d
     drop-ins alphabetically, lists combined) is applied as-is when it sets
     availableModels; otherwise user, project, local and --settings lists are
-    concatenated and deduplicated. MDM and server-managed sources outrank the
-    file and cannot be read here: pass --available-models when they apply."""
-    def docs(paths) -> list[dict]:
-        return [_read_json(p) for p in paths]
-
-    if managed_dir is None:
-        managed_dir = Path(os.environ.get("DS_MODELS_MANAGED_SETTINGS_DIR") or MANAGED_DIR)
-
-    drop_dir = managed_dir / "managed-settings.d"
-    drop_ins = sorted(p for p in drop_dir.glob("*.json") if not p.name.startswith(".")) \
-        if drop_dir.is_dir() else []
-    managed = docs([managed_dir / "managed-settings.json", *drop_ins])
-    local = docs([config_dir / "settings.json",
-                  project_dir / ".claude" / "settings.json",
-                  project_dir / ".claude" / "settings.local.json"]) + list(flag_settings or [])
+    concatenated and deduplicated. Invalid managed values follow Claude Code:
+    a non-list availableModels is an empty allowlist, an availableModelsMatch
+    other than prefix/exact reads as exact, a non-list deniedModels blocks
+    nothing, and a non-string list entry is stripped. MDM and server-managed
+    sources outrank the file and cannot be read here: pass --available-models
+    when they apply."""
+    managed, local = _settings_docs(project_dir, config_dir, managed_dir, flag_settings)
 
     def lists(ds, key="availableModels") -> list[list[str]]:
-        return [[str(x) for x in d[key]] for d in ds if isinstance(d.get(key), list)]
+        return [[x for x in d[key] if isinstance(x, str)]
+                for d in ds if isinstance(d.get(key), list)]
 
     match = next((d["availableModelsMatch"] for d in reversed(managed)
-                  if isinstance(d.get("availableModelsMatch"), str)), "prefix")
+                  if d.get("availableModelsMatch") is not None), "prefix")
+    if match not in ("prefix", "exact"):
+        match = "exact"
     denied = _merge_lists(lists(managed, "deniedModels"))
+    if any(d.get("availableModels") is not None and not isinstance(d["availableModels"], list)
+           for d in managed):
+        return [], match, denied
     if lists(managed):
         return _merge_lists(lists(managed)), match, denied
     return (_merge_lists(lists(local)) if lists(local) else None), match, denied
@@ -347,6 +495,84 @@ def _tier_map(harness: str, project_dir: Path) -> dict[int, str] | None:
     return None
 
 
+# Claude Code's provider-selection variables, highest precedence first. The
+# docs rank Bedrock and Foundry above Claude Platform on AWS, and Bedrock,
+# Foundry and Claude Platform on AWS above Claude Models on Google Cloud,
+# which outranks Agent Platform; where they are silent (Mantle), a provider
+# without family-alias substitution ranks first.
+_PROVIDER_ENV = (("CLAUDE_CODE_USE_BEDROCK", "bedrock"), ("CLAUDE_CODE_USE_FOUNDRY", "foundry"),
+                 ("CLAUDE_CODE_USE_MANTLE", "mantle"),
+                 ("CLAUDE_CODE_USE_ANTHROPIC_AWS", "anthropic-aws"),
+                 ("CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "anthropic-google-cloud"),
+                 ("CLAUDE_CODE_USE_VERTEX", "vertex"))
+
+
+def _pins() -> dict[str, str]:
+    """ANTHROPIC_DEFAULT_<FAMILY>_MODEL values that are set."""
+    return {f: v for f in CLAUDE_TIER_MODELS.values()
+            if (v := os.environ.get(f"ANTHROPIC_DEFAULT_{f.upper()}_MODEL"))}
+
+
+def _read_ini(path: str) -> configparser.RawConfigParser | None:
+    """A shared AWS config or credentials file, parsed like the AWS SDKs read
+    it: full-line and whitespace-led inline # or ; comments, the last
+    duplicate key wins, an indented line continues the key above it (a
+    nested sub-section), section names case-sensitive. None unless it is a
+    regular UTF-8 file of at most 1 MiB that parses."""
+    try:
+        file = Path(os.path.expanduser(path))
+        info = file.stat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 1 << 20:
+            return None
+        parser = configparser.RawConfigParser(strict=False, inline_comment_prefixes=("#", ";"))
+        parser.read_string(file.read_bytes().decode("utf-8"))
+        return parser
+    except Exception:
+        return None
+
+
+def _aws_profile_regions() -> list[str]:
+    """`region` of the active AWS profile (AWS_PROFILE, else default) from
+    the shared credentials file (section [name]), then the shared config file
+    ([profile name]; for default, [default] over [profile default])."""
+    profile = os.environ.get("AWS_PROFILE") or "default"
+    sections = ["default", "profile default"] if profile == "default" else [f"profile {profile}"]
+    out = []
+    for path, names in (
+            (os.environ.get("AWS_SHARED_CREDENTIALS_FILE") or "~/.aws/credentials", [profile]),
+            (os.environ.get("AWS_CONFIG_FILE") or "~/.aws/config", sections)):
+        parser = _read_ini(path)
+        section = next((n for n in names if parser and parser.has_section(n)), None)
+        if section and parser and parser.has_option(section, "region"):
+            out.append(parser.get(section, "region"))
+    return out
+
+
+def _bedrock_prefix() -> str:
+    """The cross-region inference-profile prefix Claude Code prefers for its
+    Bedrock default models (amazon-bedrock.md "Cross-region inference
+    profile prefixes"). The region is the first region-shaped value of
+    AWS_REGION, AWS_DEFAULT_REGION and the active profile's region, else
+    us-east-1; GovCloud forces us-gov., else a valid
+    ANTHROPIC_BEDROCK_REGION_PREFIX wins, else the region's geography."""
+    region = next((v for v in (os.environ.get("AWS_REGION"), os.environ.get("AWS_DEFAULT_REGION"),
+                               *_aws_profile_regions())
+                   if v and re.fullmatch(r"[a-z]{2,}(?:-[a-z]+)+-\d+", v)), "us-east-1")
+    if region.startswith("us-gov-"):
+        return "us-gov"
+    preferred = os.environ.get("ANTHROPIC_BEDROCK_REGION_PREFIX")
+    if preferred in ("us", "eu", "apac", "jp", "au", "global"):
+        return preferred
+    return {"us": "us", "eu": "eu", "ap": "apac"}.get(region.split("-")[0], "global")
+
+
+def _detect_provider() -> str:
+    for var, provider in _PROVIDER_ENV:
+        if os.environ.get(var, "").lower() in ("1", "true", "yes", "on"):
+            return provider
+    return "anthropic"
+
+
 def _detect_harness() -> str | None:
     env = os.environ
     codex = bool(env.get("CODEX_THREAD_ID"))
@@ -375,17 +601,19 @@ def _cmd_resolve_tier(args: argparse.Namespace) -> int:
               file=sys.stderr)
         return 2
     project_dir = Path(args.project_dir) if args.project_dir else _project_root(Path.cwd())
-    match, denied = "prefix", None
+    match, denied, overrides = "prefix", None, set()
+    provider = args.provider or _detect_provider()
     if harness == "claude":
         tier_models: dict[int, str] | None = CLAUDE_TIER_MODELS
         if args.available_models is not None:
             allowlist = [x.strip() for x in args.available_models.split(",") if x.strip()]
-        else:
-            config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR")
-                              or os.path.expanduser("~/.claude"))
-            allowlist, match, denied = effective_allowlist(
-                project_dir, config_dir,
-                flag_settings=[_settings_flag(v) for v in args.settings])
+        config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"))
+        flags = [_settings_flag(v) for v in args.settings]
+        overrides = effective_model_overrides(project_dir, config_dir, flag_settings=flags,
+                                              managed_only=args.available_models is not None)
+        if args.available_models is None:
+            allowlist, match, denied = effective_allowlist(project_dir, config_dir,
+                                                           flag_settings=flags)
     else:
         tier_models = _tier_map(harness, project_dir)
         allowlist = None
@@ -397,7 +625,9 @@ def _cmd_resolve_tier(args: argparse.Namespace) -> int:
             "floor": args.floor, "below_floor": False,
         }
     else:
-        result = resolve_tier(args.resolve_tier, tier_models, allowlist, args.floor, match, denied)
+        result = resolve_tier(args.resolve_tier, tier_models, allowlist, args.floor, match, denied,
+                              provider, _pins(),
+                              _bedrock_prefix() if provider == "bedrock" else "us", overrides)
     if args.json:
         json.dump(result, sys.stdout, indent=2)
         sys.stdout.write("\n")
@@ -474,7 +704,28 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--all-suggestions", action="store_true",
                     help="print the full ranking for every role")
     ap.add_argument("--resolve-tier", type=int, choices=range(1, 5), metavar="N",
-                    help="resolve tier N to a model by the fallback rule")
+                    help="resolve tier N to a model by the fallback rule. Claude "
+                         "Code: an alias is allowed when an availableModels entry "
+                         "covers the model it resolves to on the provider (opus: Opus "
+                         "5.5 everywhere; a built-in table that tracks the Claude Code "
+                         "docs, overridden by ANTHROPIC_DEFAULT_<FAMILY>_MODEL) and no "
+                         "deniedModels entry does. On anthropic and anthropic-aws a "
+                         "blocked alias runs the newest permitted version, so any "
+                         "un-denied version entry (claude-opus-4-6) permits it, and a "
+                         "deny of one Fable version (claude-fable-5-2) leaves fable "
+                         "permitted while a broader one (claude-fable-5, claude-fable) "
+                         "steps fable down to opus unless an un-denied Fable version is "
+                         "allowlisted; elsewhere a blocked alias steps down. An entry "
+                         "equal to the pinned model always permits its alias. Other "
+                         "entries must carry the provider form of the alias's id: on "
+                         "mantle anthropic., on vertex the @date the id carries (haiku: "
+                         "claude-haiku-4-5@20251001), on bedrock the inference-profile "
+                         "prefix Claude Code uses (global.anthropic., us.anthropic., ...; "
+                         "from AWS_REGION, AWS_DEFAULT_REGION, the AWS profile region, "
+                         "else us-east-1); a modelOverrides key for the alias's model "
+                         "makes the bare Anthropic id the one matched; "
+                         "and a deniedModels id naming no version "
+                         "(claude-fable-latest) is not modelled and is ignored")
     ap.add_argument("--floor", type=int, choices=range(1, 5), metavar="N",
                     help="with --resolve-tier: exit 3 when the result is below tier N")
     ap.add_argument("--harness", choices=("claude", "codex", "gemini"),
@@ -489,6 +740,10 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--settings", metavar="FILE_OR_JSON", action="append", default=[],
                     help="with --resolve-tier: a value passed to claude --settings "
                          "(file path or inline JSON); repeatable")
+    ap.add_argument("--provider", choices=PROVIDERS,
+                    help="with --resolve-tier --harness claude: the Claude Code API "
+                         "provider (default: detected from CLAUDE_CODE_USE_* variables "
+                         "set to 1, true, yes or on, else anthropic)")
     ap.add_argument("--project-dir", metavar="DIR",
                     help="with --resolve-tier: project root "
                          "(default: nearest .git ancestor of cwd)")

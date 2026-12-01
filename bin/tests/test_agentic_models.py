@@ -29,6 +29,13 @@ Test groups:
       matching, malformed tier-map, harness detection and project root.
   20-24. tier-map fall-through, deniedModels matching, managed-only keys,
       --settings inline JSON and warnings, nothing allowed with a floor.
+  25-31. provider-scoped alias substitution, the one-Fable-version deny,
+      invalid managed values, CLAUDE_CONFIG_DIR, _canon_id spellings,
+      tier-map precedence and fall-through, no upward resolution.
+  32-36. documented alias models per provider, provider precedence, pinned
+      values, Bedrock/Mantle provider-form prefixes, unplaceable denies.
+  37. modelOverrides keys are matched by their Anthropic id.
+  38. AWS profile files parsed like the SDK; bad or blocking files never crash.
 
 Run with: python3 -m pytest bin/tests/test_agentic_models.py -x
        or: python3 bin/tests/test_agentic_models.py
@@ -183,9 +190,9 @@ def test_cli_positional_args_json():
     )
 
 
-def _cli(*args, env=None, cwd=None):
+def _cli(*args, env=None, cwd=None, timeout=None):
     return subprocess.run([sys.executable, str(_BIN_PATH), *args], capture_output=True,
-                          text=True, env=env, cwd=cwd, stdin=subprocess.DEVNULL)
+                          text=True, env=env, cwd=cwd, stdin=subprocess.DEVNULL, timeout=timeout)
 
 
 def _clean_env(tmp):
@@ -193,7 +200,12 @@ def _clean_env(tmp):
     real user site-packages visible, since the fake HOME would hide them."""
     import site
     env = {k: v for k, v in os.environ.items()
-           if k not in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")}
+           if k not in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID",
+                        "CLAUDE_CODE_SUBAGENT_MODEL", "AWS_REGION", "AWS_DEFAULT_REGION",
+                        "ANTHROPIC_BEDROCK_REGION_PREFIX", "AWS_PROFILE", "AWS_CONFIG_FILE",
+                        "AWS_SHARED_CREDENTIALS_FILE")
+           and not k.startswith("CLAUDE_CODE_USE_")
+           and not (k.startswith("ANTHROPIC_DEFAULT_") and k.endswith("_MODEL"))}
     env.update(HOME=str(tmp), CLAUDE_CONFIG_DIR=str(Path(tmp) / "cfg"),
                DS_MODELS_MANAGED_SETTINGS_DIR=str(Path(tmp) / "no-managed"),
                PYTHONUSERBASE=os.environ.get("PYTHONUSERBASE") or site.getuserbase())
@@ -208,6 +220,8 @@ def _yaml_in(env):
 def _skip_without_yaml(env):
     if not _yaml_in(env):
         import pytest
+        if os.environ.get("CI"):
+            pytest.fail("pyyaml not importable in CI - the python-bin-tests job must install it")
         pytest.skip("pyyaml is not importable by the CLI's interpreter")
 
 
@@ -337,7 +351,8 @@ def test_empty_or_absent_harness_section_falls_through_to_home_map():
 
 def test_denied_models_match_family_prefix_and_spellings():
     fable = _mod.CLAUDE_TIER_MODELS
-    for denied in (["fable"], ["claude-fable-5"], ["anthropic.claude-fable-5-1-v1:0"]):
+    for denied in (["fable"], ["claude-fable-5"],
+                   ["claude-fable-5-1", "claude-fable-5-2"]):
         r = _mod.resolve_tier(4, fable, None, denied=denied)
         assert r["model"] == "opus", (denied, r)
     r = _mod.resolve_tier(4, fable, ["claude-fable-5-1", "claude-fable-4-9", "opus"],
@@ -412,6 +427,401 @@ def test_harness_detection_fails_safe_and_project_root_walks_up():
         assert _cli("--resolve-tier", "4", env=env).returncode == 2
 
 
+def test_family_alias_substitution_only_where_claude_code_substitutes():
+    tiers = _mod.CLAUDE_TIER_MODELS
+    allow = ["claude-opus-4-6", "sonnet"]
+    for provider in ("bedrock", "mantle", "vertex", "foundry", "anthropic-google-cloud"):
+        r = _mod.resolve_tier(4, tiers, allow, provider=provider)
+        assert (r["model"], r["substitution"]) == ("sonnet", []), (provider, r)
+        assert _mod.resolve_tier(4, tiers, ["opus", "sonnet"], provider=provider)["model"] == "opus"
+    for provider, allow, tier, want in (
+            ("vertex", ["claude-opus-5-5", "sonnet"], 3, "opus"),
+            ("foundry", ["claude-opus-5-5", "claude-sonnet-5-5"], 3, "opus"),
+            ("anthropic-google-cloud", ["claude-opus-5", "claude-sonnet-5", "haiku"], 4, "opus"),
+            ("bedrock", ["us.anthropic.claude-opus-5-5", "sonnet"], 3, "opus"),
+            ("bedrock", ["claude-opus-5-5", "sonnet"], 3, "sonnet"),
+            ("mantle", ["anthropic.claude-sonnet-5", "haiku"], 2, "sonnet"),
+            ("vertex", ["claude-haiku-4-5"], 1, None),
+            ("vertex", ["claude-haiku-4-5@20251001"], 1, "haiku"),
+            ("vertex", ["claude-opus-4", "claude-opus-5-0", "sonnet"], 3, "sonnet"),
+            ("foundry", ["claude-haiku-5", "claude-sonnet-4-5"], 2, None),
+            ("anthropic-aws", ["claude-sonnet-4-6"], 2, "sonnet")):
+        r = _mod.resolve_tier(tier, tiers, allow, floor=1, provider=provider)
+        assert (r["model"], r["below_floor"]) == (want, want is None), (provider, allow, r)
+        assert r["substitution"] == [], (provider, allow, r)
+    r = _mod.resolve_tier(3, tiers, ["claude-opus-5", "sonnet"], provider="vertex", match="exact")
+    assert r["model"] == "sonnet", r
+    r = _mod.resolve_tier(3, tiers, ["claude-opus-5-5-20260101", "sonnet"], provider="vertex",
+                          match="exact")
+    assert r["model"] == "opus", r
+    r = _mod.resolve_tier(3, tiers, ["claude-opus-5", "sonnet"], provider="vertex",
+                          denied=["claude-opus-5-5"])
+    assert r["model"] == "sonnet", r
+    pins = {"opus": "claude-opus-4-8"}
+    assert _mod.resolve_tier(3, tiers, ["claude-opus-4"], provider="foundry", pins=pins)["model"] == "opus"
+    assert _mod.resolve_tier(3, tiers, ["claude-opus-5"], provider="foundry", pins=pins)["model"] is None
+    base = ("--resolve-tier", "4", "--harness", "claude", "--available-models",
+            "claude-opus-4-6,sonnet")
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        env = _clean_env(Path(tmp))
+        assert "newest permitted opus" in _cli(*base, env=env).stdout
+        for var in ("CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
+                    "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE",
+                    "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD"):
+            r = _cli(*base, env={**env, var: "1"})
+            assert r.stdout.strip() == "Tier: 4 (resolved: sonnet - fable not allowed)", (var, r)
+        r = _cli(*base, env={**env, "CLAUDE_CODE_USE_ANTHROPIC_AWS": "1"})
+        assert "newest permitted opus" in r.stdout, r
+        r = _cli(*base, env={**env, "CLAUDE_CODE_USE_ANTHROPIC_AWS": "1",
+                             "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD": "1"})
+        assert "newest permitted opus" in r.stdout, r
+        r = _cli(*base, env={**env, "CLAUDE_CODE_USE_ANTHROPIC_AWS": "1",
+                             "CLAUDE_CODE_USE_BEDROCK": "1"})
+        assert "sonnet" in r.stdout and "opus" not in r.stdout, r
+        for off in ("", "0", "false", "no", "off"):
+            r = _cli(*base, env={**env, "CLAUDE_CODE_USE_VERTEX": off})
+            assert "newest permitted opus" in r.stdout, (off, r)
+        for on in ("TRUE", "yes", "On"):
+            r = _cli(*base, env={**env, "CLAUDE_CODE_USE_BEDROCK": on})
+            assert "resolved: sonnet" in r.stdout, (on, r)
+        r = _cli("--resolve-tier", "3", "--floor", "3", "--harness", "claude", "--provider",
+                 "vertex", "--available-models", "claude-opus-5-5,sonnet", env=env)
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 3 (opus)", r
+        r = _cli("--resolve-tier", "3", "--harness", "claude", "--provider", "foundry",
+                 "--available-models", "claude-opus-4-8,sonnet",
+                 env={**env, "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-8"})
+        assert r.stdout.strip() == "Tier: 3 (opus)", r
+        r = _cli(*base, "--provider", "bedrock", env=env)
+        assert "resolved: sonnet" in r.stdout, r
+        r = _cli(*base, "--provider", "anthropic", env={**env, "CLAUDE_CODE_USE_BEDROCK": "1"})
+        assert "newest permitted opus" in r.stdout, r
+
+
+def test_single_fable_version_deny_step_down():
+    fable = _mod.CLAUDE_TIER_MODELS
+    for denied in (["claude-fable-5-2"], ["anthropic.claude-fable-5-2-v1:0", "claude-fable-5-2"],
+                   ["claude-fable-5-2", "claude-fable-5-2-20260101"]):
+        r = _mod.resolve_tier(4, fable, None, denied=denied)
+        assert (r["model"], r["substitution"]) == ("fable", []), (denied, r)
+        assert _mod.resolve_tier(4, fable, ["fable", "opus"], denied=denied)["model"] == "fable"
+        r = _mod.resolve_tier(4, fable, None, denied=denied, provider="bedrock")
+        assert r["model"] == "opus", (denied, r)
+    for denied in (["claude-fable-5-1"], ["claude-fable-5-0"],
+                   ["claude-fable-5-20260101", "claude-fable-5-0"]):
+        for provider in ("anthropic", "bedrock"):
+            r = _mod.resolve_tier(4, fable, None, denied=denied, provider=provider)
+            assert r["model"] == "fable", (denied, provider, r)
+    for denied in (["claude-fable"], ["claude-fable-5"],
+                   ["claude-fable-5-1", "claude-fable-5-2"]):
+        assert _mod.resolve_tier(4, fable, None, denied=denied)["model"] == "opus", denied
+    assert _mod.resolve_tier(4, fable, ["opus"], denied=["claude-fable-5-1"])["model"] == "opus"
+    r = _mod.resolve_tier(4, fable, None, denied=["claude-fable-5-0", "claude-fable-5-20260101"],
+                          pins={"fable": "claude-fable-5"})
+    assert r["model"] == "fable", r
+    old = {"opus": "claude-3-opus-20240229"}
+    r = _mod.resolve_tier(3, fable, None, denied=["claude-3-opus-20240229"], pins=old)
+    assert r["model"] == "opus", r
+    r = _mod.resolve_tier(3, fable, None, denied=["claude-3-opus"], pins=old, provider="vertex")
+    assert r["model"] == "sonnet", r
+    r = _cli("--help")
+    tier_help = " ".join(r.stdout.split("--resolve-tier N", 2)[2].split("--floor N")[0].split())
+    assert "claude-fable-5-2" in tier_help and "steps fable down to opus" in tier_help, r
+    assert "ANTHROPIC_DEFAULT_<FAMILY>_MODEL" in tier_help and "tracks the Claude Code docs" in tier_help, r
+
+
+def test_invalid_managed_values_follow_claude_code():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _write(root / "cfg" / "settings.json", {"availableModels": ["fable"]})
+        _write(root / "m" / "managed-settings.json",
+               {"availableModels": "opus", "availableModelsMatch": "fuzzy",
+                "deniedModels": "opus"})
+        allow, match, denied = _allow(root, managed=root / "m")
+        assert (allow, match, denied) == ([], "exact", []), (allow, match, denied)
+        r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow, floor=1, match=match, denied=denied)
+        assert (r["resolved_tier"], r["below_floor"]) == (None, True), r
+        _write(root / "m" / "managed-settings.json",
+               {"availableModels": ["sonnet", 7], "availableModelsMatch": None,
+                "deniedModels": [3, "haiku"]})
+        _write(root / "m" / "managed-settings.d" / "10-a.json", {"availableModels": None})
+        assert _allow(root, managed=root / "m") == (["sonnet"], "prefix", ["haiku"])
+        _write(root / "m" / "managed-settings.d" / "20-b.json", {"availableModelsMatch": 5})
+        assert _allow(root, managed=root / "m")[1] == "exact"
+        (root / "m" / "managed-settings.d" / "20-b.json").unlink()
+        _write(root / "m" / "managed-settings.d" / "10-a.json", {"availableModels": {"x": 1}})
+        assert _allow(root, managed=root / "m")[0] == []
+
+
+def test_claude_config_dir_is_the_user_settings_dir():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _write(root / "cfg" / "settings.json", {"availableModels": ["sonnet"]})
+        _write(root / ".claude" / "settings.json", {"availableModels": ["opus"]})
+        r = _cli("--resolve-tier", "4", "--harness", "claude", "--project-dir", str(root / "proj"),
+                 env=_clean_env(root))
+        assert r.stdout.strip() == "Tier: 4 (resolved: sonnet - fable not allowed)", r
+
+
+def test_canon_id_strips_provider_prefix_and_suffixes():
+    for spelling in ("us.anthropic.claude-opus-5-5-v1:0", "claude-opus-5-5@20260101",
+                     "anthropic.claude-opus-5-5-v2", "claude-opus-5-5[1m]", "Claude-Opus-5-5"):
+        assert _mod._canon_id(spelling) == "claude-opus-5-5", spelling
+    assert _mod._covers("claude-opus-5-0", "anthropic.claude-opus-5-v1:0")
+    assert _mod._covers("claude-opus-5-0", "claude-opus-5@20260101")
+
+
+def test_tier_map_project_wins_and_malformed_project_falls_through():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        env = _clean_env(root)
+        _skip_without_yaml(env)
+        _write(root / ".agentic" / "tier-map.yml", "codex:\n  tiers:\n    3: home-max\n")
+        _write(root / "proj" / ".agentic" / "tier-map.yml", "codex:\n  tiers:\n    3: proj-max\n")
+        args = ("--resolve-tier", "3", "--harness", "codex", "--project-dir", str(root / "proj"))
+        assert _cli(*args, env=env).stdout.strip() == "Tier: 3 (proj-max)"
+        _write(root / "proj" / ".agentic" / "tier-map.yml", "codex: [unclosed\n  tiers: {")
+        r = _cli(*args, env=env)
+        assert r.stdout.strip() == "Tier: 3 (home-max)" and "treated as no tier map" in r.stderr, r
+
+
+def test_never_resolves_upward_once_lower_tiers_are_exhausted():
+    r = _mod.resolve_tier(3, {4: "d"}, floor=1)
+    assert (r["resolved_tier"], r["model"], r["below_floor"]) == (None, None, True), r
+    r = _cli("--resolve-tier", "3", "--harness", "claude", "--available-models", "fable")
+    assert r.returncode == 0 and r.stdout.strip() == "Tier: 3 (resolved: none - opus not allowed)", r
+
+
+_DOC_ALIAS_MODELS = {
+    # code.claude.com/docs/en/model-config.md "Model aliases", read 2026-11-30.
+    "anthropic": ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"),
+    "anthropic-aws": ("claude-opus-5-5", "claude-sonnet-4-6", "claude-haiku-4-5", "claude-fable-5-2"),
+    "anthropic-google-cloud": ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5",
+                               "claude-fable-5-2"),
+    "bedrock": ("global.anthropic.claude-opus-5-5", "global.anthropic.claude-sonnet-4-5",
+                "global.anthropic.claude-haiku-4-5", "global.anthropic.claude-fable-5-2"),
+    "mantle": ("anthropic.claude-opus-5-5", "anthropic.claude-sonnet-5",
+               "anthropic.claude-haiku-4-5", "anthropic.claude-fable-5-2"),
+    "vertex": ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5@20251001",
+               "claude-fable-5-2"),
+    "foundry": ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5", "claude-fable-5-2"),
+}
+
+
+def test_each_alias_resolves_to_its_documented_model():
+    assert set(_DOC_ALIAS_MODELS) == set(_mod.PROVIDERS)
+    for provider, ids in _DOC_ALIAS_MODELS.items():
+        for tier, family, model_id in zip((3, 2, 1, 4), ("opus", "sonnet", "haiku", "fable"), ids):
+            r = _mod.resolve_tier(tier, _mod.CLAUDE_TIER_MODELS, [model_id], match="exact",
+                                  provider=provider, bedrock_prefix="global")
+            assert (r["model"], r["substitution"]) == (family, []), (provider, model_id, r)
+
+
+def test_provider_precedence_pairs():
+    from unittest import mock
+    for env, want in (({"CLAUDE_CODE_USE_FOUNDRY": "1", "CLAUDE_CODE_USE_ANTHROPIC_AWS": "1"}, "foundry"),
+                      ({"CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD": "1", "CLAUDE_CODE_USE_VERTEX": "1"},
+                       "anthropic-google-cloud"),
+                      ({"CLAUDE_CODE_USE_BEDROCK": "1", "CLAUDE_CODE_USE_MANTLE": "1"}, "bedrock"),
+                      ({"CLAUDE_CODE_USE_ANTHROPIC_AWS": "1",
+                        "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD": "1"}, "anthropic-aws"),
+                      ({}, "anthropic")):
+        with mock.patch.dict(os.environ, env, clear=True):
+            assert _mod._detect_provider() == want, env
+
+
+def test_pinned_value_listed_permits_its_alias():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        pin = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+        _write(root / "m" / "managed-settings.json",
+               {"availableModels": [pin], "availableModelsMatch": "exact"})
+        env = {**_clean_env(root), "DS_MODELS_MANAGED_SETTINGS_DIR": str(root / "m"),
+               "ANTHROPIC_DEFAULT_SONNET_MODEL": pin}
+        args = ("--resolve-tier", "2", "--floor", "2", "--harness", "claude", "--provider", "bedrock",
+                "--project-dir", str(root / "proj"))
+        r = _cli(*args, env=env)
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 2 (sonnet)", r
+        env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = "us.anthropic.claude-sonnet-4-6"
+        assert _cli(*args, env=env).returncode == 3
+        r = _cli("--resolve-tier", "3", "--floor", "3", "--harness", "claude", "--provider",
+                 "foundry", "--available-models", "my-opus-deploy,sonnet",
+                 env={**_clean_env(root), "ANTHROPIC_DEFAULT_OPUS_MODEL": "my-opus-deploy"})
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 3 (opus)", r
+    pins = {"opus": "claude-opus-4-5"}
+    r = _mod.resolve_tier(3, _mod.CLAUDE_TIER_MODELS, ["claude-opus-4-5-20251101"], match="exact",
+                          provider="vertex", pins=pins)
+    assert r["model"] == "opus", r
+    r = _mod.resolve_tier(3, _mod.CLAUDE_TIER_MODELS, ["claude-opus-4-5"], match="exact",
+                          provider="vertex", pins={"opus": "claude-opus-4-5-20251101"})
+    assert r["model"] == "opus", r
+    for allow, pin, match in ((["claude-opus-4-5-20251101"], "claude-opus-4-5-20250101", "exact"),
+                              (["claude"], "claude-opus-4-8", "prefix")):
+        r = _mod.resolve_tier(3, _mod.CLAUDE_TIER_MODELS, allow + ["sonnet"], match=match,
+                              provider="vertex", pins={"opus": pin})
+        assert r["model"] == "sonnet", (allow, pin, r)
+    r = _mod.resolve_tier(3, _mod.CLAUDE_TIER_MODELS, ["my-opus-deploy"], provider="foundry",
+                          pins={"opus": "my-opus-deploy[1m]"})
+    assert r["model"] == "opus", r
+
+
+def test_provider_form_entries_need_the_resolved_prefix():
+    tiers = _mod.CLAUDE_TIER_MODELS
+    for allow, prefix, want in ((["anthropic.claude-opus-5-5"], "us", "sonnet"),
+                                (["xx.anthropic.claude-opus-5-5"], "us", "sonnet"),
+                                (["eu.anthropic.claude-opus-5-5"], "us", "sonnet"),
+                                (["eu.anthropic.claude-opus-5-5"], "eu", "opus"),
+                                (["US.Anthropic.Claude-Opus-5-5"], "us", "opus")):
+        r = _mod.resolve_tier(3, tiers, allow + ["sonnet"], provider="bedrock", bedrock_prefix=prefix)
+        assert r["model"] == want, (allow, prefix, r)
+    assert _mod.resolve_tier(3, tiers, ["us.anthropic.claude-opus-5-5"],
+                             provider="bedrock")["model"] == "opus"
+    r = _mod.resolve_tier(3, tiers, ["my-opus-deploy"], provider="foundry",
+                          pins={"opus": "My-Opus-Deploy"})
+    assert r["model"] == "opus", r
+    for allow, want in ((["us.anthropic.claude-opus-5-5"], "sonnet"),
+                        (["anthropic.claude-opus-5-5"], "opus")):
+        assert _mod.resolve_tier(3, tiers, allow + ["sonnet"], provider="mantle")["model"] == want
+    import tempfile
+    from unittest import mock
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _write(root / "credentials", "[default]\nregion = eu.west\n[work]\nregion=ap-south-1\n")
+        _write(root / "config", "[default]\nregion = eu-north-1\n[profile work]\nregion = ca-west-1\n"
+                                "[profile gov]\nregion = us-gov-east-1\n")
+        files = {"HOME": str(root / "nohome"), "AWS_SHARED_CREDENTIALS_FILE": str(root / "credentials"),
+                 "AWS_CONFIG_FILE": str(root / "config")}
+        none = {"HOME": str(root / "nohome")}
+        for env, want in (({"AWS_REGION": "eu-west-1"}, "eu"),
+                          ({"AWS_DEFAULT_REGION": "ap-south-1"}, "apac"),
+                          ({"AWS_REGION": "ca-central-1"}, "global"),
+                          ({"AWS_REGION": "us-east-1", "ANTHROPIC_BEDROCK_REGION_PREFIX": "global"},
+                           "global"),
+                          ({"AWS_REGION": "us-east-1", "ANTHROPIC_BEDROCK_REGION_PREFIX": "mars"}, "us"),
+                          ({"AWS_REGION": "us-gov-west-1", "ANTHROPIC_BEDROCK_REGION_PREFIX": "global"},
+                           "us-gov"),
+                          ({"AWS_REGION": "not/a region", "AWS_DEFAULT_REGION": "eu-north-1"}, "eu"),
+                          ({**files}, "eu"),
+                          ({**files, "AWS_PROFILE": "work"}, "apac"),
+                          ({**files, "AWS_PROFILE": "gov", "ANTHROPIC_BEDROCK_REGION_PREFIX": "global"},
+                           "us-gov"),
+                          ({**files, "AWS_REGION": "ca-central-1"}, "global"),
+                          ({**none}, "us"),
+                          ({**none, "ANTHROPIC_BEDROCK_REGION_PREFIX": "jp"}, "jp")):
+            with mock.patch.dict(os.environ, {"HOME": str(root / "nohome"), **env}, clear=True):
+                assert _mod._bedrock_prefix() == want, env
+        (root / "nohome" / ".aws").mkdir(parents=True)
+        _write(root / "nohome" / ".aws" / "config", "[default]\nregion = eu-west-3\n")
+        with mock.patch.dict(os.environ, {"HOME": str(root / "nohome")}, clear=True):
+            assert _mod._bedrock_prefix() == "eu"
+        base = ("--resolve-tier", "3", "--harness", "claude", "--provider", "bedrock",
+                "--available-models", "eu.anthropic.claude-opus-5-5,sonnet")
+        env = _clean_env(root)
+        assert _cli(*base, env={**env, "AWS_REGION": "us-east-1"}).stdout.strip() == \
+            "Tier: 3 (resolved: sonnet - opus not allowed)"
+        assert _cli(*base, env={**env, "AWS_REGION": "eu-west-1"}).stdout.strip() == "Tier: 3 (opus)"
+        assert _cli(*base, env=env).stdout.strip() == "Tier: 3 (resolved: sonnet - opus not allowed)"
+        r = _cli(*base[:-1], "us.anthropic.claude-opus-5-5,sonnet", env=env)
+        assert r.stdout.strip() == "Tier: 3 (opus)", r
+
+
+def test_model_overrides_check_the_anthropic_id():
+    tiers = _mod.CLAUDE_TIER_MODELS
+    over = {"claude-opus-5-5"}
+    for provider in ("bedrock", "mantle"):
+        assert _mod.resolve_tier(3, tiers, ["claude-opus-5-5", "sonnet"], provider=provider,
+                                 overrides=over)["model"] == "opus", provider
+        assert _mod.resolve_tier(3, tiers, ["claude-opus-5-5", "sonnet"],
+                                 provider=provider)["model"] == "sonnet", provider
+    assert _mod.resolve_tier(1, tiers, ["claude-haiku-4-5"], provider="vertex",
+                             overrides={"claude-haiku-4-5-20251001"})["model"] == "haiku"
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        arn = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/opus"
+        project = root / "proj" / ".claude" / "settings.json"
+        _write(root / "cfg" / "settings.json", {"modelOverrides": ["claude-opus-5-5"]})
+        env = {**_clean_env(root), "DS_MODELS_MANAGED_SETTINGS_DIR": str(root / "m")}
+        flag = ("--resolve-tier", "3", "--harness", "claude", "--provider", "bedrock",
+                "--project-dir", str(root / "proj"))
+        listed = flag + ("--available-models", "claude-opus-5-5,sonnet")
+        settings_list = '{"availableModels": ["claude-opus-5-5", "sonnet"]}'
+        opus, sonnet = "Tier: 3 (opus)", "Tier: 3 (resolved: sonnet - opus not allowed)"
+        _write(project, {"modelOverrides": {"claude-opus-5-5": arn}})
+        assert _cli(*flag, "--settings", settings_list, env=env).stdout.strip() == opus
+        assert _cli(*listed, env=env).stdout.strip() == sonnet
+        _write(project, {"modelOverrides": {"us.anthropic.claude-opus-5-5": arn}})
+        assert _cli(*flag, "--settings", settings_list, env=env).stdout.strip() == sonnet
+        _write(project, {"modelOverrides": {"claude-opus-5-5": arn}})
+        _write(root / "m" / "managed-settings.json", {"availableModels": None})
+        assert _cli(*flag, "--settings", settings_list, env=env).stdout.strip() == opus
+        _write(root / "m" / "managed-settings.json", {"availableModels": ["claude-opus-5-5", "sonnet"]})
+        assert _cli(*flag, env=env).stdout.strip() == sonnet
+        _write(root / "m" / "managed-settings.d" / "10-o.json",
+               {"modelOverrides": {"claude-opus-5-5": arn}})
+        assert _cli(*flag, env=env).stdout.strip() == opus
+        assert _cli(*listed, env=env).stdout.strip() == opus
+
+
+def test_aws_profile_files_parse_like_the_sdk_and_never_block():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        env = _clean_env(root)
+        config = root / "aws-config"
+        args = ("--resolve-tier", "3", "--harness", "claude", "--provider", "bedrock",
+                "--available-models")
+
+        def prefix_for(text, profile=None):
+            _write(config, text)
+            e = {**env, "AWS_CONFIG_FILE": str(config), **({"AWS_PROFILE": profile} if profile else {})}
+            for pre in ("us", "eu", "global"):
+                r = _cli(*args, f"{pre}.anthropic.claude-opus-5-5,sonnet", env=e)
+                assert r.returncode == 0 and "Traceback" not in r.stderr, r
+                if r.stdout.strip() == "Tier: 3 (opus)":
+                    return pre
+            return None
+
+        assert prefix_for("[default]\nregion = eu-west-1 # work\n") == "eu"
+        assert prefix_for("[default]\nregion = eu-west-1 ; work\n") == "eu"
+        assert prefix_for("[default]\nregion = us-east-1\nregion = eu-west-1\n") == "eu"
+        assert prefix_for("[profile default]\nregion = eu-west-1\n") == "eu"
+        assert prefix_for("[profile default]\nregion = us-west-2\n[default]\nregion = eu-west-1\n") == "eu"
+        assert prefix_for("[default]\ns3 =\n  region = eu-west-1\n") == "us"
+        assert prefix_for("[Default]\nregion = eu-west-1\n") == "us"
+        assert prefix_for("[work]\nregion = eu-west-1\n", profile="work") == "us"
+        assert prefix_for("[default]\nregion = eusc-de-east-1\n") == "global"
+        assert prefix_for("[default]\nregion = eu.west\n") == "us"
+        assert prefix_for("[default]\nregion = eu-west-1\n#" + "x" * (1 << 20) + "\n") == "us"
+        config.write_bytes(b"[default]\nregion = eu-west-1\n\xff\xfe\n")
+        for provider in ("anthropic", "bedrock"):
+            r = _cli("--resolve-tier", "3", "--harness", "claude", "--provider", provider,
+                     env={**env, "AWS_CONFIG_FILE": str(config)})
+            assert r.returncode == 0 and "Traceback" not in r.stderr, (provider, r)
+        config.unlink()
+        os.mkfifo(config)
+        r = _cli(*args, "us.anthropic.claude-opus-5-5,sonnet",
+                 env={**env, "AWS_CONFIG_FILE": str(config)}, timeout=20)
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 3 (opus)", r
+
+
+def test_unplaceable_deny_is_ignored():
+    fable = _mod.CLAUDE_TIER_MODELS
+    for denied in (["claude-fable-latest"], ["claude-fable-5-2"],
+                   ["claude-fable-latest", "claude-fable-5-2"]):
+        assert _mod.resolve_tier(4, fable, None, denied=denied)["model"] == "fable", denied
+    assert _mod.resolve_tier(4, fable, None, denied=["claude-fable-latest"],
+                             provider="bedrock")["model"] == "fable"
+    assert not _mod._covers("claude-fable-latest", "claude-fable-latest-5")
+    assert _mod._covers("my-opus-deploy", "my-opus-deploy")
+    r = _cli("--help")
+    assert "claude-fable-latest" in " ".join(r.stdout.split()).replace("- ", "-"), r
+
+
 def main() -> int:
     failures = 0
     tests = [
@@ -439,6 +849,20 @@ def main() -> int:
         test_managed_only_keys_ignored_in_other_scopes,
         test_settings_flag_takes_inline_json_and_warns_on_bad_values,
         test_nothing_allowed_with_floor_exits_3,
+        test_family_alias_substitution_only_where_claude_code_substitutes,
+        test_single_fable_version_deny_step_down,
+        test_invalid_managed_values_follow_claude_code,
+        test_claude_config_dir_is_the_user_settings_dir,
+        test_canon_id_strips_provider_prefix_and_suffixes,
+        test_tier_map_project_wins_and_malformed_project_falls_through,
+        test_never_resolves_upward_once_lower_tiers_are_exhausted,
+        test_each_alias_resolves_to_its_documented_model,
+        test_provider_precedence_pairs,
+        test_pinned_value_listed_permits_its_alias,
+        test_provider_form_entries_need_the_resolved_prefix,
+        test_unplaceable_deny_is_ignored,
+        test_model_overrides_check_the_anthropic_id,
+        test_aws_profile_files_parse_like_the_sdk_and_never_block,
     ]
     for t in tests:
         try:
