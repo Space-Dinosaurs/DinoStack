@@ -63,11 +63,13 @@
  *     exceeds 256 characters; a name may contain spaces. Known gaps, all
  *     in frontmatterFields: frontmatter that is not valid YAML is not
  *     detected, so a file Claude Code skips for that reason can still
- *     supply a model here; a quoted value is read from its first line
- *     only; a block scalar reads as its indicator, so a block-scalar name
- *     never matches the name Claude Code reads and an empty block-scalar
- *     description counts as present; a `[`/`{` value that does not close at the end of its line
- *     is read as a string. null when no agent matches or it has no string
+ *     supply a model here; a quoted value, on the key's line or the next
+ *     indented one, is read from its first line only; a block scalar reads
+ *     as a plain value continued from its indicator onto its content lines
+ *     (`|` then `text` reads `| text`), so a block-scalar name never
+ *     matches the name Claude Code reads and
+ *     an empty block-scalar description counts as present; a `[`/`{` value
+ *     that does not close at the end of its line is read as a string. null when no agent matches or it has no string
  *     `model:`.
  *
  * Upstream deps: Node built-ins (fs, path); ./repo-root.js
@@ -226,22 +228,27 @@ function isFlowCollection(text) {
   return false;
 }
 
+function dropComment(text) {
+  const comment = text.search(/[ \t]#/);
+  return (comment === -1 ? text : text.slice(0, comment)).trim();
+}
+
 // The string a field's value resolves to, or null when it is absent, empty,
 // null, a boolean, a number, a list or a mapping under the YAML 1.2 core
 // schema. more holds the trimmed lines indented deeper than the key that
-// follow it (comment lines dropped): an empty value reads from them, and a
-// plain value continued on them is one string. A block scalar reads as its
-// indicator (`|`, `>-`).
+// follow it (comment lines dropped): an empty value reads its first line by
+// these same rules, and a plain value continued on them is one string, with
+// a ` #` comment dropped from each line. A block scalar reads as a plain
+// value continued from its indicator (`|`, `>-`) onto its content lines.
 function scalarOf(rest, more) {
   if (rest === '' || rest[0] === '#') {
-    if (!more.length || more[0] === '-' || more[0].startsWith('- ') || MAPPING_KEY_RE.test(more[0])) return null;
-    return more.join(' ');
+    if (!more.length || MAPPING_KEY_RE.test(more[0])) return null;
+    return scalarOf(more[0], more.slice(1));
   }
   if (rest[0] === '"' || rest[0] === "'") return unquote(rest);
-  const comment = rest.search(/[ \t]#/);
-  const plain = (comment === -1 ? rest : rest.slice(0, comment)).trim();
+  const plain = dropComment(rest);
   if (plain === '-' || plain.startsWith('- ')) return null;
-  if (more.length) return [plain, ...more].join(' ');
+  if (more.length) return [plain, ...more.map(dropComment)].join(' ');
   return YAML_NULL_RE.test(plain) || YAML_NON_STRING_RE.test(plain) || isFlowCollection(plain) ? null : plain;
 }
 

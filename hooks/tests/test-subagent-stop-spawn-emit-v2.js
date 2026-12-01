@@ -862,6 +862,12 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       ['nulldesc', 'name: nulldesc\ndescription: null\nmodel: opus\n'],
       ['hashonly', 'name: hashonly\ndescription: #only comment\nmodel: opus\n'],
       ['cmtonly', 'name: cmtonly\ndescription:\n  # c\nmodel: opus\n'],
+      ['nlnull', 'name: nlnull\ndescription:\n  null\nmodel: opus\n'],
+      ['nlnum', 'name: nlnum\ndescription:\n  42\nmodel: opus\n'],
+      ['nlflow', 'name: nlflow\ndescription:\n  [a, b]\nmodel: opus\n'],
+      ['nlquote', 'name:\n  "nlq"\ndescription: d\nmodel: haiku\n'],
+      ['nlnumcont', 'name: nlnumcont\ndescription:\n  42\n  agents\nmodel: haiku\n'],
+      ['contcmt', 'name: y7\n  more # c\ndescription: d\nmodel: haiku\n'],
     ]) agentFile(projAgents, file, `---\n${head}---\n`);
     agentFile(userAgents, 'dashdesc', fm('dashdesc', 'haiku'));
     agentFile(projAgents, 'dashdesc', '---\nname: dashdesc\ndescription: - leading dash\nmodel: opus\n---\n');
@@ -948,6 +954,12 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       ['nulldesc', null, 'a null description: is null'],
       ['hashonly', null, 'a description: holding only a comment is empty'],
       ['cmtonly', null, 'an empty description: followed only by an indented comment is empty'],
+      ['nlnull', null, 'a null description: on the next indented line is null'],
+      ['nlnum', null, 'a number description: on the next indented line is not a string'],
+      ['nlflow', null, 'a flow sequence description: on the next indented line is not a string'],
+      ['nlq', 1, 'a quoted name on the next indented line is unquoted'],
+      ['nlnumcont', 1, 'a number continued past the next indented line is one string'],
+      ['y7 more', 1, 'a comment is dropped from a continuation line'],
       ['dashdesc', 1, 'a description: that is a - list item is skipped, so the user agent wins'],
       ['yamlok', 2, 'an indented quoted continuation, a list, a map and a block scalar are read'],
       ['quotedkey', 1, 'a quoted name key is read'],

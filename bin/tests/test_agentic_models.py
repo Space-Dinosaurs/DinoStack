@@ -777,7 +777,7 @@ def test_aws_profile_files_parse_like_the_sdk_and_never_block():
                 "--available-models")
 
         def prefix_for(text, profile=None):
-            _write(config, text)
+            config.write_bytes(text.encode())
             e = {**env, "AWS_CONFIG_FILE": str(config), **({"AWS_PROFILE": profile} if profile else {})}
             for pre in ("us", "eu", "global"):
                 r = _cli(*args, f"{pre}.anthropic.claude-opus-5-5,sonnet", env=e)
@@ -790,7 +790,12 @@ def test_aws_profile_files_parse_like_the_sdk_and_never_block():
         assert prefix_for("[default]\nregion = eu-west-1 ; work\n") == "eu"
         assert prefix_for("[default]\nregion = us-east-1\nregion = eu-west-1\n") == "eu"
         assert prefix_for("[profile default]\nregion = eu-west-1\n") == "eu"
-        assert prefix_for("[profile default]\nregion = us-west-2\n[default]\nregion = eu-west-1\n") == "eu"
+        assert prefix_for("[profile default]\nregion = us-west-2\n[default]\nregion = eu-west-1\n") == "us"
+        assert prefix_for("[default]\nregion = us-west-2\n[profile default]\nregion = eu-west-1\n") == "eu"
+        assert prefix_for("[default]\nREGION = eu-west-1\n") == "us"
+        assert prefix_for("[default]\noutput = json\n  region = eu-west-1\n") == "eu"
+        assert prefix_for("\ufeff[default]\nregion = eu-west-1\n") == "eu"
+        assert prefix_for('[profile "w"]\nregion = eu-west-1\n', profile="w") == "eu"
         assert prefix_for("[default]\ns3 =\n  region = eu-west-1\n") == "us"
         assert prefix_for("[Default]\nregion = eu-west-1\n") == "us"
         assert prefix_for("[work]\nregion = eu-west-1\n", profile="work") == "us"
@@ -807,6 +812,38 @@ def test_aws_profile_files_parse_like_the_sdk_and_never_block():
         r = _cli(*args, "us.anthropic.claude-opus-5-5,sonnet",
                  env={**env, "AWS_CONFIG_FILE": str(config)}, timeout=20)
         assert r.returncode == 0 and r.stdout.strip() == "Tier: 3 (opus)", r
+
+
+def test_aws_files_are_read_only_on_bedrock():
+    import contextlib
+    import io
+    import tempfile
+    from unittest import mock
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        env = {**_clean_env(root), "AWS_CONFIG_FILE": str(root / "aws-config")}
+        for provider in _mod.PROVIDERS:
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(_mod, "_read_ini", return_value=None) as read, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                _mod.main(["--resolve-tier", "3", "--harness", "claude", "--provider", provider,
+                           "--project-dir", str(root / "proj"), "--available-models", "opus"])
+            assert read.called == (provider == "bedrock"), (provider, read.call_args_list)
+
+
+def test_settings_files_never_block():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        env = _clean_env(root)
+        for fifo in (root / "cfg" / "settings.json", root / "proj" / ".claude" / "settings.json",
+                     root / "flag.json"):
+            fifo.parent.mkdir(parents=True, exist_ok=True)
+            os.mkfifo(fifo)
+        r = _cli("--resolve-tier", "4", "--harness", "claude", "--project-dir", str(root / "proj"),
+                 "--settings", str(root / "flag.json"), env=env, timeout=20)
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 4 (fable)", r
+        assert r.stderr.count("warning: --settings") == 1, r
 
 
 def test_unplaceable_deny_is_ignored():
@@ -863,6 +900,8 @@ def main() -> int:
         test_unplaceable_deny_is_ignored,
         test_model_overrides_check_the_anthropic_id,
         test_aws_profile_files_parse_like_the_sdk_and_never_block,
+        test_aws_files_are_read_only_on_bedrock,
+        test_settings_files_never_block,
     ]
     for t in tests:
         try:

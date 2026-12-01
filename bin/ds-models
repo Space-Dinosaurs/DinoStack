@@ -41,7 +41,9 @@ Failure modes: invalid argument -> exit 2. No network I/O; cannot fail due
                to connectivity. Empty model list -> suggestions with
                primary=None for every role; always exits 0.
                --resolve-tier: unreadable settings files and tier maps
-               are skipped (a tier map with a warning); a tier map that
+               are skipped (a tier map with a warning), and a settings
+               or AWS file that is not a regular file of at most 1 MiB
+               is unreadable (never opened blocking); a tier map that
                needs pyyaml when it is absent -> exit 2. MDM and
                server-managed settings are not readable here; pass
                --available-models when they set the allowlist.
@@ -54,7 +56,6 @@ Performance: Pure in-process scoring. <1 ms regardless of list length.
 from __future__ import annotations
 
 import argparse
-import configparser
 import json
 import os
 import re
@@ -352,10 +353,26 @@ def resolve_tier(requested: int, tier_models: dict[int, str],
     }
 
 
-def _read_json(path: Path) -> dict:
+def _read_text(path: str | Path) -> str | None:
+    """A regular file of at most 1 MiB, with bytes that are not UTF-8 decoded
+    to U+FFFD as Node decodes them; None for anything else. Opened
+    non-blocking, so a FIFO cannot stall it, and never raises."""
     try:
-        data = json.loads(path.read_text())
-    except (OSError, ValueError):
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        with os.fdopen(fd, "rb") as file:
+            info = os.fstat(file.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 1 << 20:
+                return None
+            return file.read(1 << 20).decode("utf-8", "replace")
+    except Exception:
+        return None
+
+
+def _read_json(path: Path) -> dict:
+    text = _read_text(path)
+    try:
+        data = json.loads(text) if text is not None else {}
+    except (ValueError, RecursionError):
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -439,7 +456,9 @@ def _settings_flag(value: str) -> dict:
     flag takes it; an unreadable or invalid value warns and contributes
     nothing."""
     try:
-        text = value if value.lstrip().startswith("{") else Path(value).read_text()
+        text = value if value.lstrip().startswith("{") else _read_text(value)
+        if text is None:
+            raise OSError("not a readable regular file of at most 1 MiB")
         data = json.loads(text)
         if not isinstance(data, dict):
             raise ValueError("top level is not an object")
@@ -513,39 +532,72 @@ def _pins() -> dict[str, str]:
             if (v := os.environ.get(f"ANTHROPIC_DEFAULT_{f.upper()}_MODEL"))}
 
 
-def _read_ini(path: str) -> configparser.RawConfigParser | None:
-    """A shared AWS config or credentials file, parsed like the AWS SDKs read
-    it: full-line and whitespace-led inline # or ; comments, the last
-    duplicate key wins, an indented line continues the key above it (a
-    nested sub-section), section names case-sensitive. None unless it is a
-    regular UTF-8 file of at most 1 MiB that parses."""
-    try:
-        file = Path(os.path.expanduser(path))
-        info = file.stat()
-        if not stat.S_ISREG(info.st_mode) or info.st_size > 1 << 20:
-            return None
-        parser = configparser.RawConfigParser(strict=False, inline_comment_prefixes=("#", ";"))
-        parser.read_string(file.read_bytes().decode("utf-8"))
-        return parser
-    except Exception:
+# JavaScript's \s and String.prototype.trim set, which includes the BOM.
+_JS_WS = "[\t\n\v\f\r \xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]"
+_INI_COMMENT_RE = re.compile(f"(?:^|{_JS_WS})[;#]")
+_INI_SECTION_RE = re.compile(
+    f"([A-Za-z0-9_-]+){_JS_WS}(?:([\"'])([A-Za-z0-9_@+.%:/-]+)\\2|([A-Za-z0-9_@+.%:/-]+))")
+_JS_INDENT_RE = re.compile(f"{_JS_WS}+")
+_INI_SECTION_TYPES = ("profile", "sso-session", "services")
+
+
+def _js_trim(text: str) -> str:
+    return re.sub(f"^{_JS_WS}+|{_JS_WS}+$", "", text)
+
+
+def _read_ini(path: str) -> dict[str, dict[str, str]] | None:
+    """A shared AWS config or credentials file as {section: {key: value}},
+    parsed as parseIni in @smithy/core/config (the AWS SDK for JavaScript
+    that Claude Code runs on) reads it: lines split on LF or CRLF, a ; or #
+    at line start or after whitespace starts a comment, JavaScript
+    whitespace (a UTF-8 BOM included) is trimmed, `[profile name]`,
+    `[sso-session name]` and `[services name]` (name optionally in matching
+    quotes) are keyed `prefix.name` and other sections by their literal
+    text, section names and keys are case-sensitive, the last duplicate key
+    wins, a key with an empty value opens a sub-section whose following
+    indented keys are stored as `sub.key`, and any other indented key is
+    its own key. A [__proto__] or [profile __proto__] section voids the
+    file, as the SDK throws on it. None unless it is a regular file of at most 1 MiB
+    (_read_text)."""
+    text = _read_text(os.path.expanduser(path))
+    if text is None:
         return None
+    out: dict[str, dict[str, str]] = {}
+    section = sub = None
+    for raw in re.split(r"\r?\n", text):
+        comment = _INI_COMMENT_RE.search(raw)
+        line = _js_trim(raw[:comment.start()] if comment else raw)
+        if line[:1] == "[" and line[-1:] == "]":
+            name, sub = line[1:-1], None
+            m = _INI_SECTION_RE.fullmatch(name)
+            section = (f"{m[1]}.{m[3] or m[4]}" if m[1] in _INI_SECTION_TYPES else None) if m else name
+            if name in ("__proto__", "profile __proto__"):
+                return None
+        elif section and line.find("=") > 0:
+            key, value = _js_trim(line[:line.find("=")]), _js_trim(line[line.find("=") + 1:])
+            if value == "":
+                sub = key
+                continue
+            if sub and not _JS_INDENT_RE.match(raw):
+                sub = None
+            out.setdefault(section, {})[f"{sub}.{key}" if sub else key] = value
+    return out
 
 
 def _aws_profile_regions() -> list[str]:
     """`region` of the active AWS profile (AWS_PROFILE, else default) from
     the shared credentials file (section [name]), then the shared config file
-    ([profile name]; for default, [default] over [profile default])."""
+    ([profile name], or [default] for default, which a [profile default]
+    section replaces whole), keyed as the SDK's getConfigData keys it."""
     profile = os.environ.get("AWS_PROFILE") or "default"
-    sections = ["default", "profile default"] if profile == "default" else [f"profile {profile}"]
-    out = []
-    for path, names in (
-            (os.environ.get("AWS_SHARED_CREDENTIALS_FILE") or "~/.aws/credentials", [profile]),
-            (os.environ.get("AWS_CONFIG_FILE") or "~/.aws/config", sections)):
-        parser = _read_ini(path)
-        section = next((n for n in names if parser and parser.has_section(n)), None)
-        if section and parser and parser.has_option(section, "region"):
-            out.append(parser.get(section, "region"))
-    return out
+    creds = _read_ini(os.environ.get("AWS_SHARED_CREDENTIALS_FILE") or "~/.aws/credentials") or {}
+    sections = _read_ini(os.environ.get("AWS_CONFIG_FILE") or "~/.aws/config") or {}
+    config = {"default": sections["default"]} if "default" in sections else {}
+    for key, value in sections.items():
+        prefix, dot, name = key.partition(".")
+        if dot and prefix in _INI_SECTION_TYPES:
+            config[name if prefix == "profile" else key] = value
+    return [d["region"] for d in (creds.get(profile), config.get(profile)) if d and "region" in d]
 
 
 def _bedrock_prefix() -> str:
@@ -734,7 +786,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--available-models", metavar="LIST",
                     help="with --resolve-tier: comma-separated availableModels "
                          "instead of reading Claude Code settings (use when MDM or "
-                         "server-managed settings set the allowlist). The managed "
+                         "server-managed settings set the allowlist); with this flag "
+                         "only managed-file modelOverrides apply. The managed "
                          "file source is read from DS_MODELS_MANAGED_SETTINGS_DIR "
                          "when set (tests, overrides), else the OS default")
     ap.add_argument("--settings", metavar="FILE_OR_JSON", action="append", default=[],
