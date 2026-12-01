@@ -33,10 +33,12 @@
  *     in prompt (a leading `-`/`*`/`+`/`1.` list marker and `**` bold
  *     tolerated; N is 1-4 and not followed by a word character, `+`,
  *     `.<digit>`, `-<word>` other than a model family, or whitespace then
- *     or/above/below or an `and` that does not start a `Word:` field, all
+ *     or/above/below or an `and` that does not start a `Word:` field (a
+ *     floor word above/below/higher/lower never does), all
  *     case-insensitive; so `Tier: 3. Risk`, `Tier: 3, why`, `Tier: 3-opus`
  *     and `Tier: 3 and Risk: Elevated` count while `Tier: 3 or above`,
- *     `Tier: 3 AND ABOVE`, `Tier: 3.5` and `Tier: 2-ish` do not), else
+ *     `Tier: 3 AND ABOVE`, `Tier: 3 and above: required`, `Tier: 3.5` and
+ *     `Tier: 2-ish` do not), else
  *     tierOfModel(model), else tierOfModel(roleModel).
  *   agentDefaultModel(agentName, cwd, projectRoot) -> string|null
  *     The frontmatter `model:` of the agent whose frontmatter `name:` is
@@ -47,14 +49,26 @@
  *     read, so an agent defined only there, or overridden by a managed or
  *     `--agents` definition, resolves wrongly or to null. Per dir,
  *     `<agentName>.md` is tried first, then a recursive scan (depth
- *     AGENT_SCAN_MAX_DEPTH, symlinked dirs not followed) sharing one budget
- *     of AGENT_SCAN_MAX_FILES files per call. Only regular files are read,
+ *     AGENT_SCAN_MAX_DEPTH, symlinked dirs not followed) with its own budget
+ *     of AGENT_SCAN_MAX_FILES files, so one crowded dir cannot hide a later
+ *     dir's agent; a call visits at most AGENT_WALK_MAX_LEVELS + 1 dirs.
+ *     Only regular files are read,
  *     up to AGENT_HEAD_MAX_BYTES each (in AGENT_HEAD_CHUNK_BYTES steps until
  *     the frontmatter closes), with a UTF-8 BOM stripped. As in Claude Code,
- *     a file is skipped when its frontmatter is missing or not on line 1,
- *     has no `name:` or no `description:`, or its name starts with `-`,
- *     contains `:` or exceeds 256 characters. null when no agent matches or
- *     it has no `model:` line.
+ *     the frontmatter ends at the first `---` after its opening line, even
+ *     mid-line, and a file is skipped when it is missing or not on line 1,
+ *     has no non-empty string top-level `name:` or `description:` (null,
+ *     boolean, number, list and mapping values are not strings), or its
+ *     name starts with `-`, contains `:` after NFKC normalization or
+ *     exceeds 256 characters; a name may contain spaces. Known gaps, all
+ *     in frontmatterFields: frontmatter that is not valid YAML is not
+ *     detected, so a file Claude Code skips for that reason can still
+ *     supply a model here; a quoted value is read from its first line
+ *     only; a block scalar reads as its indicator, so a block-scalar name
+ *     never matches the name Claude Code reads and an empty block-scalar
+ *     description counts as present; a `[`/`{` value that does not close at the end of its line
+ *     is read as a string. null when no agent matches or it has no string
+ *     `model:`.
  *
  * Upstream deps: Node built-ins (fs, path); ./repo-root.js
  *                (resolveAgenticCwd, resolveMainRepoRoot); ./config-dir.js
@@ -75,7 +89,8 @@
  *   the callers already paid for the cwd file) and JSON-parses only
  *   primary-root lines that contain the session id. agentDefaultModel reads
  *   one file head on a direct name hit in the closest dir, else up to
- *   AGENT_SCAN_MAX_FILES heads (usually one 8 KiB chunk each).
+ *   AGENT_SCAN_MAX_FILES + 1 heads per existing agents dir (usually one
+ *   8 KiB chunk each).
  */
 
 'use strict';
@@ -90,12 +105,13 @@ const TS_RE = /"ts"\s*:\s*"([^"]+)"/;
 const MODEL_FAMILY_TIERS = [['fable', 4], ['opus', 3], ['sonnet', 2], ['haiku', 1]];
 const anyCase = (word) => word.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
 const MODEL_WORDS = MODEL_FAMILY_TIERS.map(([family]) => anyCase(family)).join('|');
+const FLOOR_WORDS = ['above', 'below', 'higher', 'lower'].map(anyCase).join('|');
 const TIER_NOT_DECLARATION = [
   '[\\w+]',
   '\\.\\d',
   `-(?!(?:${MODEL_WORDS})\\b)\\w`,
   `[ \\t]+(?:${['or', 'above', 'below'].map(anyCase).join('|')})\\b`,
-  `[ \\t]+${anyCase('and')}\\b(?![ \\t]+[A-Za-z][\\w-]*:)`,
+  `[ \\t]+${anyCase('and')}\\b(?![ \\t]+(?!(?:${FLOOR_WORDS})\\b)[A-Za-z][\\w-]*:)`,
 ].join('|');
 const TIER_LINE_RE = new RegExp(
   `^[ \\t]*(?:(?:[-*+]|\\d+[.)])[ \\t]+)?(?:\\*\\*)?Tier:(?:\\*\\*)?[ \\t]*([1-4])(?!${TIER_NOT_DECLARATION})`, 'm');
@@ -106,10 +122,16 @@ const AGENT_SCAN_MAX_DEPTH = 5;
 const AGENT_WALK_MAX_LEVELS = 32;
 const AGENT_NAME_MAX_CHARS = 256;
 const FRONTMATTER_OPEN_RE = /^\uFEFF?---/;
-const FRONTMATTER_RE = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
-const NAME_LINE_RE = /^name:[ \t]*["']?([^"'\s#]+)/m;
-const DESCRIPTION_LINE_RE = /^description:/m;
-const MODEL_LINE_RE = /^model:[ \t]*["']?([^"'\s#]+)/m;
+const FRONTMATTER_RE = /^\uFEFF?---[^\S\n]*\n([\s\S]*?)---/;
+const FIELD_KEYS = ['name', 'description', 'model'];
+const MAPPING_KEY_RE = /^[^\s#'"\-?][^:]*:(?:[ \t]|$)/;
+const YAML_NULL_RE = /^(?:~|null|Null|NULL)?$/;
+const YAML_NON_STRING_RE = new RegExp([
+  '(?:true|True|TRUE|false|False|FALSE)',
+  '[-+]?[0-9]+', '0o[0-7]+', '0x[0-9a-fA-F]+',
+  '[-+]?(?:\\.[0-9]+|[0-9]+(?:\\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?',
+  '[-+]?\\.(?:inf|Inf|INF)', '\\.(?:nan|NaN|NAN)',
+].map((alt) => `^${alt}$`).join('|'));
 
 function tierOfModel(model) {
   if (typeof model !== 'string') return null;
@@ -155,15 +177,113 @@ function readHead(filePath) {
   }
 }
 
+function leadingWidth(line) {
+  let i = 0;
+  while (i < line.length && (line[i] === ' ' || line[i] === '\t')) i += 1;
+  return i;
+}
+
+// The `{key, rest}` of a `key: value` line for one of FIELD_KEYS (bare or
+// quoted key, optionally followed by spaces before the colon), else null.
+function fieldOf(line) {
+  for (const key of FIELD_KEYS) {
+    for (const spelled of [key, `"${key}"`, `'${key}'`]) {
+      if (!line.startsWith(spelled)) continue;
+      const colon = spelled.length + leadingWidth(line.slice(spelled.length));
+      if (line[colon] !== ':') continue;
+      const rest = line.slice(colon + 1);
+      if (rest === '' || rest[0] === ' ' || rest[0] === '\t') return { key, rest: rest.trim() };
+    }
+  }
+  return null;
+}
+
+function unquote(rest) {
+  const q = rest[0];
+  let end = -1;
+  for (let i = 1; i < rest.length && end === -1; i += 1) {
+    if (q === '"' && rest[i] === '\\') i += 1;
+    else if (q === "'" && rest[i] === "'" && rest[i + 1] === "'") i += 1;
+    else if (rest[i] === q) end = i;
+  }
+  const inner = end === -1 ? rest.slice(1) : rest.slice(1, end);
+  if (q === "'") return inner.replace(/''/g, "'");
+  try {
+    return JSON.parse(`"${inner}"`);
+  } catch (_) {
+    return inner;
+  }
+}
+
+// True when text opens with `[` or `{` and that bracket closes at its end.
+function isFlowCollection(text) {
+  if (text[0] !== '[' && text[0] !== '{') return false;
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '[' || text[i] === '{') depth += 1;
+    else if ((text[i] === ']' || text[i] === '}') && --depth === 0) return i === text.length - 1;
+  }
+  return false;
+}
+
+// The string a field's value resolves to, or null when it is absent, empty,
+// null, a boolean, a number, a list or a mapping under the YAML 1.2 core
+// schema. more holds the trimmed lines indented deeper than the key that
+// follow it (comment lines dropped): an empty value reads from them, and a
+// plain value continued on them is one string. A block scalar reads as its
+// indicator (`|`, `>-`).
+function scalarOf(rest, more) {
+  if (rest === '' || rest[0] === '#') {
+    if (!more.length || more[0] === '-' || more[0].startsWith('- ') || MAPPING_KEY_RE.test(more[0])) return null;
+    return more.join(' ');
+  }
+  if (rest[0] === '"' || rest[0] === "'") return unquote(rest);
+  const comment = rest.search(/[ \t]#/);
+  const plain = (comment === -1 ? rest : rest.slice(0, comment)).trim();
+  if (plain === '-' || plain.startsWith('- ')) return null;
+  if (more.length) return [plain, ...more].join(' ');
+  return YAML_NULL_RE.test(plain) || YAML_NON_STRING_RE.test(plain) || isFlowCollection(plain) ? null : plain;
+}
+
+// The name, description and model values of the frontmatter's top-level
+// lines (those at the first content line's indentation). This is not a YAML
+// parser and does not check that the frontmatter parses: a file Claude Code
+// skips because its YAML is invalid is still read here. A quoted value is
+// read from its own line only.
+function frontmatterFields(text) {
+  const lines = text.split(/\r?\n/);
+  const fields = new Map();
+  let indent = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const width = leadingWidth(line);
+    if (width === line.length || line[width] === '#') continue;
+    if (indent === -1) indent = width;
+    const field = width === indent ? fieldOf(line.slice(width)) : null;
+    if (!field) continue;
+    const more = [];
+    while (i + 1 < lines.length) {
+      const next = lines[i + 1];
+      const w = leadingWidth(next);
+      if (w < next.length && next[w] !== '#' && w <= indent) break;
+      if (w < next.length && next[w] !== '#') more.push(next.trim());
+      i += 1;
+    }
+    fields.set(field.key, scalarOf(field.rest, more));
+  }
+  return fields;
+}
+
 function agentFrontmatter(filePath) {
   const head = readHead(filePath);
   const fm = head === null ? null : FRONTMATTER_RE.exec(head);
   if (!fm) return null;
-  const name = NAME_LINE_RE.exec(fm[1]);
-  if (!name || !DESCRIPTION_LINE_RE.test(fm[1])) return null;
-  if (name[1].startsWith('-') || name[1].includes(':') || name[1].length > AGENT_NAME_MAX_CHARS) return null;
-  const model = MODEL_LINE_RE.exec(fm[1]);
-  return { name: name[1], model: model ? model[1] : null };
+  const fields = frontmatterFields(fm[1]);
+  const name = fields.get('name');
+  if (!name || !fields.get('description')) return null;
+  if (name.startsWith('-') || name.normalize('NFKC').includes(':') || name.length > AGENT_NAME_MAX_CHARS) return null;
+  const model = fields.get('model');
+  return { name, model: model && model.trim() ? model.trim() : null };
 }
 
 // Recursive, as Claude Code scans agents dirs; symlinked directories are not
@@ -216,7 +336,8 @@ function projectAgentDirs(cwd, projectRoot) {
   for (let i = 0; i < AGENT_WALK_MAX_LEVELS; i += 1) {
     dirs.push(path.join(dir, '.claude', 'agents'));
     const parent = path.dirname(dir);
-    if (dir === root || parent === dir || path.relative(root, parent).startsWith('..')) break;
+    const rel = path.relative(root, parent);
+    if (dir === root || parent === dir || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) break;
     dir = parent;
   }
   return dirs;
@@ -226,9 +347,8 @@ function agentDefaultModel(agentName, cwd, projectRoot) {
   if (typeof agentName !== 'string' || !agentName) return null;
   const dirs = typeof cwd === 'string' && cwd ? projectAgentDirs(cwd, projectRoot) : [];
   dirs.push(path.join(resolveClaudeConfigDir(), 'agents'));
-  const budget = { left: AGENT_SCAN_MAX_FILES };
   for (const dir of dirs) {
-    const agent = agentInDir(dir, agentName, budget);
+    const agent = agentInDir(dir, agentName, { left: AGENT_SCAN_MAX_FILES });
     if (agent) return agent.model;
   }
   return null;

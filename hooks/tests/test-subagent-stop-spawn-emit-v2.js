@@ -13,9 +13,11 @@
  *   Role  with neither, the frontmatter `model:` of the agent whose `name:`
  *         is the subagent_type supplies it (each .claude/agents from cwd up to
  *         the repo root, closest first, then the config dir's agents/, with
- *         subfolders scanned); files Claude Code skips, inherit, missing,
- *         garbage, unreadable and FIFO files are null and exit 0; a Tier:
- *         line and a model param still win.
+ *         subfolders scanned); files with no name/description or an invalid
+ *         name, inherit, missing, garbage, unreadable and FIFO files are null
+ *         and exit 0, files Claude Code loads are read, and crafted 64 KiB
+ *         heads read in under 100 ms; a Tier: line and a model param still
+ *         win.
  *   QA 1  worktree cwd -> spawn_complete lands in the primary checkout's
  *         events.jsonl, nothing in the worktree's.
  *   QA 2  agent_type '' / absent with no sidecar -> no row, exit 0
@@ -311,6 +313,12 @@ for (const [prompt, model, want, label] of [
   ['Tier: 3 BELOW', null, null, 'upper-case BELOW'],
   ['Tier: 3 and Risk: Elevated', null, 3, 'and starting a Risk: field'],
   ['Tier: 3 and risk-class: high', null, 3, 'and starting a hyphenated field'],
+  ['Tier: 3 and above: required', null, null, 'and above followed by a colon'],
+  ['Tier: 3 and Above: x', null, null, 'and Above followed by a colon'],
+  ['Tier: 3 AND BELOW: x', null, null, 'AND BELOW followed by a colon'],
+  ['Tier: 3 and higher: x', null, null, 'and higher followed by a colon'],
+  ['Tier: 3 and LOWER: x', null, null, 'and LOWER followed by a colon'],
+  ['Tier: 3 and aboveboard: x', null, 3, 'and starting a field that only begins with a floor word'],
   ['Tier: 3-opus', null, 3, 'Tier: 3-opus'],
   ['Tier: 4-Fable', null, 4, 'Tier: 4-Fable'],
   ['Tier: 2-sonnet (role default)', null, 2, 'Tier: 2-sonnet with an annotation'],
@@ -816,6 +824,60 @@ function runStopAsync(sb, agentId, extra, duringRun) {
     agentFile(projAgents, 'shadow', fm('not-shadow', 'haiku'));
     agentFile(userAgents, 'shadow', fm('shadow', 'opus'));
     agentFile(userAgents, 'u-file', fm('uscan', 'haiku'));
+    for (const [file, body] of [
+      ['toplist', 'tools:\n- Read\n- Grep\n'],
+      ['bracket', 'description: [draft] thing\n'],
+      ['quotemid', 'description: "Quoted" start: then more\n'],
+      ['starval', 'description: *bold* thing\n'],
+      ['excl', 'description: !important thing\n'],
+      ['endcolonsp', 'description: Use when: \n'],
+      ['docend', '...\n'],
+      ['commentquote', 'description: "a"# x\n'],
+    ]) {
+      const desc = body.startsWith('description:') ? '' : 'description: d\n';
+      agentFile(projAgents, `cc-${file}`, `---\nname: cc-${file}\n${desc}model: opus\n${body}---\n`);
+    }
+    agentFile(projAgents, 'cc-indentedfirst', '---\n  name: cc-indentedfirst\n  description: d\n  model: opus\n---\n');
+    for (const [file, head] of [
+      ['nestname', 'name: nestname # c\ndescription: d\nmodel: haiku\nmcp:\n  name: other\n  model: opus\n'],
+      ['contdesc', 'name: contdesc\ndescription:\n\n  continued text\nmodel: haiku\n'],
+      ['sq', "name: 'sq''s'\ndescription: d\nmodel: haiku\n"],
+      ['dq', 'name: "dq\\u0065nd"\ndescription: d\nmodel: haiku\n'],
+      ['qname', 'name: "qname" # c\ndescription: d\nmodel: haiku\n'],
+      ['escq', 'name: "a\\"b"\ndescription: d\nmodel: haiku\n'],
+      ['nospace', 'name:nospace\ndescription: d\nmodel: opus\n'],
+      ['casekey', 'Name: casekey\ndescription: d\nmodel: opus\n'],
+      ['spacecolon', 'name : spacecolon\ndescription : d\nmodel : haiku\n'],
+      ['numcont', 'name: numcont\ndescription: 42\n  agents for you\nmodel: haiku\n'],
+      ['cmtcont', 'name: cmtcont\ndescription:\n# c\n  text\nmodel: haiku\n'],
+      ['namecont', 'name: y8\n  more\ndescription: d\nmodel: haiku\n'],
+      ['cmtfirst', '  # note\nname: cmtfirst\ndescription: d\nmodel: haiku\n'],
+      ['crlfcont', 'name: crlfcont\r\ndescription:\r\n  text\r\nmodel: haiku\r\n'],
+      ['bracketend', 'name: bracketend\ndescription: [draft] x]\nmodel: opus\n'],
+      ['qmodelsp', 'name: qmodelsp\ndescription: d\nmodel: " opus "\n'],
+      ['flowseq', 'name: flowseq\ndescription: [a, b]\nmodel: opus\n'],
+      ['flowmap', 'name: flowmap\ndescription: {a: b}\nmodel: opus\n'],
+      ['blockmap', 'name: blockmap\ndescription:\n  key: v\nmodel: opus\n'],
+      ['tildedesc', 'name: tildedesc\ndescription: ~\nmodel: opus\n'],
+      ['nulldesc', 'name: nulldesc\ndescription: null\nmodel: opus\n'],
+      ['hashonly', 'name: hashonly\ndescription: #only comment\nmodel: opus\n'],
+      ['cmtonly', 'name: cmtonly\ndescription:\n  # c\nmodel: opus\n'],
+    ]) agentFile(projAgents, file, `---\n${head}---\n`);
+    agentFile(userAgents, 'dashdesc', fm('dashdesc', 'haiku'));
+    agentFile(projAgents, 'dashdesc', '---\nname: dashdesc\ndescription: - leading dash\nmodel: opus\n---\n');
+    agentFile(projAgents, 'yamlok', '---\nname: yamlok\ndescription: "a\n  b" # c: d\ntools:\n  - Read\nhooks:\n  Stop:\n    - matcher: x\nnotes: |\n  k: v\nmodel: sonnet\n---\n');
+    agentFile(projAgents, 'quotedkey', '---\n"name": quotedkey\ndescription: d\nmodel: haiku\n---\n');
+    agentFile(projAgents, 'blockdesc', '---\nname: blockdesc\ndescription: >-\n  folded\n  text\nmodel: haiku\n---\n');
+    agentFile(projAgents, 'listdesc', '---\nname: listdesc\ndescription:\n  - x\nmodel: opus\n---\n');
+    agentFile(projAgents, 'triple', '---\ndescription: d\nmodel: haiku\nname: tri---ple\n---\n');
+    agentFile(userAgents, 'cutdesc', fm('cutdesc', 'haiku'));
+    agentFile(projAgents, 'cutdesc', '---\nname: cutdesc\ndescription: a---b\nmodel: opus\n---\n');
+    agentFile(userAgents, 'emptydesc', fm('emptydesc', 'haiku'));
+    agentFile(projAgents, 'emptydesc', '---\nname: emptydesc\ndescription:\nmodel: opus\n---\n');
+    agentFile(projAgents, 'quoteddesc', '---\nname: quoteddesc\ndescription: ""\nmodel: opus\n---\n');
+    agentFile(projAgents, 'spaced', fm('y9 extra', 'opus'));
+    agentFile(projAgents, 'numname', fm('123', 'opus'));
+    agentFile(projAgents, 'fullcolon', fm('wide\uFF1Acolon', 'opus'));
     fs.mkdirSync(path.join(projAgents, 'unreadable.md'));
 
     const startOf = (toolUseId, agent, prompt, model) => {
@@ -827,7 +889,8 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       `role default opus, no Tier line or model -> 3 role_default (got ${role.s.data.requested_tier}/${role.s.data.requested_tier_source})`);
     writeSub(sb, 'arole', [asst(5, 'm1', { text: 'done', stop: 'end_turn', model: 'claude-opus-4-8' })],
       { agentType: 'roleop', toolUseId: 'toolu_role' });
-    runStop(sb, 'arole', { agent_type: 'roleop' });
+    const stop = runStop(sb, 'arole', { agent_type: 'roleop' });
+    assert(stop.status === 0 && stop.stdout === '', `the role stop exits 0 with empty stdout (status ${stop.status})`);
     const rc = last(eventsAt(sb.main), 'spawn_complete');
     assert(rc.data.requested_tier === 3 && rc.data.requested_tier_source === 'role_default' && rc.data.resolved_tier === 3,
       `spawn_complete copies requested_tier 3 role_default (got ${JSON.stringify([rc.data.requested_tier, rc.data.requested_tier_source])})`);
@@ -860,6 +923,45 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       ['other-agent', 3, 'a file is found by its name: even when its filename is another agent\'s'],
       ['shadow', 3, 'a project file naming another agent does not hide the user agent'],
       ['uscan', 1, 'the user dir is also resolved by name:'],
+      ...['toplist', 'bracket', 'quotemid', 'starval', 'excl', 'endcolonsp', 'docend', 'commentquote', 'indentedfirst']
+        .map((f) => [`cc-${f}`, 3, `a ${f} file Claude Code loads is read`]),
+      ['nestname', 1, 'only top-level name: and model: lines are read, and a trailing comment is dropped'],
+      ['contdesc', 1, 'an empty description: continued on a later indented line is read'],
+      ["sq's", 1, "a single-quoted name unescapes ''"],
+      ['dqend', 1, 'a double-quoted name unescapes \\u escapes'],
+      ['qname', 1, 'a double-quoted name ends at its closing quote'],
+      ['a"b', 1, 'an escaped quote does not end a double-quoted name'],
+      ['nospace', null, 'name: with no space after the colon is not a name key'],
+      ['casekey', null, 'a Name: key is not name:'],
+      ['spacecolon', 1, 'spaces before a key colon are allowed'],
+      ['numcont', 1, 'a plain value continued on an indented line is one string'],
+      ['cmtcont', 1, 'a comment line between an empty value and its indented text is skipped'],
+      ['y8 more', 1, 'a plain name continued on an indented line is read whole'],
+      ['cmtfirst', 1, 'an indented comment line before the first key does not set the indentation'],
+      ['crlfcont', 1, 'CRLF line endings are split off before keys and continuations are read'],
+      ['bracketend', 3, 'a value that starts with [ but does not close there is a string'],
+      ['qmodelsp', 3, 'a quoted model is read'],
+      ['flowseq', null, 'a flow sequence description: is not a string'],
+      ['flowmap', null, 'a flow mapping description: is not a string'],
+      ['blockmap', null, 'a block mapping description: is not a string'],
+      ['tildedesc', null, 'a ~ description: is null'],
+      ['nulldesc', null, 'a null description: is null'],
+      ['hashonly', null, 'a description: holding only a comment is empty'],
+      ['cmtonly', null, 'an empty description: followed only by an indented comment is empty'],
+      ['dashdesc', 1, 'a description: that is a - list item is skipped, so the user agent wins'],
+      ['yamlok', 2, 'an indented quoted continuation, a list, a map and a block scalar are read'],
+      ['quotedkey', 1, 'a quoted name key is read'],
+      ['blockdesc', 1, 'a block scalar description is read'],
+      ['listdesc', null, 'a list description: is not a string and is skipped'],
+      ['tri', 1, 'a --- inside a value ends the frontmatter there, as in Claude Code'],
+      ['tri---ple', null, 'a name: cut short by --- does not match its full text'],
+      ['cutdesc', null, 'a --- inside a description line drops the later model: line'],
+      ['emptydesc', 1, 'an empty description: is skipped, so the user agent wins'],
+      ['quoteddesc', null, 'an empty quoted description: is skipped'],
+      ['y9 extra', 3, 'a name with spaces is read whole'],
+      ['y9', null, 'the first word of a spaced name does not match'],
+      ['123', null, 'a numeric name: is not a string and is skipped'],
+      ['wide\uFF1Acolon', null, 'a name: whose NFKC form contains : is skipped'],
     ]) {
       const { r, s } = startOf(`toolu_${agent}`, agent, 'p');
       assert(r.status === 0 && r.stdout === '' && s.agent === agent && s.data.requested_tier === want
@@ -872,6 +974,7 @@ function runStopAsync(sb, agentId, extra, duringRun) {
     const m = startOf('toolu_param', 'roleop', 'p', 'haiku');
     assert(m.s.data.requested_tier === 1 && m.s.data.requested_tier_source === 'model_param',
       `a model param beats the role default (got ${m.s.data.requested_tier}/${m.s.data.requested_tier_source})`);
+    assert(agentDefaultModel('qmodelsp', sb.cwd) === 'opus', 'a quoted model value is trimmed');
     assert(agentDefaultModel('roleop', sb.cwd) === 'opus' && agentDefaultModel('', sb.cwd) === null
       && agentDefaultModel(42, sb.cwd) === null, 'agentDefaultModel reads the project file and nulls bad input');
     cleanup(sb.tmp);
@@ -901,6 +1004,58 @@ function runStopAsync(sb, agentId, extra, duringRun) {
       assert(r.status === 0 && s.agent === agent && s.data.requested_tier === want,
         `walk-up: ${label} -> ${want} (got ${s.data.requested_tier}, status ${r.status})`);
     }
+    const dotCwd = path.join(sb.main, '..x', 'deep');
+    fs.mkdirSync(dotCwd, { recursive: true });
+    assert(agentDefaultModel('rootonly', dotCwd, sb.main) === 'haiku',
+      'walk-up passes a directory whose name starts with .. and reaches the repo root');
+    cleanup(sb.tmp);
+  }
+  {
+    const dir = mkdtemp('ds-fm-timing-');
+    const emptyConfig = mkdtemp('ds-fm-timing-cfg-');
+    const savedEnv = { AGENTIC_CONFIG_DIR: process.env.AGENTIC_CONFIG_DIR, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
+    process.env.AGENTIC_CONFIG_DIR = emptyConfig;
+    process.env.CLAUDE_CONFIG_DIR = emptyConfig;
+    const agentsDir = path.join(dir, '.claude', 'agents');
+    fs.mkdirSync(agentsDir, { recursive: true });
+    const pad = ' '.repeat(65000);
+    for (const [file, body] of [
+      ['spaces-value', `---\nname: tspace\ndescription:${pad}x\nmodel: opus\n---\n`],
+      ['spaces-open', `---\nname: ${pad}`],
+      ['spaces-dashes', `---${pad}`],
+      ['spaces-lines', `---\n${' \n'.repeat(32000)}---\n`],
+      ['digits', `---\nname: digits\ndescription: ${'1'.repeat(65000)}x\n---\n`],
+      ['escapes', `---\nname: escapes\ndescription: "${'\\'.repeat(65000)}\n---\n`],
+      ['brackets', `---\nname: brackets\ndescription: ${'['.repeat(65000)}\n---\n`],
+      ['continued', `---\nname: continued\ndescription: x\n${'  y\n'.repeat(16000)}---\n`],
+    ]) fs.writeFileSync(path.join(agentsDir, `${file}.md`), body);
+    const t0 = process.hrtime.bigint();
+    for (const name of ['spaces-value', 'spaces-open', 'spaces-dashes', 'spaces-lines', 'tspace', 'digits', 'escapes', 'brackets', 'continued']) agentDefaultModel(name, dir, dir);
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    assert(agentDefaultModel('tspace', dir, dir) === 'opus', 'the 65,000-space description value is read');
+    assert(ms < 100, `65,000-space frontmatter heads are read in under 100 ms (took ${ms.toFixed(1)} ms)`);
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    cleanup(emptyConfig);
+    cleanup(dir);
+  }
+  {
+    const sb = sandbox('sess-budget', false);
+    const projAgents = path.join(sb.cwd, '.claude', 'agents');
+    const userAgents = path.join(sb.configDir, 'agents');
+    fs.mkdirSync(projAgents, { recursive: true });
+    fs.mkdirSync(userAgents, { recursive: true });
+    for (let i = 0; i < 250; i += 1) {
+      fs.writeFileSync(path.join(projAgents, `p${String(i).padStart(3, '0')}.md`),
+        `---\nname: proj${i}\ndescription: "x"\nmodel: sonnet\n---\n`);
+    }
+    fs.writeFileSync(path.join(userAgents, 'renamed.md'), '---\nname: userscan\ndescription: "x"\nmodel: haiku\n---\n');
+    const r = runStart(sb, 'toolu_budget', 'userscan', 'd', 'p');
+    const s = last(eventsAt(sb.main), 'spawn_start');
+    assert(r.status === 0 && s.agent === 'userscan' && s.data.requested_tier === 1,
+      `250 project agent files do not use up the user dir's scan budget (got ${s.data.requested_tier}, status ${r.status})`);
     cleanup(sb.tmp);
   }
 
