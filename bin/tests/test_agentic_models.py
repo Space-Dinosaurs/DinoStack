@@ -34,6 +34,7 @@ Test groups:
       tier-map precedence and fall-through, no upward resolution.
   32-36. documented alias models per provider, provider precedence, pinned
       values, Bedrock/Mantle provider-form prefixes, unplaceable denies.
+  37. modelOverrides keys are matched by their Anthropic id.
 
 Run with: python3 -m pytest bin/tests/test_agentic_models.py -x
        or: python3 bin/tests/test_agentic_models.py
@@ -200,7 +201,8 @@ def _clean_env(tmp):
     env = {k: v for k, v in os.environ.items()
            if k not in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID",
                         "CLAUDE_CODE_SUBAGENT_MODEL", "AWS_REGION", "AWS_DEFAULT_REGION",
-                        "ANTHROPIC_BEDROCK_REGION_PREFIX")
+                        "ANTHROPIC_BEDROCK_REGION_PREFIX", "AWS_CONFIG_FILE",
+                        "AWS_SHARED_CREDENTIALS_FILE")
            and not k.startswith("CLAUDE_CODE_USE_")
            and not (k.startswith("ANTHROPIC_DEFAULT_") and k.endswith("_MODEL"))}
     env.update(HOME=str(tmp), CLAUDE_CONFIG_DIR=str(Path(tmp) / "cfg"),
@@ -613,7 +615,7 @@ def test_each_alias_resolves_to_its_documented_model():
     for provider, ids in _DOC_ALIAS_MODELS.items():
         for tier, family, model_id in zip((3, 2, 1, 4), ("opus", "sonnet", "haiku", "fable"), ids):
             r = _mod.resolve_tier(tier, _mod.CLAUDE_TIER_MODELS, [model_id], match="exact",
-                                  provider=provider, bedrock_prefixes=("global",))
+                                  provider=provider, bedrock_prefix="global")
             assert (r["model"], r["substitution"]) == (family, []), (provider, model_id, r)
 
 
@@ -668,41 +670,97 @@ def test_pinned_value_listed_permits_its_alias():
 
 def test_provider_form_entries_need_the_resolved_prefix():
     tiers = _mod.CLAUDE_TIER_MODELS
-    for allow, prefixes, want in ((["anthropic.claude-opus-5-5"], None, "sonnet"),
-                                  (["xx.anthropic.claude-opus-5-5"], None, "sonnet"),
-                                  (["eu.anthropic.claude-opus-5-5"], None, "opus"),
-                                  (["eu.anthropic.claude-opus-5-5"], ("us",), "sonnet"),
-                                  (["us.anthropic.claude-opus-5-5"], ("us",), "opus")):
-        r = _mod.resolve_tier(3, tiers, allow + ["sonnet"], provider="bedrock",
-                              bedrock_prefixes=prefixes)
-        assert r["model"] == want, (allow, prefixes, r)
+    for allow, prefix, want in ((["anthropic.claude-opus-5-5"], "us", "sonnet"),
+                                (["xx.anthropic.claude-opus-5-5"], "us", "sonnet"),
+                                (["eu.anthropic.claude-opus-5-5"], "us", "sonnet"),
+                                (["eu.anthropic.claude-opus-5-5"], "eu", "opus"),
+                                (["US.Anthropic.Claude-Opus-5-5"], "us", "opus")):
+        r = _mod.resolve_tier(3, tiers, allow + ["sonnet"], provider="bedrock", bedrock_prefix=prefix)
+        assert r["model"] == want, (allow, prefix, r)
+    assert _mod.resolve_tier(3, tiers, ["us.anthropic.claude-opus-5-5"],
+                             provider="bedrock")["model"] == "opus"
+    r = _mod.resolve_tier(3, tiers, ["my-opus-deploy"], provider="foundry",
+                          pins={"opus": "My-Opus-Deploy"})
+    assert r["model"] == "opus", r
     for allow, want in ((["us.anthropic.claude-opus-5-5"], "sonnet"),
                         (["anthropic.claude-opus-5-5"], "opus")):
         assert _mod.resolve_tier(3, tiers, allow + ["sonnet"], provider="mantle")["model"] == want
-    from unittest import mock
-    for env, want in (({"AWS_REGION": "eu-west-1"}, ("eu",)),
-                      ({"AWS_DEFAULT_REGION": "ap-south-1"}, ("apac",)),
-                      ({"AWS_REGION": "ca-central-1"}, ("global",)),
-                      ({"AWS_REGION": "us-east-1", "ANTHROPIC_BEDROCK_REGION_PREFIX": "global"},
-                       ("global",)),
-                      ({"AWS_REGION": "us-east-1", "ANTHROPIC_BEDROCK_REGION_PREFIX": "mars"}, ("us",)),
-                      ({"AWS_REGION": "us-gov-west-1", "ANTHROPIC_BEDROCK_REGION_PREFIX": "global"},
-                       ("us-gov",)),
-                      ({"AWS_REGION": "not/a region", "AWS_DEFAULT_REGION": "eu-north-1"}, ("eu",)),
-                      ({}, _mod.BEDROCK_PREFIXES)):
-        with mock.patch.dict(os.environ, env, clear=True):
-            assert _mod._bedrock_prefixes() == want, env
     import tempfile
+    from unittest import mock
     with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _write(root / "credentials", "[default]\nregion = eu.west\n[work]\nregion=ap-south-1\n")
+        _write(root / "config", "[default]\nregion = eu-north-1\n[profile work]\nregion = ca-west-1\n"
+                                "[profile gov]\nregion = us-gov-east-1\n")
+        files = {"HOME": str(root / "nohome"), "AWS_SHARED_CREDENTIALS_FILE": str(root / "credentials"),
+                 "AWS_CONFIG_FILE": str(root / "config")}
+        none = {"HOME": str(root / "nohome")}
+        for env, want in (({"AWS_REGION": "eu-west-1"}, "eu"),
+                          ({"AWS_DEFAULT_REGION": "ap-south-1"}, "apac"),
+                          ({"AWS_REGION": "ca-central-1"}, "global"),
+                          ({"AWS_REGION": "us-east-1", "ANTHROPIC_BEDROCK_REGION_PREFIX": "global"},
+                           "global"),
+                          ({"AWS_REGION": "us-east-1", "ANTHROPIC_BEDROCK_REGION_PREFIX": "mars"}, "us"),
+                          ({"AWS_REGION": "us-gov-west-1", "ANTHROPIC_BEDROCK_REGION_PREFIX": "global"},
+                           "us-gov"),
+                          ({"AWS_REGION": "not/a region", "AWS_DEFAULT_REGION": "eu-north-1"}, "eu"),
+                          ({**files}, "eu"),
+                          ({**files, "AWS_PROFILE": "work"}, "apac"),
+                          ({**files, "AWS_PROFILE": "gov", "ANTHROPIC_BEDROCK_REGION_PREFIX": "global"},
+                           "us-gov"),
+                          ({**files, "AWS_REGION": "ca-central-1"}, "global"),
+                          ({**none}, "us"),
+                          ({**none, "ANTHROPIC_BEDROCK_REGION_PREFIX": "jp"}, "jp")):
+            with mock.patch.dict(os.environ, {"HOME": str(root / "nohome"), **env}, clear=True):
+                assert _mod._bedrock_prefix() == want, env
+        (root / "nohome" / ".aws").mkdir(parents=True)
+        _write(root / "nohome" / ".aws" / "config", "[default]\nregion = eu-west-3\n")
+        with mock.patch.dict(os.environ, {"HOME": str(root / "nohome")}, clear=True):
+            assert _mod._bedrock_prefix() == "eu"
         base = ("--resolve-tier", "3", "--harness", "claude", "--provider", "bedrock",
                 "--available-models", "eu.anthropic.claude-opus-5-5,sonnet")
-        env = _clean_env(Path(tmp))
+        env = _clean_env(root)
         assert _cli(*base, env={**env, "AWS_REGION": "us-east-1"}).stdout.strip() == \
             "Tier: 3 (resolved: sonnet - opus not allowed)"
         assert _cli(*base, env={**env, "AWS_REGION": "eu-west-1"}).stdout.strip() == "Tier: 3 (opus)"
-        assert _cli(*base, env=env).stdout.strip() == "Tier: 3 (opus)"
+        assert _cli(*base, env=env).stdout.strip() == "Tier: 3 (resolved: sonnet - opus not allowed)"
         r = _cli(*base[:-1], "us.anthropic.claude-opus-5-5,sonnet", env=env)
         assert r.stdout.strip() == "Tier: 3 (opus)", r
+
+
+def test_model_overrides_check_the_anthropic_id():
+    tiers = _mod.CLAUDE_TIER_MODELS
+    over = {"claude-opus-5-5"}
+    for provider in ("bedrock", "mantle"):
+        assert _mod.resolve_tier(3, tiers, ["claude-opus-5-5", "sonnet"], provider=provider,
+                                 overrides=over)["model"] == "opus", provider
+        assert _mod.resolve_tier(3, tiers, ["claude-opus-5-5", "sonnet"],
+                                 provider=provider)["model"] == "sonnet", provider
+    assert _mod.resolve_tier(1, tiers, ["claude-haiku-4-5"], provider="vertex",
+                             overrides={"claude-haiku-4-5-20251001"})["model"] == "haiku"
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        arn = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/opus"
+        _write(root / "proj" / ".claude" / "settings.json",
+               {"modelOverrides": {"claude-opus-5-5": arn}})
+        assert _mod.effective_model_overrides(root / "proj", root / "cfg",
+                                              managed_dir=root / "m") == {"claude-opus-5-5"}
+        _write(root / "cfg" / "settings.json", {"modelOverrides": ["claude-sonnet-4-5"]})
+        assert _mod.effective_model_overrides(root / "proj", root / "cfg",
+                                              managed_dir=root / "m") == {"claude-opus-5-5"}
+        env = {**_clean_env(root), "DS_MODELS_MANAGED_SETTINGS_DIR": str(root / "m")}
+        args = ("--resolve-tier", "3", "--harness", "claude", "--provider", "bedrock",
+                "--project-dir", str(root / "proj"), "--available-models", "claude-opus-5-5,sonnet")
+        assert _cli(*args, env=env).stdout.strip() == "Tier: 3 (opus)"
+        _write(root / "m" / "managed-settings.json", {"availableModels": ["claude-opus-5-5", "sonnet"]})
+        assert _mod.effective_model_overrides(root / "proj", root / "cfg",
+                                              managed_dir=root / "m") == set()
+        r = _cli(*args[:-2], env=env)
+        assert r.stdout.strip() == "Tier: 3 (resolved: sonnet - opus not allowed)", r
+        _write(root / "m" / "managed-settings.d" / "10-o.json",
+               {"modelOverrides": {"claude-opus-5-5": arn}})
+        assert _cli(*args[:-2], env=env).stdout.strip() == "Tier: 3 (opus)"
 
 
 def test_unplaceable_deny_is_ignored():
@@ -757,6 +815,7 @@ def main() -> int:
         test_pinned_value_listed_permits_its_alias,
         test_provider_form_entries_need_the_resolved_prefix,
         test_unplaceable_deny_is_ignored,
+        test_model_overrides_check_the_anthropic_id,
     ]
     for t in tests:
         try:
