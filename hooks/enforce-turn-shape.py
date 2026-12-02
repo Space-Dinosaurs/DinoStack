@@ -618,9 +618,10 @@ Performance: < 5 ms per call on typical transcripts - one optional config
              file read and, only when last_assistant_message is absent, a
              single reverse scan of the transcript JSONL to recover the
              most recent assistant message's text. A turn carrying a
-             `Waiting:` line adds a `.git`-ancestor walk, one run-dir
-             listing, and a meta-file read per matched lane name; no
-             subprocess.
+             `Waiting:` line adds a lazy import of
+             hooks/lib/git_worktree.py, a `.git`-ancestor walk, one
+             run-dir listing, and a meta-file read per matched lane name;
+             no subprocess.
 """
 
 import json
@@ -2133,8 +2134,6 @@ def _decision_item_sprawl_flag(text: str):
 
 # bin/ds-lane's valid_name character set.
 _LANE_NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
-# The explicit form: "lane <name>" anywhere on the Waiting: line.
-_LANE_EXPLICIT_RE = re.compile(r"\blanes?\s+[`'\"]?([A-Za-z0-9._-]+)")
 _LANE_SUBJECT_STRIP = "`'\"*_()[]{}<>,;:!?."
 _LANE_STOPPED_STATUSES = ("blocked", "done")
 
@@ -2143,17 +2142,20 @@ def _lane_run_dir(cwd: str):
     """bin/ds-lane's run dir for `cwd`: DS_LANE_RUN_DIR when set, else
     <primary>/.agentic/lanes/run, <primary> being the primary checkout of
     the repo containing cwd (resolved through _REPO_ROOT and
-    _GIT_WORKTREE, no subprocess). None when unresolvable."""
+    hooks/lib/git_worktree.py, no subprocess). None when unresolvable."""
     override = os.environ.get("DS_LANE_RUN_DIR")
     if override:
         return override
-    if not cwd or _REPO_ROOT is None or _GIT_WORKTREE is None:
+    if not cwd or _REPO_ROOT is None:
+        return None
+    git_worktree = _load_git_worktree()
+    if git_worktree is None:
         return None
     diag = _REPO_ROOT.resolve_agentic_cwd_with_diagnostics(cwd)
     if not diag["found_git_ancestor"]:
         return None
     root = diag["root"]
-    primary = _GIT_WORKTREE.resolve_worktree_primary_root(root)
+    primary = git_worktree.resolve_worktree_primary_root(root)
     if primary is None:
         if not os.path.isdir(os.path.join(root, ".git")):
             return None
@@ -2177,17 +2179,15 @@ def _lane_status(run_dir: str, name: str):
     return status
 
 
-def _waiting_line_lane_candidates(line: str) -> list:
-    """Names a Waiting: line can be naming as a lane: its subject (the
-    first word after `Waiting:`, quoting and punctuation stripped) and
-    every explicit `lane <name>`."""
-    rest = line.split(":", 1)[1]
-    words = rest.split()
-    candidates = []
-    if words:
-        candidates.append(words[0].strip(_LANE_SUBJECT_STRIP))
-    candidates.extend(m.group(1).rstrip(".") for m in _LANE_EXPLICIT_RE.finditer(rest))
-    return [c for c in candidates if _LANE_NAME_RE.fullmatch(c)]
+def _waiting_line_lane_subject(line: str):
+    """The name a Waiting: line can be naming as a lane: its subject, the
+    first word after `Waiting:` with quoting and punctuation stripped.
+    None when that word is not a valid lane name."""
+    words = line.split(":", 1)[1].split()
+    if not words:
+        return None
+    subject = words[0].strip(_LANE_SUBJECT_STRIP)
+    return subject if _LANE_NAME_RE.fullmatch(subject) else None
 
 
 def _stopped_lane_wait_flag(text: str, cwd: str):
@@ -2199,8 +2199,8 @@ def _stopped_lane_wait_flag(text: str, cwd: str):
     condition: content/references/conductor-turn-format.md §Hook contract.
 
     Runs on every warrant class, independent of the three-way routing.
-    A line names a lane only through its subject or an explicit
-    `lane <name>` (see _waiting_line_lane_candidates), matched
+    A line names a lane only through its subject (see
+    _waiting_line_lane_subject), matched
     case-sensitively against the run dir's listing - never by opening a
     path, which a case-insensitive filesystem would match loosely.
     Fail-open: any unresolvable run dir, missing or unreadable meta, or
@@ -2216,12 +2216,12 @@ def _stopped_lane_wait_flag(text: str, cwd: str):
         lanes = {f[: -len(".meta")] for f in os.listdir(run_dir) if f.endswith(".meta")}
         stopped = {}
         for line in waiting:
-            for name in _waiting_line_lane_candidates(line):
-                if name in stopped or name not in lanes:
-                    continue
-                status = _lane_status(run_dir, name)
-                if status in _LANE_STOPPED_STATUSES:
-                    stopped[name] = status
+            name = _waiting_line_lane_subject(line)
+            if name is None or name in stopped or name not in lanes:
+                continue
+            status = _lane_status(run_dir, name)
+            if status in _LANE_STOPPED_STATUSES:
+                stopped[name] = status
         if not stopped:
             return None
         named = ", ".join("'{}' ({})".format(n, s) for n, s in stopped.items())
@@ -2674,8 +2674,9 @@ _REPO_ROOT = _load_repo_root()
 
 def _load_git_worktree():
     """Best-effort dynamic import of hooks/lib/git_worktree.py (mirrors
-    _load_repo_root above). Returns None on any load failure; the
-    stopped-lane wait check then fails open."""
+    _load_repo_root above), called lazily by _lane_run_dir so only a turn
+    with a `Waiting:` line pays for it. Returns None on any load failure;
+    the stopped-lane wait check then fails open."""
     try:
         import importlib.util as _ilu
 
@@ -2688,8 +2689,6 @@ def _load_git_worktree():
     except Exception:
         return None
 
-
-_GIT_WORKTREE = _load_git_worktree()
 
 
 # ---------------------------------------------------------------------------

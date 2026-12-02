@@ -4415,14 +4415,14 @@ _ln_meta("lane-corrupt", b"\xff\xfe\x00status=blocked\n")
 _ln_meta("lane-nostatus", "harness=claude\n")
 _ln_meta("ci", "harness=claude\nstatus=done\n")
 _ln_meta("docs", "harness=claude\nstatus=blocked\n")
+_ln_meta("ds-274", "harness=claude\nstatus=done\n")
+_ln_meta("foo", "harness=claude\nstatus=blocked\n")
 
 _r = _ln_run("Waiting: lane-blocked")
 check("ln1. Waiting: on a blocked lane -> BLOCKING, names lane, status and tail command",
       is_blocking(*_r, contains="'lane-blocked' (blocked)") and "ds-lane tail lane-blocked 1" in _r[1])
-check("ln2. Waiting: on a done lane as the subject with a trailing period, and as an explicit "
-      "`lane <name>` mid-line -> BLOCKING",
-      is_blocking(*_ln_run("Waiting: `lane-done`."), contains="'lane-done' (done)")
-      and is_blocking(*_ln_run("Waiting: results from lane lane-done"), contains="'lane-done' (done)"))
+check("ln2. Waiting: on a done lane as the quoted subject with a trailing period -> BLOCKING",
+      is_blocking(*_ln_run("Waiting: `lane-done`."), contains="'lane-done' (done)"))
 check("ln3. Waiting: on a running lane -> QUIET", is_quiet(*_ln_run("Waiting: lane-running")))
 check("ln4. Waiting: on a name with no meta file -> QUIET",
       is_quiet(*_ln_run("Waiting: CI on #640 for lane-unknown")))
@@ -4457,6 +4457,13 @@ with open(_ln_config, "w", encoding="utf-8") as _fh:
 _r = _ln_run("Waiting: lane-blocked")
 os.remove(_ln_config)
 check("ln13. turn_shape_guard_enabled false -> QUIET on a blocked lane", is_quiet(*_r))
+check("ln14. a done/blocked lane named mid-line as `lane <name>` -> QUIET (only the subject names a lane)",
+      is_quiet(*_ln_run("Waiting: CI on #1122 (lane ds-274)"))
+      and is_quiet(*_ln_run("Waiting: skeptic - review of lane ds-274 diff"))
+      and is_quiet(*_ln_run("Waiting: operator ruling for lane foo")))
+check("ln15. the same lanes as the subject -> BLOCKING (done and blocked)",
+      is_blocking(*_ln_run("Waiting: ds-274"), contains="'ds-274' (done)")
+      and is_blocking(*_ln_run("Waiting: foo, ruling pending"), contains="'foo' (blocked)"))
 
 # ---------------------------------------------------------------------------
 # Summary
