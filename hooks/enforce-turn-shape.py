@@ -140,7 +140,7 @@ Purpose: Claude Code Stop hook (DS-122; DS-156; DS-158; DS-159; DS-171;
          content/references/conductor-turn-format.md alone.
 
          Checks, run in this fixed order (the warrant classification, the
-         DS-156 three-way routing, and the three checks below - see the
+         DS-156 three-way routing, and the four checks below - see the
          Purpose section above for what retired and what DS-ANSWERFIRST
          restored):
 
@@ -618,8 +618,9 @@ Performance: < 5 ms per call on typical transcripts - one optional config
              file read and, only when last_assistant_message is absent, a
              single reverse scan of the transcript JSONL to recover the
              most recent assistant message's text. A turn carrying a
-             `Waiting:` line adds one `git worktree list` subprocess
-             (2 s timeout) and a meta-file read per candidate lane name.
+             `Waiting:` line adds a `.git`-ancestor walk, one run-dir
+             listing, and a meta-file read per matched lane name; no
+             subprocess.
 """
 
 import json
@@ -1223,9 +1224,10 @@ def _all_unfenced_lines(text: str) -> list:
     §Answer turns: "no identity line, no status slots, no line cap"), so
     dropping line 1 there deletes real answer content.
 
-    Sole consumer: `_status_only_flag`'s prose-recall suppressor, which
+    Consumers: `_status_only_flag`'s prose-recall suppressor, which
     runs on the zero-warrant leaf where the turn could be either shape and
-    nothing may assume which. Deliberately NOT used by
+    nothing may assume which, and `_stopped_lane_wait_flag`, which runs on
+    every turn for the same reason. Deliberately NOT used by
     `_execution_prose_flag` - that function only ever runs on turns with an
     execution warrant, where line 1 IS the identity line and is separately
     length-checked; feeding it line 1 twice would double-count it.
@@ -2131,34 +2133,32 @@ def _decision_item_sprawl_flag(text: str):
 
 # bin/ds-lane's valid_name character set.
 _LANE_NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
+# The explicit form: "lane <name>" anywhere on the Waiting: line.
+_LANE_EXPLICIT_RE = re.compile(r"\blanes?\s+[`'\"]?([A-Za-z0-9._-]+)")
+_LANE_SUBJECT_STRIP = "`'\"*_()[]{}<>,;:!?."
 _LANE_STOPPED_STATUSES = ("blocked", "done")
 
 
 def _lane_run_dir(cwd: str):
-    """bin/ds-lane's run dir for `cwd`, resolved as its init_state does:
-    DS_LANE_RUN_DIR when set, else <primary>/.agentic/lanes/run, where
-    <primary> is the first `git worktree list --porcelain` entry. None when
-    unresolvable (no cwd, not a git repo, a bare primary, git missing)."""
+    """bin/ds-lane's run dir for `cwd`: DS_LANE_RUN_DIR when set, else
+    <primary>/.agentic/lanes/run, <primary> being the primary checkout of
+    the repo containing cwd (resolved through _REPO_ROOT and
+    _GIT_WORKTREE, no subprocess). None when unresolvable."""
     override = os.environ.get("DS_LANE_RUN_DIR")
     if override:
         return override
-    if not cwd:
+    if not cwd or _REPO_ROOT is None or _GIT_WORKTREE is None:
         return None
-    import subprocess
-
-    result = subprocess.run(
-        ["git", "worktree", "list", "--porcelain"],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        timeout=2,
-    )
-    if result.returncode != 0:
+    diag = _REPO_ROOT.resolve_agentic_cwd_with_diagnostics(cwd)
+    if not diag["found_git_ancestor"]:
         return None
-    first = result.stdout.split("\n\n", 1)[0].splitlines()
-    if not first or not first[0].startswith("worktree ") or "bare" in first:
-        return None
-    return os.path.join(first[0][len("worktree "):], ".agentic", "lanes", "run")
+    root = diag["root"]
+    primary = _GIT_WORKTREE.resolve_worktree_primary_root(root)
+    if primary is None:
+        if not os.path.isdir(os.path.join(root, ".git")):
+            return None
+        primary = root
+    return os.path.join(primary, ".agentic", "lanes", "run")
 
 
 def _lane_status(run_dir: str, name: str):
@@ -2177,6 +2177,19 @@ def _lane_status(run_dir: str, name: str):
     return status
 
 
+def _waiting_line_lane_candidates(line: str) -> list:
+    """Names a Waiting: line can be naming as a lane: its subject (the
+    first word after `Waiting:`, quoting and punctuation stripped) and
+    every explicit `lane <name>`."""
+    rest = line.split(":", 1)[1]
+    words = rest.split()
+    candidates = []
+    if words:
+        candidates.append(words[0].strip(_LANE_SUBJECT_STRIP))
+    candidates.extend(m.group(1).rstrip(".") for m in _LANE_EXPLICIT_RE.finditer(rest))
+    return [c for c in candidates if _LANE_NAME_RE.fullmatch(c)]
+
+
 def _stopped_lane_wait_flag(text: str, cwd: str):
     """Return a BLOCKING finding string, or None.
 
@@ -2186,10 +2199,12 @@ def _stopped_lane_wait_flag(text: str, cwd: str):
     condition: content/references/conductor-turn-format.md §Hook contract.
 
     Runs on every warrant class, independent of the three-way routing.
-    Every token after `Waiting:` that is a valid lane name is looked up;
-    a token with no meta file is not a lane and is ignored. Fail-open: any
-    unresolvable run dir, missing or unreadable meta, or exception is a
-    silent allow.
+    A line names a lane only through its subject or an explicit
+    `lane <name>` (see _waiting_line_lane_candidates), matched
+    case-sensitively against the run dir's listing - never by opening a
+    path, which a case-insensitive filesystem would match loosely.
+    Fail-open: any unresolvable run dir, missing or unreadable meta, or
+    exception is a silent allow.
     """
     try:
         waiting = [ln for ln in _all_unfenced_lines(text) if _WAITING_LINE_RE.match(ln)]
@@ -2198,16 +2213,15 @@ def _stopped_lane_wait_flag(text: str, cwd: str):
         run_dir = _lane_run_dir(cwd)
         if not run_dir or not os.path.isdir(run_dir):
             return None
+        lanes = {f[: -len(".meta")] for f in os.listdir(run_dir) if f.endswith(".meta")}
         stopped = {}
         for line in waiting:
-            for token in _LANE_NAME_RE.findall(line.split(":", 1)[1]):
-                # A sentence-final period is not part of the name.
-                for name in dict.fromkeys((token, token.rstrip("."))):
-                    if name in stopped or not re.search(r"[A-Za-z0-9]", name):
-                        continue
-                    status = _lane_status(run_dir, name)
-                    if status in _LANE_STOPPED_STATUSES:
-                        stopped[name] = status
+            for name in _waiting_line_lane_candidates(line):
+                if name in stopped or name not in lanes:
+                    continue
+                status = _lane_status(run_dir, name)
+                if status in _LANE_STOPPED_STATUSES:
+                    stopped[name] = status
         if not stopped:
             return None
         named = ", ".join("'{}' ({})".format(n, s) for n, s in stopped.items())
@@ -2215,9 +2229,9 @@ def _stopped_lane_wait_flag(text: str, cwd: str):
         return (
             "stale lane wait: your Waiting: line names ds-lane lane {named}, "
             "and a blocked or done lane will not progress on its own. Check "
-            "it now (`ds-lane tail {first} 1`) and act on it - answer the "
-            "blocked lane's question, or take the done lane's result - "
-            "instead of waiting on it."
+            "it with `ds-lane tail {first} 1`, then relay a blocked lane's "
+            "question to the operator as a decision or resume the lane, or "
+            "take a done lane's result, instead of waiting on it."
         ).format(named=named, first=first)
     except Exception:
         return None
@@ -2656,6 +2670,26 @@ def _load_repo_root():
 
 
 _REPO_ROOT = _load_repo_root()
+
+
+def _load_git_worktree():
+    """Best-effort dynamic import of hooks/lib/git_worktree.py (mirrors
+    _load_repo_root above). Returns None on any load failure; the
+    stopped-lane wait check then fails open."""
+    try:
+        import importlib.util as _ilu
+
+        here = os.path.dirname(os.path.abspath(__file__))
+        mod_path = os.path.join(here, "lib", "git_worktree.py")
+        spec = _ilu.spec_from_file_location("git_worktree", mod_path)
+        mod = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:
+        return None
+
+
+_GIT_WORKTREE = _load_git_worktree()
 
 
 # ---------------------------------------------------------------------------

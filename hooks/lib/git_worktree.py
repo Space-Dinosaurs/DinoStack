@@ -85,7 +85,9 @@ Downstream consumers: hooks/enforce-worktree-read.py (via its
                        using is_git_worktree() only. hooks/lib/
                        enforcement_log.py's `_load_git_worktree()` dynamic-
                        import wrapper uses resolve_worktree_primary_root()
-                       only, to redirect the fire-log write target. Not an
+                       only, to redirect the fire-log write target, as does
+                       hooks/enforce-turn-shape.py's `_load_git_worktree()`,
+                       to find the primary checkout's ds-lane run dir. Not an
                        enforce-*.py hook itself and not a PreToolUse/Stop
                        entry point - not registered in
                        ~/.claude/settings.json and not subject to
