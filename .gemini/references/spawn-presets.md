@@ -46,7 +46,7 @@ The `Preset:` line is OPTIONAL. When absent, the conductor selects agent and tie
 
 **Schema (each preset entry):**
 - `agent`: string - which named agent to spawn (engineer, skeptic, architect, etc.)
-- `tier`: 1 | 2 | 3 - can only raise the spawn's tier above the agent's role default, never lower it
+- `tier`: 1 | 2 | 3 | 4 - can only raise the spawn's tier above the agent's role default, never lower it
 - `brief_prefix`: string - text prepended to the conductor's inline brief; may be empty
 
 The preset schema deliberately excludes `tool_scope` - on Claude, tool scoping is advisory documentation only (not harness-enforced), so embedding it in presets adds no enforcement value. Keep the preset surface minimal.

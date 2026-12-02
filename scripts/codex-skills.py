@@ -1086,8 +1086,8 @@ def inventory_document(doc: Document, repo: Path) -> list[Occurrence]:
                 "`model: opus`."
             ),
             (
-                "Explicit Tier 3 task-brief intent plus pre-spawn role routing is the Codex "
-                "enforcement."
+                "Explicit Tier 4 task-brief intent (Tier 3 fallback) plus pre-spawn role "
+                "routing is the Codex enforcement."
             ),
         ),
         (
@@ -1097,8 +1097,8 @@ def inventory_document(doc: Document, repo: Path) -> list[Occurrence]:
                 "`model: opus`"
             ),
             (
-                "state explicit Tier 3 intent in the task brief and resolve the reviewer "
-                "through role routing before `spawn_agent`"
+                "state explicit Tier 4 intent (Tier 3 fallback) in the task brief and "
+                "resolve the reviewer through role routing before `spawn_agent`"
             ),
         ),
         (
@@ -1119,7 +1119,7 @@ def inventory_document(doc: Document, repo: Path) -> list[Occurrence]:
         ),
         (
             "`model: fable`",
-            "explicit Tier 3 task-brief intent",
+            "explicit Tier 4 task-brief intent",
         ),
         (
             "`model: opus`",

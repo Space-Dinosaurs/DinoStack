@@ -114,11 +114,13 @@ Failure modes: Prose + bash blocks; does not auto-execute. Carrier
                own harness isolation worktree detached (possibly with an
                unpushed commit) - a DIFFERENT case from the above: the
                automatic reap removes it only when a local branch or
-               origin/* ref contains its HEAD and no commit its private
-               gitdir names would lose its last ref; otherwise it resolves
-               SKIP_UNREFERENCED_COMMIT or SKIP_UNPROVEN (private pin) and
-               only the manual procedure in §SKIP_UNREFERENCED_COMMIT
-               resolves it.
+               origin/* ref contains its HEAD, first pinning on a
+               carrier-pin/* branch any commit only its private gitdir
+               names; otherwise it resolves SKIP_UNREFERENCED_COMMIT (or
+               SKIP_UNPROVEN, private pin, when that pin cannot be
+               written or the private gitdir cannot be parsed) and only
+               the manual procedure in §SKIP_UNREFERENCED_COMMIT resolves
+               it.
 
 Performance: Standard.
 -->
@@ -139,19 +141,19 @@ A carrier is any linked checkout created for one job. Its purpose, not its path,
 
 **Completion event (every purpose).** A carrier's work is complete when the review gates on its output have returned, or the work is abandoned, and its agent will be sent no further work. An agent stopping is not completion - it can be resumed after it returns - and ticket close and PR merge are never the trigger.
 
-**Disposition.** At completion run `ds-retire-carrier <path>`. It removes the checkout only, never the branch, and only when it is unlocked, clean (no skip-worktree or assume-unchanged path hiding edits), has no git operation in progress, holds no protected ignored content (authored `.agentic/` files including `.agentic/evidence/`, `docs/planning/`, `.env*`, `*.local`; detached checkouts use the strict allowlist), contains no other registered worktree or nested repository, and every commit named by anything that dies with its private gitdir (its HEAD and other `*_HEAD` files, its per-worktree refs, its reflogs; one that cannot be parsed holds) stays pinned after removal by a local branch, a branch reflog, or a live origin branch tip. Otherwise it records a hold - path, owner, reason, revisit event - in the primary checkout's `.agentic/worktree-cleanup-skips.jsonl`. A harness-locked checkout is held; measurements disagree on whether the harness releases its lock when the agent returns or when the session ends, so re-run at `/ds-wrap` Step 5 or the next session start.
+**Disposition.** At completion run `ds-retire-carrier <path>`. It removes the checkout only, never the branch, and only when it is unlocked, clean (no skip-worktree or assume-unchanged path hiding edits), has no git operation in progress, holds no protected ignored content (authored `.agentic/` files including `.agentic/evidence/`, `docs/planning/`, `.env*`, `*.local`; detached checkouts use the strict allowlist, which the primary checkout's `.agentic/config.json` `worktree_cleanup_strict_allowlist` can extend but never past that protected list, including inside a directory a pattern matches; an ignored directory holding no file at any depth is not content), contains no other registered worktree or nested repository, and every commit named by anything that dies with its private gitdir (its HEAD and other `*_HEAD` files, its per-worktree refs, its reflogs; one that cannot be parsed holds) stays pinned after removal by a local branch, a branch reflog, or a live origin branch tip. Otherwise it records a hold - path, owner, reason, revisit event - in the primary checkout's `.agentic/worktree-cleanup-skips.jsonl`. Before it records a hold on a detached checkout (automatic or `--hold`, never under `--dry-run`), it pins on `carrier-pin/*` each of those commits that a local branch, a branch reflog or an `origin/*` remote-tracking ref holds at that moment and neither the resolved base nor an existing pin contains, and lists them under the record's `pinned`; deleting that branch later cannot strand the checkout. A commit no ref holds is not pinned this way; that stays `--pin`'s job. A harness-locked checkout is held; measurements disagree on whether the harness releases its lock when the agent returns or when the session ends, so re-run at `/ds-wrap` Step 5 or the next session start.
 
-**Releasing holds.** Holds belong to the repo's conductor role; the recorded owner is for audit. Any conductor in the repo may re-run a hold: an automatic hold is re-evaluated against live state on every run. An explicit hold (`--hold`, for what the tool cannot see: a live process, a pending consumer, a planned resume, unknown ownership, a path dependency) is honored until a re-run passes `--release`, which a conductor passes only after observing its revisit event. Unpinned commits are released by pushing or merging them, or by `--pin`, which keeps them on a local `carrier-pin/*` branch. Protected content, evidence included, is released by copying or deleting it after its consumer has read it. `/ds-wrap` Step 5 and the session-start preflight list open holds with `ds-retire-carrier --list-holds`. One hold per path: a blanket "preserve every worktree" instruction is not a hold - narrow it to per-path holds after checking what each path preserves.
+**Releasing holds.** Holds belong to the repo's conductor role; the recorded owner is for audit. Any conductor in the repo may re-run a hold: an automatic hold is re-evaluated against live state on every run. An explicit hold (`--hold`, for what the tool cannot see: a live process, a pending consumer, a planned resume, unknown ownership, a path dependency) is honored until a re-run passes `--release`, which a conductor passes only after observing its revisit event. Unpinned commits are released by pushing or merging them, or by `--pin`, which keeps them on a local `carrier-pin/*` branch. A `carrier-pin/*` branch stays until the base contains its exact commit or it is released by hand (§Branch prune). Protected content, evidence included, is released by copying or deleting it after its consumer has read it. `/ds-wrap` Step 5 and the session-start preflight list open holds with `ds-retire-carrier --list-holds`. One hold per path: a blanket "preserve every worktree" instruction is not a hold - narrow it to per-path holds after checking what each path preserves.
 
-**Branch deletion is a separate step with its own proof** - Phase 8's ancestor-of-live-origin check, the fan-out's ancestor-of-`$FEATURE_BRANCH` check, or `bin/ds-branch-prune`. No cleanup step deletes a branch because a PR merged; the merge command's `--delete-branch` belongs to the merge protocol, not this contract. Never force-remove, unlock a live checkout, or bulk-prune.
+**Branch deletion is a separate step with its own proof** - Phase 8's ancestor-of-live-origin check, the fan-out's ancestor-of-`$FEATURE_BRANCH` check, or `bin/ds-branch-prune`. No cleanup step deletes a branch because a PR merged; the merge command's `--delete-branch` belongs to the merge protocol, not this contract. To free a branch from a checkout that must stay, use the managed handoff: `git -C <path> checkout --detach`, then `ds-retire-carrier <path>`; it retires the checkout or holds it with the branch's commits pinned, so a later merge, server-side branch deletion or prune cannot strand it. Never force-remove, unlock a live checkout, or bulk-prune.
 
 **Exempt:** scratch an agent creates and discards within one step, holding only copies (the Skeptic's scratch checkout, `/ds-wrap` Part G's knowledge-commit worktree), follows its own procedure.
 
-**Backstop and fallback:** the evidence-gated sweep (`bin/ds-cleanup-worktrees`) is unchanged and does not read holds. If `ds-retire-carrier` is not on PATH (the adapter installer has not re-run since this update), call `<dinostack checkout>/bin/ds-retire-carrier` or re-run the installer; never substitute a raw `git worktree remove`.
+**Backstop and fallback:** the evidence-gated sweep (`bin/ds-cleanup-worktrees`) is unchanged and does not read holds. If `ds-retire-carrier` is not on PATH (the adapter installer has not re-run since this update), call `<dinostack checkout>/bin/ds-retire-carrier` or re-run the installer; never substitute a raw `git worktree remove`. A raw remove deletes in place for seconds to minutes on a large tree, and a kill partway (session end, timeout) leaves the checkout registered with ignored files gone and, late enough, its `.git` link and tracked files gone too. `ds-retire-carrier` instead runs `git worktree move` into `<git-common-dir>/ds-worktree-trash/` (git's own refusals apply: main worktree, locked, submodule or gitlink, invalid), renames the entry to `*.doomed`, unregisters it, and returns; a detached process deletes only `*.doomed` entries. A kill before the move changes nothing. A kill inside git's own move can leave the directory in trash while git still registers the old path; the next sweep marks that directory `.doomed` and reaps it without running any git command on it (its admin id may already belong to a new worktree, so no `git status` or `worktree repair` touches it), and its prune drops the stale registration. A kill after the move leaves a registered staged entry the next sweep finishes; after the `.doomed` rename, an entry that may still be registered (prunable) with no reaper started, which the next sweep prunes and reaps; after the unregister, only `*.doomed` content the next reaper deletes. The sweep prints a `NOTE:` for any trash it has not yet deleted. A tree that is not clean at that moment, sits on another device, or that git refuses to move falls back to the synchronous `git worktree remove`, which can still be killed partway.
 
 ## Isolation worktree cleanup commands
 
-Phase 8 of `content/commands/ds-implement-ticket.md` (`bin/ds-ticket-commit`) retires the engineer's checkout right after a verified push, through `ds-retire-carrier` (§Carrier lifecycle by purpose); a push that fails or cannot be verified records an explicit `BLOCKED: unpushed commit` hold instead. Phase 12 (`bin/ds-ticket-finish merge`) retires the ticket's `.agentic/worktrees/<branch>` and `.agentic/worktrees/qa-<branch>` carriers and re-runs this session's automatic holds. Outside that flow the conductor runs the same command at the carrier's completion.
+Phase 8 of `content/commands/ds-implement-ticket.md` (`bin/ds-ticket-commit`) retires the engineer's checkout through `ds-retire-carrier` (§Carrier lifecycle by purpose). A checkout found by branch lookup is retired right after a verified push; a push that fails or cannot be verified records an explicit `BLOCKED: unpushed commit` hold instead. With `--worktree-path` (and no integration worktree) it acts on that exact checkout, never a branch lookup: it retires the checkout only when its HEAD equals origin's live tip of the PR branch, attached or detached, even when this run's own push failed; holds it `BLOCKED: unpushed commit` (exit 1) when the checkout is on the PR branch or descends from origin's tip or the local branch; and otherwise prints a `MISMATCH` line, touches nothing, and exits 4 after a verified push. Phase 12 (`bin/ds-ticket-finish merge`) retires the ticket's `.agentic/worktrees/<branch>` and `.agentic/worktrees/qa-<branch>` carriers and re-runs this session's automatic holds. Outside that flow the conductor runs the same command at the carrier's completion.
 
 If the worktree is still locked, `git worktree remove` will refuse. That
 is expected and safe - it is the correct, permanent outcome for a
@@ -170,9 +172,9 @@ Same-PR rework rounds (see §Round-N rework mechanic below) mean one persistent 
 
 When a Skeptic finding, CI failure, or QA failure needs a fix pass against an already-open PR's branch (round N>=2 of the SAME approach - see `content/rules/conventions.md` §Git Workflow for the rework-vs-superseding boundary test), the fix commit lands on the existing branch's remote tip instead of a fresh branch off `$BASE_BRANCH`. Phase 10a's post-PR CI fix loop already does this ("commit and push to the same branch") - this section generalizes that same mechanic to the pre-PR Phase 6/6b/7 fix-pass spawn sites.
 
-**Branching logic (`worktree_setup.create_commands` population rule).** The literal `create_commands` forms (initial spawn / `PLAN_PRESEEDED` / round-N rework), the already-checked-out guard, and the precheck-gated reuse remedy are NOT restated here - `content/commands/ds-implement-ticket.md`'s Phase 5 `worktree_setup` field definition (**Elevated contract fields**) is the sole canonical definition site for all of it. See that site for the full form and guard.
+**Branching logic (`worktree_setup.create_commands` population rule).** The literal `create_commands` forms (initial spawn / `PLAN_PRESEEDED` / round-N rework), the already-checked-out guard, and the precheck-gated retirement of the worktree holding the branch are NOT restated here - `content/commands/ds-implement-ticket.md`'s Phase 5 `worktree_setup` field definition (**Elevated contract fields**) is the sole canonical definition site for all of it. See that site for the full form and guard.
 
-Verified empirically (git 2.39.5, scratch repo with a bare-clone origin, a lagging local `feat/test` ref, and a fresh `worktree add`): the `-B` form exits 0 and the resulting worktree's `HEAD` matches `origin/$BRANCH_NAME`'s tip exactly, even when the local `feat/test` ref pointed at an older commit before the run. The already-checked-out fatal (exit 128, `fatal: '<branch>' is already checked out at '<path>'`) reproduces when a second `worktree add` targets a branch already checked out elsewhere under the same `$REPO`, and `git worktree list --porcelain`'s `branch refs/heads/<name>` line reliably identifies the existing worktree path for the reuse guard.
+Verified empirically (git 2.39.5, scratch repo with a bare-clone origin, a lagging local `feat/test` ref, and a fresh `worktree add`): the `-B` form exits 0 and the resulting worktree's `HEAD` matches `origin/$BRANCH_NAME`'s tip exactly, even when the local `feat/test` ref pointed at an older commit before the run. The already-checked-out fatal (exit 128, `fatal: '<branch>' is already checked out at '<path>'`) reproduces when a second `worktree add` targets a branch already checked out elsewhere under the same `$REPO`, and `git worktree list --porcelain`'s `branch refs/heads/<name>` line reliably identifies the existing worktree path for the guard.
 
 **Recovery procedure (conductor-side, for when the branching logic above wasn't applied or the DS-123 worktree-fallback quirk fired).**
 
@@ -209,9 +211,10 @@ A Trivial-classified change (`content/sections/04-risk-classification.md` §Triv
 signals) commits and pushes immediately, from a fresh, disposable,
 worktree-isolated Trivial-path engineer spawn (per the delegation
 kernel's existing spawn contract - the Trivial tier's real contract is
-plain prose per `content/commands/ds-implement-ticket.md:1545`; the tier
-carries no `worktree_setup` field; the Elevated-only contract at
-`:1543`/`:1615`/`:1621` is not used here). The **first** tweak to a surface
+plain prose per the **Trivial engineer** paragraph of
+`content/commands/ds-implement-ticket.md` §If work is a single logical
+unit (or units must be sequential):; the tier carries no `worktree_setup`
+field; the Elevated-only contract in that same section is not used here). The **first** tweak to a surface
 opens a **draft** PR immediately. Every continuation is seeded via a
 detached-HEAD checkout of the batch's fetched remote tip. CI runs on every
 push; nothing is deferred or skipped.
@@ -226,12 +229,15 @@ branch/PR rather than risk colliding with an unrelated batch).
 ### Seeding mechanics
 
 **Continuation** (an existing batch): the Trivial engineer is briefed in
-plain prose (per `:1545`'s form) to run, directly inside its own
+plain prose (per the form of the **Trivial engineer** paragraph in
+`content/commands/ds-implement-ticket.md` §If work is a single logical
+unit (or units must be sequential):) to run, directly inside its own
 harness-provided isolation worktree - no nested worktree, no separate
 directory.
 
 **Cleanliness precheck, mandatory, immediately before the detach:**
-`:1545`'s own porcelain precheck was written for a `checkout -B`
+that section's own porcelain precheck (the already-checked-out guard the
+**Trivial engineer** paragraph makes mandatory) was written for a `checkout -B`
 force-moving a shared branch ref and is inapplicable to that case - but
 this in-place `git checkout --detach` re-invalidates that reasoning for a
 different reason: any untracked file already present in the worktree (a
@@ -288,7 +294,9 @@ being pushed regardless of what local branches happen to exist. Do not
 simplify this to a bare branch-name form, and **do not substitute
 `AGENTS.md:53`'s literal** (`git push -u origin <branch-name>`) here -
 that sequence's worker-pushes-then-conductor-acts SEQUENCE carries over
-(matching the `:2575`/`:2585-2595` in-worktree push precedent, which uses
+(matching the in-worktree non-fast-forward recovery push in the
+`git_finalization` bullet of `content/commands/ds-implement-ticket.md`
+§If work is a single logical unit (or units must be sequential):, which uses
 this same explicit-refspec form for the same underlying reason), its push
 FORM does not.
 
@@ -298,18 +306,15 @@ FORM does not.
 git checkout worktree-agent-<id>
 ```
 
-**Why this exists - never simplify it away:** Phase 8's isolation
-worktree cleanup (§Isolation worktree cleanup commands above) finds the
-checkout to retire with `bin/ds-resolve-worktree` from the branch name,
-and that resolver "Does not match detached-HEAD worktrees" (its manifest;
-`scripts/lib/worktree.sh` behind it says the same). Left detached, it
-returns an empty path for THIS worktree on every subsequent lookup, and
-Phase 8 only calls `ds-retire-carrier` when that path is non-empty - so
-retirement silently never runs, not just once. Re-attaching to the
-engineer's own harness branch (`worktree-agent-<id>` - confirmed above to
-survive the detach) restores the resolver's visibility and makes the
-worktree an ordinary, cleanable branch-based entry again before the
-engineer returns.
+**Why this exists - never simplify it away:** left detached, the
+worktree's HEAD is the pushed tweak commit, whose only references are the
+batch branch and its remote-tracking ref. Once the batch merges and that
+branch is deleted, nothing but this checkout references the commit, so
+`ds-retire-carrier` and the evidence-gated sweep keep it rather than lose
+the commit. Re-attaching to the engineer's own harness branch
+(`worktree-agent-<id>` - confirmed above to survive the detach) puts HEAD
+back on a commit that branch holds, making the worktree an ordinary,
+cleanable branch-based entry again before the engineer returns.
 
 The engineer returns the already-landed SHA as confirmation once the
 re-attach completes - there is no separate removal step, since there was
@@ -356,10 +361,12 @@ detached entry to `"reachable"` only when a local branch or an
 `origin/*` ref contains its HEAD, else `"unreachable"`; patch equivalence
 does not count, because nothing keeps a detached commit alive. Before
 removal it also runs `bin/ds-retire-carrier`'s gate-7 pin check over the
-worktree's private HEAD reflog, `*_HEAD` files and private refs. A crash
-after the push therefore auto-sweeps. A HEAD no live ref contains
-resolves `SKIP_UNREFERENCED_COMMIT`; a contained HEAD whose private
-gitdir still names a commit no live ref holds resolves `SKIP_UNPROVEN`
+worktree's private HEAD reflog, `*_HEAD` files and private refs, and a
+live sweep pins any commit only those name on a `carrier-pin/*` branch
+before removing the worktree. A crash after the push therefore
+auto-sweeps. A HEAD no live ref contains resolves
+`SKIP_UNREFERENCED_COMMIT`; a contained HEAD whose private gitdir cannot
+be parsed, or whose pin cannot be written, resolves `SKIP_UNPROVEN`
 (`private pin: ...`). Both are left for manual handling - refused by
 design, the same work-preserving discipline as `SKIP_UNPROVEN` below.
 
@@ -420,7 +427,9 @@ one of its own linked worktrees.
 mechanism was built to find EXISTING orphaned, unregistered worktree
 directories on disk (no git object/ref/admin entry survives to verify
 "nothing unrecoverable" against). The only mechanism added is
-source-hardening: `_salvage_and_remove` now attempts an active repair
+source-hardening: on its synchronous fallback path (taken only when the
+move into `ds-worktree-trash` is not, see §Carrier lifecycle by purpose
+"Backstop and fallback"), `_salvage_and_remove` attempts an active repair
 (an `rmtree` retry) when `git worktree remove` reports success but leaves
 the directory present on disk, guarded by a defensive floor that refuses
 to `rmtree` a path resolving to or containing `repo_root`. A residual
@@ -501,8 +510,10 @@ main checkout between tweaks. **Created only after the PR is confirmed
 `OPEN`** (`gh pr view <branch> --json state -q '.state'` returning the
 literal `OPEN`) - the pushed-no-PR window is reap-`ELIGIBLE`, so creating
 it earlier risks the reap removing it out from under the operator.
-`AE_WORKTREE_REAP_DISABLE=1` is available to suppress the reap while a
-visibility worktree is in active use. Dev-server hot-reload against an
+`AE_WORKTREE_REAP_DISABLE=1` suppresses the reap of that repo while a
+visibility worktree is in active use - set it in the repo's
+`.claude/settings.json` `env`, or start a session there with it set, so
+sessions in other repos skip it too. Dev-server hot-reload against an
 externally fast-forwarded checkout is a flagged environment assumption.
 The visibility worktree (a branch checkout) never collides with
 continuation engineers, which are always detached.
@@ -589,8 +600,9 @@ git worktree list --porcelain | awk '
 done
 git worktree prune
 # Worktree reap: not run here. On Claude Code, hooks/session-start-wrap.sh
-# launches it at SessionStart (detached, at most once per 6 h per repo, logged to
-# ~/.agentic/worktree-reap/<repo>-<sha1(root)[:8]>.log, suppressed by
+# launches it at SessionStart for this repo and every other repo with a log in
+# ~/.agentic/worktree-reap/ (detached, at most once per 6 h per repo, logged to
+# ~/.agentic/worktree-reap/<repo>-<sha1(root)[:8]>.log, suppressed per repo by
 # AE_WORKTREE_REAP_DISABLE=1); other harnesses: run /ds-cleanup-worktrees on
 # demand - see the paragraph below this block.
 # Base branch (BASE_BRANCH) is NOT resolved here - the conductor preflight resolves it; see content/rules/conventions.md, "Base branch resolution".
@@ -607,6 +619,8 @@ fi
 ```
 
 **The SessionStart worktree sweep (Claude Code only).** Other harnesses have no automatic sweep - run `/ds-cleanup-worktrees` on demand. On Claude Code, `hooks/session-start-wrap.sh` launches `bin/ds-cleanup-worktrees --repo <main-checkout root> --min-age-hours 24` - the tool's full evidence-gated disposition (lock, self, live process cwd, age floor, activity liveness, dirty/protected-content gates, then branch evidence; see "The unproven class" below and the tool's own docstring) - when the session is not a compaction, `AE_WORKTREE_REAP_DISABLE` is unset, the repo has at least one non-root worktree, and the repo's log `~/.agentic/worktree-reap/<repo-basename>-<sha1(root)[:8]>.log` is absent or older than 6 h. The launch is detached with every file descriptor redirected (stdin from `/dev/null`, output appended to that log under a `=== reap <UTC> pid <pid> root <path> ===` header), so the hook never waits on it; the log's mtime is the rate-limit stamp. `--min-age-hours 24` is pinned DELIBERATELY (DS-245): the age floor is off unless supplied, and no operator watches this run - removing the flag widens what an unattended, destructive pass removes. The root is the MAIN checkout (from `git rev-parse --git-common-dir`), not the worktree a session starts in; the tool's SELF and live-cwd gates keep that worktree. Every removal first saves the worktree's gitignored non-build files (see "The unproven class" below). This reverses PR #707's "passive triggers only report" rule for this one call site (operator decision, 2026-10-30); the `--count-only` nudge in the same hook still only reports.
+
+**The sweep is machine-wide; the opt-out is per repo.** The same hook also sweeps every OTHER repo that has a log in `~/.agentic/worktree-reap/` (line 1 of each log names its main checkout), with the same `--min-age-hours 24` and the same 6 h log-mtime rate limit, so a repo nobody reopens is still swept. A repo with no non-root worktree gets a log too (a `=== register ... ===` header), so it is found once it has worktrees. A session in any repo can therefore sweep another, so `AE_WORKTREE_REAP_DISABLE` works per repo rather than per session: a session started with it set writes `<log-stem>.reap-disabled` next to that repo's log and launches nothing, the repo's next session without it deletes the marker, and setting it in the repo's `.claude/settings.json` or `settings.local.json` `env` opts the repo out from every session (a settings file that fails to parse also opts it out). A repo is skipped when its root is gone or no longer a main checkout. Each stale repo is claimed with an exclusive create of `<log-stem>.claim.<epoch/21600>`, so at most one session's cross-repo sweep handles it per 6 h window; claims older than 12 h are pruned. The repo's own in-repo sweep takes no claim, so it can still overlap a cross-repo sweep of the same repo within the narrow window between one run's log-age check and the other's header append, as two in-repo sessions already can.
 
 **Residual, named not fixed: sweep/branch-prune concurrency.** The sweep runs detached while `ds-branch-prune` in the preflight above may run at the same time. Git ref/index lock contention (`.git/index.lock`, a stale `.git/refs/...` lock) can make either transiently fail; both soft-fail by design (the sweep's errors go to its log, and `ds-branch-prune` is PATH-guarded and non-blocking on any exit per the comment above), so contention cannot corrupt state, only silently skip a removal or a prune for that one run - recoverable on the next invocation. A subtler case: the sweep can remove a worktree mid-pass while `ds-branch-prune`'s subsumption predicate is still evaluating branches, changing which branches it is willing to delete out from under it (a branch whose only checked-out worktree existed at the START of the branch-prune run may be gone by the time it reaches that branch). There is no data-loss path either way - removal on both sides is always evidence-gated, and `ds-branch-prune`'s own ledger records every deletion.
 
@@ -636,7 +650,7 @@ file, so there is no vicious-loop risk to defend against.
 
 Outside `/ds-implement-ticket` there is no Phase 8. The conductor applies §Carrier lifecycle by purpose at each ad-hoc spawn's completion.
 
-**Round-N rework coverage.** The Round-N rework mechanic above already establishes that rework rounds reuse the SAME branch and worktree rather than creating a fresh `-rN` sibling each round - this is what makes `-rN` proliferation a legacy failure mode rather than a live one. When a round is genuinely SUPERSEDED (a wholesale approach replacement per `content/rules/conventions.md` §Git Workflow's rework-vs-superseding test, not a same-approach fix), the superseded round's worktree is now abandoned and is complete at that moment: retire or hold it - the close+rebase step that supersedes it is exactly the natural completion point this obligation attaches to, not a "later" pass.
+**Round-N rework coverage.** The Round-N rework mechanic above already establishes that rework rounds reuse the SAME branch (each fix pass retires the prior round's worktree first) rather than creating a fresh `-rN` sibling each round - this is what makes `-rN` proliferation a legacy failure mode rather than a live one. When a round is genuinely SUPERSEDED (a wholesale approach replacement per `content/rules/conventions.md` §Git Workflow's rework-vs-superseding test, not a same-approach fix), the superseded round's worktree is now abandoned and is complete at that moment: retire or hold it - the close+rebase step that supersedes it is exactly the natural completion point this obligation attaches to, not a "later" pass.
 
 **Backstop, not a substitute:** the session-start prune script, `bin/ds-branch-prune`, and `bin/ds-cleanup-worktrees` (invoked directly, via `/ds-cleanup-worktrees`, surfaced by the `ds-base-sync` advisory note and the SessionStart worktree-count nudge, or launched by the SessionStart hook (detached, per §Session-start prune script, so it never blocks), a fourth trigger path - see their own docs) all remain in place specifically because this obligation is process discipline, not a structural guarantee - a crashed session, an interrupted spawn, or a conductor that simply forgets still needs a backstop that eventually reclaims the worktree without relying on the obligation having been honored.
 
@@ -683,7 +697,11 @@ HEAD**. `disposition_for` reports it as `SKIP_UNREFERENCED_COMMIT`,
 refused by the same work-preserving discipline as `SKIP_UNPROVEN`. **A
 leftover reaches this disposition only when `head_reachable` fails** - no
 local branch or `origin/*` ref contains its HEAD (see §Crash paths
-above), so this worktree may hold the sole copy of the work. Auto-deleting an entry in this disposition is never
+above), so this worktree may hold the sole copy of the work. A checkout
+held while detached keeps its ref-held commits on hold-time pins
+(§Carrier lifecycle by purpose), so deleting its branch afterwards does not
+send it here; one first held or swept after its branch is gone still
+lands here. Auto-deleting an entry in this disposition is never
 acceptable; the one removal path is the operator-invoked `--archive-unproven`,
 which bundles that HEAD first (§The unproven class above).
 
@@ -773,8 +791,9 @@ These are authorized once, for every session, and are never an operator choice:
   not a hypothetical.
 - Running the automatic SessionStart worktree sweep (`bin/ds-cleanup-worktrees`,
   launched by `hooks/session-start-wrap.sh`, see §Session-start prune script
-  above) against worktrees other than the current session's own -
-  suppressible via `AE_WORKTREE_REAP_DISABLE=1`. Every gate re-evaluates
+  above) against worktrees other than the current session's own, in this
+  repo and in every other repo with a log in `~/.agentic/worktree-reap/` -
+  suppressible per repo via `AE_WORKTREE_REAP_DISABLE=1`. Every gate re-evaluates
   fresh git/filesystem state on each run, so a later run cannot remove
   anything a fresh run would not independently judge safe at that moment -
   a worktree that became active in the interim is re-protected by the
@@ -814,12 +833,21 @@ and `.agentic/ds-153-plan.md` (DS-153) for the full normative predicate.
 Every branch's outcome additionally routes through
 `disposition_for_orphan_branch()` (`bin/tests/worktree_model.py`) so this
 script and every other branch-deletion caller share one normative
-ELIGIBLE/`SKIP_PR_MERGED_UNPROVEN` definition rather than two representations
-that can silently disagree - see that module's docstring. A bare
+ELIGIBLE/`SKIP_CARRIER_PIN`/`SKIP_PR_MERGED_UNPROVEN` definition rather than
+two representations that can silently disagree - see that module's docstring. A bare
 `pr_state == "MERGED"` alone is never sufficient: reaching the PR-state check
 means ancestry and content-subsumption were both already inconclusive, so
 `disposition_for_orphan_branch` resolves it to the terminal
 `SKIP_PR_MERGED_UNPROVEN`, not `ELIGIBLE`.
+
+**Carrier pins.** A `carrier-pin/*` branch resolves `SKIP_CARRIER_PIN`
+unless the base contains its exact commit (L1); L2-L4 never run for it,
+because a squash-equivalent patch on the base does not keep the pinned
+commit ID reachable. Pins written by the sweep, by `--pin` and at hold time
+are treated alike, so they accumulate until released. Release one by hand
+only after verifying an independent exact ref
+(`git for-each-ref --contains <sha>`), a verified bundle covering the
+commit, or an operator decision to drop it, then `git branch -D <pin>`.
 
 ```bash
 if command -v ds-branch-prune >/dev/null 2>&1; then
