@@ -3,11 +3,31 @@
 
 # Changelog
 
+## 2026-12-02
+
+### Fixes
+
+- **#1122** [block Waiting: on a blocked or done ds-lane lane](https://github.com/Space-Dinosaurs/DinoStack/pull/1122) - tyson-solara6
+
+### Performance
+
+- **#1123** [fast list; start/resume print the watcher](https://github.com/Space-Dinosaurs/DinoStack/pull/1123) - tyson-solara6
+
+### Maintenance
+
+- **#1121** [catch up non-Claude harnesses to Tier 4](https://github.com/Space-Dinosaurs/DinoStack/pull/1121) - tyson-solara6
+
 ## 2026-12-01
 
 ### Fixes
 
+- **#1120** [close resolver and telemetry reader debt](https://github.com/Space-Dinosaurs/DinoStack/pull/1120) - tyson-solara6
+- **#1119** [resolver matches Claude Code's allowlist rules per provider](https://github.com/Space-Dinosaurs/DinoStack/pull/1119) - tyson-solara6
 - **#1117** [requested-tier lookup reads agent files like Claude Code](https://github.com/Space-Dinosaurs/DinoStack/pull/1117) - tyson-solara6
+
+### Maintenance
+
+- **#1118** [bump cross-spawn to 7.1.2 for npm advisory](https://github.com/Space-Dinosaurs/DinoStack/pull/1118) - tyson-solara6
 
 ## 2026-11-30
 
@@ -2476,13 +2496,3 @@
 ### Uncategorized
 
 - **#4** [Add local update script](https://github.com/Space-Dinosaurs/DinoStack/pull/4) - tristanlee85
-
-## 2026-04-08
-
-### Fixes
-
-- **#1** [Cursor script bash syntax for namerefs](https://github.com/Space-Dinosaurs/DinoStack/pull/1) - tyson-solara6
-
-### Uncategorized
-
-- **#2** [Add QA gate: post-Skeptic browser verification for UI changes](https://github.com/Space-Dinosaurs/DinoStack/pull/2) - tyson-solara6
