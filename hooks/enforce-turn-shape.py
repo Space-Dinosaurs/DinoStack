@@ -6,8 +6,9 @@ Purpose: Claude Code Stop hook (DS-122; DS-156; DS-158; DS-159; DS-171;
          content/references/conductor-turn-format.md §9 (the hook
          contract) / content/sections/02-delegation.md ("Guard operator
          attention: warranted turns only", "Operator decisions go last in
-         the turn"). As of DS-ANSWERFIRST this hook runs exactly THREE
-         checks, with DIFFERENT enforcement postures.
+         the turn"). It runs exactly FOUR checks (three shape checks,
+         plus the stopped-lane wait check), with DIFFERENT enforcement
+         postures.
 
            - `_status_only_flag` (zero-warrant turns) is BLOCKING
              (DS-ANSWERFIRST). It was ADVISORY-only before DS-171 and
@@ -28,6 +29,9 @@ Purpose: Claude Code Stop hook (DS-122; DS-156; DS-158; DS-159; DS-171;
              the split and why blocking is still the default.
            - `_decision_item_sprawl_flag` (operator-decisions per-item
              shape) remains ADVISORY-ONLY, unchanged in posture.
+           - `_stopped_lane_wait_flag` is BLOCKING: a `Waiting:` line
+             naming a ds-lane lane whose recorded status is `blocked` or
+             `done`. Fail-open; see its own docstring.
 
          DS-171 (left-shift): the three checks that were previously
          ADVISORY-ONLY here - `_status_only_flag` (zero-warrant turns),
@@ -136,7 +140,7 @@ Purpose: Claude Code Stop hook (DS-122; DS-156; DS-158; DS-159; DS-171;
          content/references/conductor-turn-format.md alone.
 
          Checks, run in this fixed order (the warrant classification, the
-         DS-156 three-way routing, and the three checks below - see the
+         DS-156 three-way routing, and the four checks below - see the
          Purpose section above for what retired and what DS-ANSWERFIRST
          restored):
 
@@ -386,6 +390,12 @@ Purpose: Claude Code Stop hook (DS-122; DS-156; DS-158; DS-159; DS-171;
             ANSWER_BODY_BUDGET constants that fed them are deleted, not
             merely disabled.
 
+         2d. Stopped-lane wait check (`_stopped_lane_wait_flag`, BLOCKING):
+            runs on every turn regardless of check 2's routing and blocks
+            a `Waiting:` line naming a ds-lane lane whose meta status is
+            `blocked` or `done`. Its finding is joined onto any check-2
+            block. See that function's docstring.
+
          3. Operator-decisions item-sprawl check: flags any single
             "## Operator decisions" item (a numbered or bulleted top-level
             line, with continuation lines - INCLUDING fenced content,
@@ -458,8 +468,8 @@ Purpose: Claude Code Stop hook (DS-122; DS-156; DS-158; DS-159; DS-171;
          and resets on a clean turn and on a genuine new user message, so a
          flagged conductor gets at most CONSECUTIVE_BLOCK_CAP block/advisory
          emissions before this hook goes silent. ONE shared counter/cap
-         governs ALL THREE checks (DS-156; DS-ANSWERFIRST restored
-         `_status_only_flag`, making it three rather than two) - the cap is
+         governs ALL FOUR checks (DS-156; DS-ANSWERFIRST restored
+         `_status_only_flag`; the stopped-lane wait check made it four) - the cap is
          tested once in main() before any check dispatches, and there is no
          per-check loop bound.
          The counter + user-message-counting machinery lives in the shared
@@ -546,7 +556,7 @@ Failure modes:
       abdication_guard_enabled: this hook's guard is `config.get(
       "turn_shape_guard_enabled") is not False` - i.e. default ON when the
       key or the whole config file is absent. This is intentional, not an
-      oversight to "fix" into matching the sibling: it governs ALL THREE
+      oversight to "fix" into matching the sibling: it governs ALL FOUR
       checks together (there is no separate toggle per check), and the operator
       decision (DS-156) retains this default-on posture even though
       `_execution_prose_flag` can now block, rather than introducing a
@@ -582,10 +592,10 @@ Failure modes:
       cwd is present but the module cannot load, exit 0 silently (same
       rationale as a failed counter write - never emit an advisory without
       a loop bound).
-    - DS-156: this hook CAN return a blocking decision. DS-ANSWERFIRST:
-      TWO code paths now emit {"decision": "block", ...} rather than one -
-      `_execution_prose_flag`'s finding branch and `_status_only_flag`'s
-      finding branch. Every OTHER path (advisory findings, clean turns,
+    - DS-156: this hook CAN return a blocking decision. Three code paths
+      emit {"decision": "block", ...} - `_execution_prose_flag`'s finding
+      branch, `_status_only_flag`'s finding branch (DS-ANSWERFIRST), and
+      `_stopped_lane_wait_flag`'s finding. Every OTHER path (advisory findings, clean turns,
       every fail-open/fail-closed guard above) still exits 0 with either
       no stdout or an advisory `additionalContext` object; the process
       exit CODE is 0 in every case (see "Public API" above).
@@ -607,7 +617,11 @@ Failure modes:
 Performance: < 5 ms per call on typical transcripts - one optional config
              file read and, only when last_assistant_message is absent, a
              single reverse scan of the transcript JSONL to recover the
-             most recent assistant message's text.
+             most recent assistant message's text. A turn carrying a
+             `Waiting:` line adds a lazy import of
+             hooks/lib/git_worktree.py, a `.git`-ancestor walk, one
+             run-dir listing, and a meta-file read per matched lane name;
+             no subprocess.
 """
 
 import json
@@ -621,8 +635,9 @@ KILL_SWITCH_ENV = "AE_TURN_SHAPE_GUARD_DISABLE"
 # Max consecutive block/advisory emissions since the last new user message
 # before this hook goes silent. Keeps the loop guard reachable even when CC
 # bug #54360 prevents stop_hook_active from propagating. Shared by ALL
-# THREE checks - _execution_prose_flag (blocking, DS-156), _status_only_flag
-# (blocking, DS-ANSWERFIRST) and the advisory decision-sprawl check - one
+# FOUR checks - _execution_prose_flag (blocking, DS-156), _status_only_flag
+# (blocking, DS-ANSWERFIRST), _stopped_lane_wait_flag (blocking) and the
+# advisory decision-sprawl check - one
 # counter/cap governs how many times any of them can re-invoke the model.
 CONSECUTIVE_BLOCK_CAP = 2
 
@@ -1210,9 +1225,10 @@ def _all_unfenced_lines(text: str) -> list:
     §Answer turns: "no identity line, no status slots, no line cap"), so
     dropping line 1 there deletes real answer content.
 
-    Sole consumer: `_status_only_flag`'s prose-recall suppressor, which
+    Consumers: `_status_only_flag`'s prose-recall suppressor, which
     runs on the zero-warrant leaf where the turn could be either shape and
-    nothing may assume which. Deliberately NOT used by
+    nothing may assume which, and `_stopped_lane_wait_flag`, which runs on
+    every turn for the same reason. Deliberately NOT used by
     `_execution_prose_flag` - that function only ever runs on turns with an
     execution warrant, where line 1 IS the identity line and is separately
     length-checked; feeding it line 1 twice would double-count it.
@@ -2113,6 +2129,115 @@ def _decision_item_sprawl_flag(text: str):
 
 
 # ---------------------------------------------------------------------------
+# Stopped-lane wait check
+# ---------------------------------------------------------------------------
+
+# bin/ds-lane's valid_name character set.
+_LANE_NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
+_LANE_SUBJECT_STRIP = "`'\"*_()[]{}<>,;:!?."
+_LANE_STOPPED_STATUSES = ("blocked", "done")
+
+
+def _lane_run_dir(cwd: str):
+    """bin/ds-lane's run dir for `cwd`: DS_LANE_RUN_DIR when set, else
+    <primary>/.agentic/lanes/run, <primary> being the primary checkout of
+    the repo containing cwd (resolved through _REPO_ROOT and
+    hooks/lib/git_worktree.py, no subprocess). None when unresolvable."""
+    override = os.environ.get("DS_LANE_RUN_DIR")
+    if override:
+        return override
+    if not cwd or _REPO_ROOT is None:
+        return None
+    git_worktree = _load_git_worktree()
+    if git_worktree is None:
+        return None
+    diag = _REPO_ROOT.resolve_agentic_cwd_with_diagnostics(cwd)
+    if not diag["found_git_ancestor"]:
+        return None
+    root = diag["root"]
+    primary = git_worktree.resolve_worktree_primary_root(root)
+    if primary is None:
+        if not os.path.isdir(os.path.join(root, ".git")):
+            return None
+        primary = root
+    return os.path.join(primary, ".agentic", "lanes", "run")
+
+
+def _lane_status(run_dir: str, name: str):
+    """The last `status=` value in run/<name>.meta (bin/ds-lane's meta_get
+    reads the last match too), or None when the file is missing,
+    unreadable, or carries no status."""
+    status = None
+    try:
+        with open(os.path.join(run_dir, name + ".meta"), encoding="utf-8") as f:
+            for line in f:
+                key, sep, value = line.rstrip("\n").partition("=")
+                if sep and key == "status":
+                    status = value
+    except Exception:
+        return None
+    return status
+
+
+def _waiting_line_lane_subject(line: str):
+    """The name a Waiting: line can be naming as a lane: its subject, the
+    first word after `Waiting:` with quoting and punctuation stripped.
+    None when that word is not a valid lane name."""
+    words = line.split(":", 1)[1].split()
+    if not words:
+        return None
+    subject = words[0].strip(_LANE_SUBJECT_STRIP)
+    return subject if _LANE_NAME_RE.fullmatch(subject) else None
+
+
+def _stopped_lane_wait_flag(text: str, cwd: str):
+    """Return a BLOCKING finding string, or None.
+
+    Fires when an unfenced `Waiting:` line names a ds-lane lane whose
+    recorded meta status is `blocked` or `done`: such a lane will not
+    progress on its own, so the wait never ends. Named catch and retirement
+    condition: content/references/conductor-turn-format.md §Hook contract.
+
+    Runs on every warrant class, independent of the three-way routing.
+    A line names a lane only through its subject (see
+    _waiting_line_lane_subject), matched
+    case-sensitively against the run dir's listing - never by opening a
+    path, which a case-insensitive filesystem would match loosely.
+    Fail-open: any unresolvable run dir, missing or unreadable meta, or
+    exception is a silent allow.
+    """
+    try:
+        waiting = [ln for ln in _all_unfenced_lines(text) if _WAITING_LINE_RE.match(ln)]
+        if not waiting:
+            return None
+        run_dir = _lane_run_dir(cwd)
+        if not run_dir or not os.path.isdir(run_dir):
+            return None
+        lanes = {f[: -len(".meta")] for f in os.listdir(run_dir) if f.endswith(".meta")}
+        stopped = {}
+        for line in waiting:
+            name = _waiting_line_lane_subject(line)
+            if name is None or name in stopped or name not in lanes:
+                continue
+            status = _lane_status(run_dir, name)
+            if status in _LANE_STOPPED_STATUSES:
+                stopped[name] = status
+        if not stopped:
+            return None
+        named = ", ".join("'{}' ({})".format(n, s) for n, s in stopped.items())
+        first = next(iter(stopped))
+        return (
+            "stale lane wait: your Waiting: line names ds-lane lane {named}, "
+            "and a blocked or done lane will not progress on its own. Check "
+            "it with `ds-lane tail {first} 1`, then relay a blocked lane's "
+            "question to the operator as a decision or resume the lane, or "
+            "take a done lane's result, instead of waiting on it."
+        ).format(named=named, first=first)
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------------------
 # Transcript fallback
 # ---------------------------------------------------------------------------
 
@@ -2547,6 +2672,25 @@ def _load_repo_root():
 _REPO_ROOT = _load_repo_root()
 
 
+def _load_git_worktree():
+    """Best-effort dynamic import of hooks/lib/git_worktree.py (mirrors
+    _load_repo_root above), called lazily by _lane_run_dir so only a turn
+    with a `Waiting:` line pays for it. Returns None on any load failure;
+    the stopped-lane wait check then fails open."""
+    try:
+        import importlib.util as _ilu
+
+        here = os.path.dirname(os.path.abspath(__file__))
+        mod_path = os.path.join(here, "lib", "git_worktree.py")
+        spec = _ilu.spec_from_file_location("git_worktree", mod_path)
+        mod = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:
+        return None
+
+
+
 # ---------------------------------------------------------------------------
 # Fire-log integration
 # ---------------------------------------------------------------------------
@@ -2770,6 +2914,12 @@ def main() -> None:
                 else:
                     advisory_findings.append(finding_text)
 
+        # 2d. Stopped-lane wait check (BLOCKING), independent of routing.
+        # Joined onto any shape block so one re-invocation carries both.
+        lane_finding = _stopped_lane_wait_flag(msg_text, cwd)
+        if lane_finding is not None:
+            block_finding = lane_finding if block_finding is None else lane_finding + "; " + block_finding
+
         # 3. Operator-decisions per-item sprawl check (DS-151, ADVISORY).
         # The turn-charge volume check that used to run alongside this
         # (DS-151, ADVISORY) was retired in DS-171 - see the module
@@ -2796,7 +2946,7 @@ def main() -> None:
         # persistence fails (unwritable .agentic/, full disk, etc.), exit 0
         # silently - a finding whose count cannot be recorded loses its
         # loop bound and can cause an unbounded re-invocation loop when
-        # stop_hook_active also fails (CC bug #54360). All three checks
+        # stop_hook_active also fails (CC bug #54360). All four checks
         # share ONE counter/cap (DS-156; DS-ANSWERFIRST restored
         # _status_only_flag) - this increment sits on the shared emission
         # path downstream of every branch, so a _status_only_flag block

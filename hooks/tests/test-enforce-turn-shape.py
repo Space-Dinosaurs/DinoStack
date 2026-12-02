@@ -4377,6 +4377,95 @@ _r = subprocess.run([sys.executable, os.path.join(_ka_nolib, "enforce-turn-shape
 check("ka11. loop_guard missing -> a ping 'ok' is not blocked", is_quiet(_r.returncode, _r.stdout))
 
 # ---------------------------------------------------------------------------
+# ln. Stopped-lane wait check: a Waiting: line naming a ds-lane lane whose
+# run/<name>.meta status is blocked or done blocks; anything else passes.
+# ---------------------------------------------------------------------------
+
+_LN_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "DS_LANE_RUN_DIR"}
+_LN_ENV.pop("AE_TURN_SHAPE_GUARD_DISABLE", None)
+_LN_REPO = os.path.join(_HOOK_CWD, "ln-repo")
+os.makedirs(_LN_REPO)
+subprocess.run(["git", "init", "-q", _LN_REPO], check=True, env=_LN_ENV)
+subprocess.run(["git", "-C", _LN_REPO, "-c", "user.email=t@example.com", "-c", "user.name=t",
+                "commit", "-q", "--allow-empty", "-m", "init"], check=True, env=_LN_ENV)
+_LN_RUN = os.path.join(_LN_REPO, ".agentic", "lanes", "run")
+os.makedirs(_LN_RUN)
+
+
+def _ln_meta(name: str, body):
+    mode = "wb" if isinstance(body, bytes) else "w"
+    with open(os.path.join(_LN_RUN, name + ".meta"), mode) as fh:
+        fh.write(body)
+
+
+def _ln_run(msg: str, cwd: str = _LN_REPO, env: dict | None = None):
+    counter = os.path.join(_LN_REPO, ".agentic", ".turn-shape-guard-fire-count")
+    if os.path.exists(counter):
+        os.remove(counter)
+    result = subprocess.run([sys.executable, HOOK_PATH], input=make_payload(msg, cwd=cwd),
+                            capture_output=True, text=True, timeout=10, cwd=_HOOK_CWD,
+                            env=env or _LN_ENV)
+    return result.returncode, result.stdout
+
+
+_ln_meta("lane-blocked", "harness=claude\nstatus=running\npid=1\nstatus=blocked\n")
+_ln_meta("lane-done", "harness=claude\nstatus=done\n")
+_ln_meta("lane-running", "harness=claude\nstatus=running\n")
+_ln_meta("lane-corrupt", b"\xff\xfe\x00status=blocked\n")
+_ln_meta("lane-nostatus", "harness=claude\n")
+_ln_meta("ci", "harness=claude\nstatus=done\n")
+_ln_meta("docs", "harness=claude\nstatus=blocked\n")
+_ln_meta("ds-274", "harness=claude\nstatus=done\n")
+_ln_meta("foo", "harness=claude\nstatus=blocked\n")
+
+_r = _ln_run("Waiting: lane-blocked")
+check("ln1. Waiting: on a blocked lane -> BLOCKING, names lane, status and tail command",
+      is_blocking(*_r, contains="'lane-blocked' (blocked)") and "ds-lane tail lane-blocked 1" in _r[1])
+check("ln2. Waiting: on a done lane as the quoted subject with a trailing period -> BLOCKING",
+      is_blocking(*_ln_run("Waiting: `lane-done`."), contains="'lane-done' (done)"))
+check("ln3. Waiting: on a running lane -> QUIET", is_quiet(*_ln_run("Waiting: lane-running")))
+check("ln4. Waiting: on a name with no meta file -> QUIET",
+      is_quiet(*_ln_run("Waiting: CI on #640 for lane-unknown")))
+check("ln5. corrupt (non-UTF-8) meta and meta without a status -> QUIET",
+      is_quiet(*_ln_run("Waiting: lane-corrupt"))
+      and is_quiet(*_ln_run("Waiting: lane-nostatus")))
+_ln_fenced = IDENTITY_COMPLETE + "\nState: complete\n```\nWaiting: lane-blocked\n```"
+check("ln6. blocked lane named only inside a fence -> QUIET; the same line unfenced -> BLOCKING",
+      is_quiet(*_ln_run(_ln_fenced))
+      and is_blocking(*_ln_run(_ln_fenced.replace("```\n", "")), contains="'lane-blocked' (blocked)"))
+_ln_norepo = os.path.join(_HOOK_CWD, "ln-norepo")
+os.makedirs(_ln_norepo)
+check("ln7. cwd outside any git repo, and DS_LANE_RUN_DIR naming a missing dir -> QUIET",
+      is_quiet(*_ln_run("Waiting: lane-blocked", cwd=_ln_norepo))
+      and is_quiet(*_ln_run("Waiting: lane-blocked",
+                            env=dict(_LN_ENV, DS_LANE_RUN_DIR=os.path.join(_HOOK_CWD, "absent")))))
+_ln_wt = os.path.join(_HOOK_CWD, "ln-wt")
+subprocess.run(["git", "-C", _LN_REPO, "worktree", "add", "-q", "--detach", _ln_wt], check=True, env=_LN_ENV)
+check("ln8. cwd in a linked worktree reads the primary checkout's lane state -> BLOCKING",
+      is_blocking(*_ln_run("Waiting: lane-blocked", cwd=_ln_wt), contains="'lane-blocked' (blocked)"))
+check("ln9. AE_TURN_SHAPE_GUARD_DISABLE=1 -> QUIET on a blocked lane",
+      is_quiet(*_ln_run("Waiting: lane-blocked", env=dict(_LN_ENV, AE_TURN_SHAPE_GUARD_DISABLE="1"))))
+check("ln10. lane 'ci' done, DS_LANE_RUN_DIR set, 'Waiting: CI on #640' -> QUIET (case differs)",
+      is_quiet(*_ln_run("Waiting: CI on #640", env=dict(_LN_ENV, DS_LANE_RUN_DIR=_LN_RUN))))
+check("ln11. case-only mismatch with a blocked lane's name -> QUIET",
+      is_quiet(*_ln_run("Waiting: Lane-Blocked")))
+check("ln12. a common-word lane name ('docs', blocked) mid-line -> QUIET",
+      is_quiet(*_ln_run("Waiting: review of the docs page from the operator")))
+_ln_config = os.path.join(_LN_REPO, ".agentic", "config.json")
+with open(_ln_config, "w", encoding="utf-8") as _fh:
+    json.dump({"turn_shape_guard_enabled": False}, _fh)
+_r = _ln_run("Waiting: lane-blocked")
+os.remove(_ln_config)
+check("ln13. turn_shape_guard_enabled false -> QUIET on a blocked lane", is_quiet(*_r))
+check("ln14. a done/blocked lane named mid-line as `lane <name>` -> QUIET (only the subject names a lane)",
+      is_quiet(*_ln_run("Waiting: CI on #1122 (lane ds-274)"))
+      and is_quiet(*_ln_run("Waiting: skeptic - review of lane ds-274 diff"))
+      and is_quiet(*_ln_run("Waiting: operator ruling for lane foo")))
+check("ln15. the same lanes as the subject -> BLOCKING (done and blocked)",
+      is_blocking(*_ln_run("Waiting: ds-274"), contains="'ds-274' (done)")
+      and is_blocking(*_ln_run("Waiting: foo, ruling pending"), contains="'foo' (blocked)"))
+
+# ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
 

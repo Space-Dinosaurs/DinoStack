@@ -123,6 +123,7 @@ REVIEWED_NOT_DISPOSABLE: Dict[str, str] = {
     "skill-candidates.md": "protected: curated skill-candidate backlog",
     "loop-state*": "protected: live review-loop state read across a ticket",
     "batch-state.json": "protected: live batch-run state",
+    "lanes": "protected: bin/ds-lane live lane state in the primary checkout, read by hooks/enforce-turn-shape.py",
     "compression-state.json": "protected: live curation state read by bin/ds-compression-state-recover",
     "compression-state.recovery-*": (
         "protected: exclusive original-byte backup written by bin/ds-compression-state-recover"
