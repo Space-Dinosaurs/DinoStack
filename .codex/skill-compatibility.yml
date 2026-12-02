@@ -3532,16 +3532,6 @@
       "source_token": ".agentic/loop-state-"
     },
     {
-      "expected_target": "spawn_agent message",
-      "generated_token": "explicit Tier 3 task-brief intent",
-      "kind": "operational",
-      "occurrence_hash": "1fd896ec81a18ac7dcf897bb99a9976ea236ecf1e7b4b16e200fac353c6539bd",
-      "resolution_mode": "codex-role-routing",
-      "scope": "codex-harness",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "`model: opus`"
-    },
-    {
       "expected_target": "true",
       "generated_token": "true",
       "kind": "operational",
@@ -4430,6 +4420,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "content/references/delivery-record.md"
+    },
+    {
+      "expected_target": "spawn_agent message",
+      "generated_token": "pass explicit Tier 4 task-brief intent, falling back to Tier 3 when the provider lacks a Tier 4 model",
+      "kind": "operational",
+      "occurrence_hash": "7007cbf81b855e115182f5915327c0380cb8b4550fdcc7d62ba95fa23933c329",
+      "resolution_mode": "codex-role-routing",
+      "scope": "codex-harness",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "pass `model: fable` when `availableModels` is absent or lists it, else `model: opus`"
     },
     {
       "expected_target": ".agentic/loop-state-",
@@ -6150,16 +6150,6 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "content/agents/engineer.md"
-    },
-    {
-      "expected_target": "spawn_agent message",
-      "generated_token": "explicit Tier 4 task-brief intent",
-      "kind": "operational",
-      "occurrence_hash": "f88e088b1adee19e5e80bfe8df49da221cbedb075eda6c45accb596c51ed066a",
-      "resolution_mode": "codex-role-routing",
-      "scope": "codex-harness",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "`model: fable`"
     },
     {
       "expected_target": "if",

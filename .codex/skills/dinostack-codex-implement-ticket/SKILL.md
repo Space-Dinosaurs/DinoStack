@@ -491,7 +491,7 @@ One planner unit falls through to the path above. **Mandatory:** Read `$REPO_DIR
 
 **Seed `findings_log`** with one `H<n>` entry (`severity: Major`, `status: open`) per human CHANGES_REQUESTED comment the rework addresses, and from the open PR's automated-reviewer threads (`skeptic-protocol.md` §Automated-reviewer threads).
 
-**Tier:** role default. With `PRIOR_ATTEMPTS >= 2`, declare `Tier: 4` and pass explicit Tier 4 task-brief intent when `availableModels` is absent or lists it, else explicit Tier 3 task-brief intent.
+**Tier:** role default. With `PRIOR_ATTEMPTS >= 2`, declare `Tier: 4` and pass explicit Tier 4 task-brief intent, falling back to Tier 3 when the provider lacks a Tier 4 model.
 
 **Loop init:** write `$AE_PROJECT_DIR/.agentic/loop-state-$LOOP_KEY.json` atomically (via `$AE_PROJECT_DIR/.agentic/loop-state-$LOOP_KEY.json.tmp`) with `last_phase=skeptic`, `last_phase_action=spawned`, `loop_state.tier`, `max_iterations` 3 (single-review 2). `[loop: skeptic | iteration 1/3 | open findings: -]`. Overwrite `$AE_PROJECT_DIR/.agentic/loop-state-$LOOP_KEY.json` at every transition: `skeptic|returned`, `engineer|spawned`, `engineer|returned`, each `findings_log` update, `status=complete` on clean exit, `status=stalled` on cap/convergence/blocked.
 
