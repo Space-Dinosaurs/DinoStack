@@ -4377,6 +4377,70 @@ _r = subprocess.run([sys.executable, os.path.join(_ka_nolib, "enforce-turn-shape
 check("ka11. loop_guard missing -> a ping 'ok' is not blocked", is_quiet(_r.returncode, _r.stdout))
 
 # ---------------------------------------------------------------------------
+# ln. Stopped-lane wait check: a Waiting: line naming a ds-lane lane whose
+# run/<name>.meta status is blocked or done blocks; anything else passes.
+# ---------------------------------------------------------------------------
+
+_LN_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "DS_LANE_RUN_DIR"}
+_LN_ENV.pop("AE_TURN_SHAPE_GUARD_DISABLE", None)
+_LN_REPO = os.path.join(_HOOK_CWD, "ln-repo")
+os.makedirs(_LN_REPO)
+subprocess.run(["git", "init", "-q", _LN_REPO], check=True, env=_LN_ENV)
+subprocess.run(["git", "-C", _LN_REPO, "-c", "user.email=t@example.com", "-c", "user.name=t",
+                "commit", "-q", "--allow-empty", "-m", "init"], check=True, env=_LN_ENV)
+_LN_RUN = os.path.join(_LN_REPO, ".agentic", "lanes", "run")
+os.makedirs(_LN_RUN)
+
+
+def _ln_meta(name: str, body):
+    mode = "wb" if isinstance(body, bytes) else "w"
+    with open(os.path.join(_LN_RUN, name + ".meta"), mode) as fh:
+        fh.write(body)
+
+
+def _ln_run(msg: str, cwd: str = _LN_REPO, env: dict | None = None):
+    counter = os.path.join(_LN_REPO, ".agentic", ".turn-shape-guard-fire-count")
+    if os.path.exists(counter):
+        os.remove(counter)
+    result = subprocess.run([sys.executable, HOOK_PATH], input=make_payload(msg, cwd=cwd),
+                            capture_output=True, text=True, timeout=10, cwd=_HOOK_CWD,
+                            env=env or _LN_ENV)
+    return result.returncode, result.stdout
+
+
+_ln_meta("lane-blocked", "harness=claude\nstatus=running\npid=1\nstatus=blocked\n")
+_ln_meta("lane-done", "harness=claude\nstatus=done\n")
+_ln_meta("lane-running", "harness=claude\nstatus=running\n")
+_ln_meta("lane-corrupt", b"\xff\xfe\x00status=blocked\n")
+_ln_meta("lane-nostatus", "harness=claude\n")
+
+_r = _ln_run("Waiting: lane-blocked")
+check("ln1. Waiting: on a blocked lane -> BLOCKING, names lane, status and tail command",
+      is_blocking(*_r, contains="'lane-blocked' (blocked)") and "ds-lane tail lane-blocked 1" in _r[1])
+check("ln2. Waiting: on a done lane, mid-sentence with a trailing period -> BLOCKING",
+      is_blocking(*_ln_run("Waiting: results from lane-done."), contains="'lane-done' (done)"))
+check("ln3. Waiting: on a running lane -> QUIET", is_quiet(*_ln_run("Waiting: lane-running")))
+check("ln4. Waiting: on a name with no meta file -> QUIET",
+      is_quiet(*_ln_run("Waiting: CI on #640 for lane-unknown")))
+check("ln5. corrupt (non-UTF-8) meta and meta without a status -> QUIET",
+      is_quiet(*_ln_run("Waiting: lane-corrupt"))
+      and is_quiet(*_ln_run("Waiting: lane-nostatus")))
+check("ln6. blocked lane named only inside a fence -> no stale-lane finding",
+      "stale lane wait" not in _ln_run(IDENTITY_OK + "\nWaiting: operator\n```\nWaiting: lane-blocked\n```")[1])
+_ln_norepo = os.path.join(_HOOK_CWD, "ln-norepo")
+os.makedirs(_ln_norepo)
+check("ln7. cwd outside any git repo, and DS_LANE_RUN_DIR naming a missing dir -> QUIET",
+      is_quiet(*_ln_run("Waiting: lane-blocked", cwd=_ln_norepo))
+      and is_quiet(*_ln_run("Waiting: lane-blocked",
+                            env=dict(_LN_ENV, DS_LANE_RUN_DIR=os.path.join(_HOOK_CWD, "absent")))))
+_ln_wt = os.path.join(_HOOK_CWD, "ln-wt")
+subprocess.run(["git", "-C", _LN_REPO, "worktree", "add", "-q", "--detach", _ln_wt], check=True, env=_LN_ENV)
+check("ln8. cwd in a linked worktree reads the primary checkout's lane state -> BLOCKING",
+      is_blocking(*_ln_run("Waiting: lane-blocked", cwd=_ln_wt), contains="'lane-blocked' (blocked)"))
+check("ln9. AE_TURN_SHAPE_GUARD_DISABLE=1 -> QUIET on a blocked lane",
+      is_quiet(*_ln_run("Waiting: lane-blocked", env=dict(_LN_ENV, AE_TURN_SHAPE_GUARD_DISABLE="1"))))
+
+# ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
 
