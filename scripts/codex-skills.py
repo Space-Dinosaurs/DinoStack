@@ -1079,55 +1079,23 @@ def inventory_document(doc: Document, repo: Path) -> list[Occurrence]:
 
     model_routing_rules = (
         (
+            "pass `model: fable` when `availableModels` is absent or lists it, else `model: opus`",
             (
-                "The conductor's explicit param is the only enforcement: "
-                "pass `model: fable` when the effective Claude Code settings "
-                "`availableModels` key is absent or lists fable; otherwise pass "
-                "`model: opus`."
+                "pass explicit Tier 4 task-brief intent, falling back to Tier 3 when the "
+                "provider lacks a Tier 4 model"
             ),
-            (
-                "Explicit Tier 3 task-brief intent plus pre-spawn role routing is the Codex "
-                "enforcement."
-            ),
-        ),
-        (
-            (
-                "pass `model: fable` when the effective Claude Code settings "
-                "`availableModels` key is absent or lists fable; otherwise pass "
-                "`model: opus`"
-            ),
-            (
-                "state explicit Tier 3 intent in the task brief and resolve the reviewer "
-                "through role routing before `spawn_agent`"
-            ),
-        ),
-        (
-            "omit the model param",
-            "use role-default routing and state default Tier intent in the task brief",
         ),
         (
             "model-param mapping",
             "tier-intent and role-routing mapping",
         ),
         (
-            "explicit sub-Opus `model` param",
-            "explicit below-Tier-3 role routing",
-        ),
-        (
-            "explicit `model` param",
-            "explicit role-routing override",
-        ),
-        (
             "`model: fable`",
-            "explicit Tier 3 task-brief intent",
+            "explicit Tier 4 task-brief intent",
         ),
         (
             "`model: opus`",
             "explicit Tier 3 task-brief intent",
-        ),
-        (
-            "model param",
-            "role-routing override",
         ),
     )
     for token, generated in model_routing_rules:

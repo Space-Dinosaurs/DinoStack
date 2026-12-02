@@ -15,7 +15,7 @@ Public API: Read-only reference document. Consumers (shipped across units
             U1-U4 of the ticket-rework Plan; live on main):
             content/commands/ds-implement-ticket.md (Phase 1 detection +
             notice, Phase 9 ledger write, Phase 2 risk floor, Phase 3
-            architect-brief callout, Phase 6 Skeptic-brief callout, Tier-3
+            architect-brief callout, Phase 6 Skeptic-brief callout, Tier-4
             escalation at 2+ prior attempts);
             content/commands/ds-ticket-triage.md (per-entry ledger read,
             [REWORK xN] badge, lane rule);
@@ -70,7 +70,7 @@ This is a deliberate scope cut, not an oversight, and the reason is measured rat
 
 There is no tracker-side signal anywhere in this ecosystem that distinguishes "this ticket regressed and came back" from "this ticket always needed another wave." Building a discriminator against data that doesn't exist would mean guessing, and a guessed discriminator that's wrong in either direction is worse than no discriminator: a false "this is fine, just continuation" suppresses exactly the case the operator asked to be told about.
 
-**The operator decided a second invocation on the same ticket IS the event worth flagging, discriminator or not.** Historically this fires on 8 of 37 tickets (22%) - not rare, but far from every ticket, and the operator accepted that rate rather than asking for a smarter filter. If the notice turns out to read as noise on planned multi-wave work, the fix is to raise the Tier-3 threshold (currently 2+ prior attempts), not to retrofit a discriminator onto data that isn't there.
+**The operator decided a second invocation on the same ticket IS the event worth flagging, discriminator or not.** Historically this fires on 8 of 37 tickets (22%) - not rare, but far from every ticket, and the operator accepted that rate rather than asking for a smarter filter. If the notice turns out to read as noise on planned multi-wave work, the fix is to raise the Tier-4 threshold (currently 2+ prior attempts), not to retrofit a discriminator onto data that isn't there.
 
 ## Ledger schema
 
@@ -78,16 +78,16 @@ The alert is backed by one local, gitignored, append-only file: `.agentic/ticket
 
 ```json
 {"ticket_id":"DS-87","pr_number":458,"opened_ts":"2026-07-17T11:54:58Z",
- "branch":"feature/ds-87-pr-template","risk_class":"Elevated","skeptic_rounds":2,
- "qa_status":"PASS","unit_count":5}
+ "branch":"feature/ds-87-pr-template","risk_class":"Elevated","elevated_route":"full",
+ "skeptic_rounds":2,"qa_status":"PASS","unit_count":5}
 ```
 
-A Trivial-path record legitimately carries two null fields:
+A Trivial-path record legitimately carries two null fields besides `elevated_route`:
 
 ```json
 {"ticket_id":"DS-91","pr_number":462,"opened_ts":"2026-07-20T09:10:00Z",
- "branch":"fix/ds-91-label-typo","risk_class":"Trivial","skeptic_rounds":null,
- "qa_status":"skipped:Trivial path","unit_count":1}
+ "branch":"fix/ds-91-label-typo","risk_class":"Trivial","elevated_route":null,
+ "skeptic_rounds":null,"qa_status":"skipped:Trivial path","unit_count":1}
 ```
 
 **Nullability column** - which fields can legitimately be null, and why:
@@ -99,6 +99,7 @@ A Trivial-path record legitimately carries two null fields:
 | `opened_ts` | No | Generated at write time. |
 | `branch` | No | `BRANCH_NAME` is resolved early in every ticket's flow, regardless of path. |
 | `risk_class` | No | Declared before any spawn happens. |
+| `elevated_route` | **Yes** | Read from `.agentic/loop-state-$LOOP_KEY.json` (the file the `skeptic_rounds` fallback reads) only when `risk_class` is `Elevated` and the file's `ticket_id` matches; null on every other path, and when the field is absent (files written before the field existed), never defaulted to `full`. |
 | `skeptic_rounds` | **Yes** | The Trivial path bypasses the Skeptic loop entirely; the only durable iteration-count source is written by the Skeptic loop itself, which a Trivial ticket never enters. |
 | `qa_status` | **Yes, on two paths** | Trivial tickets never run QA. Elevated tickets with a `qa_skip` value also never run QA - the write records the skip rationale instead of a status. |
 | `unit_count` | No | **Derived, not read** - there is no `unit_count` variable anywhere in the command. Derivation rule: apply the **task-state fold** (`content/references/task-state-file.md`) to `.agentic/tasks.jsonl` and count of **distinct** `task_id`s among the folded records matching this `ticket_id` on the Phase 5 fan-out path; `1` on a single-engineer path; `1` when `tasks.jsonl` is absent or unreadable. |
@@ -185,22 +186,22 @@ Applying the null-render rule: `<r>` renders `n/a` when `skeptic_rounds` is null
 |---|---|---|---|
 | 0 | No change - normal classification applies | No change | No callout |
 | 1 | Floored to Elevated (never Trivial, never Low) | Role default (omit param) | Independent top-level callout naming the prior PR, risk class, Skeptic rounds, and QA status; architect is instructed to identify what the prior attempt missed and add a `qa_criteria` scenario exercising the regression; the same callout is added to the Skeptic brief instructing it to verify that failure mode is addressed, not only review the new diff |
-| 2+ | Floored to Elevated | **Tier 3**: pass `model: fable` when the effective Claude Code settings `availableModels` key is absent or lists fable; otherwise pass `model: opus` | Same callout as the 1-attempt row |
+| 2+ | Floored to Elevated | **Tier 4** (falls back to Tier 3): pass `model: fable` when the effective Claude Code settings `availableModels` key is absent or lists fable; otherwise pass `model: opus` (`bin/ds-models --resolve-tier 4 --floor 3 --harness claude` makes this choice) | Same callout as the 1-attempt row |
 
-The Elevated floor and the Tier-3 escalation at 2+ attempts are both command-scoped triggers, not additions to the global Elevated-signal list or the Mandatory Tier-3 escalation category count - neither widens the always-loaded signal tables that other parts of the methodology reference by exact count. The architect callout is deliberately an independent top-level block in the brief, not nested inside a "prior ticket context" section that gets omitted whenever there's nothing to summarize from tracker comments - the two situations are unrelated, and gating the rework callout on tracker-comment presence would silently drop it in the single most common case: a `TRACKER=none` project, where the ledger is exactly the kind of prior-attempt signal that has no tracker-comment equivalent to omit alongside.
+The Elevated floor and the Tier-4 escalation at 2+ attempts are both command-scoped triggers, not additions to the global Elevated-signal list or the Mandatory Tier-3 escalation category count - neither widens the always-loaded signal tables that other parts of the methodology reference by exact count. The architect callout is deliberately an independent top-level block in the brief, not nested inside a "prior ticket context" section that gets omitted whenever there's nothing to summarize from tracker comments - the two situations are unrelated, and gating the rework callout on tracker-comment presence would silently drop it in the single most common case: a `TRACKER=none` project, where the ledger is exactly the kind of prior-attempt signal that has no tracker-comment equivalent to omit alongside.
 
 ## Known limitations
 
-- **Tier-3 cost on planned multi-wave tickets.** A ticket that always needed several invocations (not rework in the everyday sense, just a big ticket) will draw a Fable-tier Skeptic on its third and later waves, because `PRIOR_ATTEMPTS >= 2` cannot distinguish "this needed three waves all along" from "this came back twice because something broke." This is advisory-only, with no mechanical hook backstop - a command-scoped trigger like this one is invisible to the hook that backstops the five *global* Tier-3 signal categories, so the conductor's explicit `model: fable` (or `opus` fallback) declaration is the only enforcement here - pass `model: fable` when the effective Claude Code settings `availableModels` key is absent or lists fable; otherwise pass `model: opus`. If this proves costly in practice, the fix is a one-number reversal of the threshold, not a new discriminator.
+- **Tier-4 cost on planned multi-wave tickets.** A ticket that always needed several invocations (not rework in the everyday sense, just a big ticket) will draw a Fable-tier Skeptic on its third and later waves, because `PRIOR_ATTEMPTS >= 2` cannot distinguish "this needed three waves all along" from "this came back twice because something broke." This is advisory-only, with no mechanical hook backstop - a command-scoped trigger like this one is invisible to the hook that backstops the five *global* Tier-3 signal categories, so the conductor's explicit `model: fable` (or `opus` fallback) declaration is the only enforcement here - pass `model: fable` when the effective Claude Code settings `availableModels` key is absent or lists fable; otherwise pass `model: opus` (`bin/ds-models --resolve-tier 4 --floor 3 --harness claude` makes this choice). If this proves costly in practice, the fix is a one-number reversal of the threshold, not a new discriminator.
 - **Pre-PR failures are never recorded.** A run that stalls before any PR opens (a Skeptic-loop cap, a QA-loop cap, a fix-loop exhaustion, before Phase 9 is ever reached) writes nothing to the ledger. This is deliberate - there is no PR number to anchor a record to - but it means "no notice" does not mean "no prior work was ever attempted," only "no prior work reached the point of opening a PR."
 - **Cold start.** Only attempts that open a PR after this feature was adopted are ever recorded; there is no backfill from git or tracker history.
 - **Machine-local ledger.** The ledger file is gitignored and local to the machine that ran the attempt. A teammate's prior attempt on the same ticket, run from a different machine, is invisible to this detector.
 - **No ticket identity, no detection.** Pure-freeform work with no ticket ID (`TRACKER=none` with no ticket reference at all) is inert by design - there is nothing to key a ledger lookup on, and that is semantically correct rather than a gap.
 - **A human fix with no AE attempt is invisible.** If a human fixed the ticket by hand and AE is now asked to work on it again, there is no ledger record to find, because AE never opened a PR for it.
-- **The notice fires on planned continuation by design, and that's accepted, not a bug.** See "What this is, and deliberately is not" above - if this reads as noisy in practice, raise the Tier-3 threshold; do not add a discriminator against data this ecosystem does not produce.
+- **The notice fires on planned continuation by design, and that's accepted, not a bug.** See "What this is, and deliberately is not" above - if this reads as noisy in practice, raise the Tier-4 threshold; do not add a discriminator against data this ecosystem does not produce.
 - **`O_APPEND` is not atomic over NFS.** See Concurrency rationale above.
 - **Always-loaded cost.** This feature adds effectively nothing to the always-loaded methodology body - the read-on-trigger reference you are reading now lives entirely under `content/references/`, which `scripts/build-methodology.sh` does not touch (it assembles only from `content/sections/`). Any cost that does land in an always-loaded file (a config-toggle-count bump, a Tier-3 category note) is deliberately minimal and tracked by the doc-sync obligation.
 
 ## Config toggle
 
-`rework_detection` - boolean, default `true`. Absent key resolves to `true`. When `false`, the Phase 9 write, the Phase 1 detection read, the notice, the triage badge, and the escalation (risk floor and Tier-3 bump) are all disabled - the feature goes fully dark with a single toggle. See `content/references/risk-config-and-tiers.md` §Config Toggle Catalog (behavioral) for the canonical toggle-count entry.
+`rework_detection` - boolean, default `true`. Absent key resolves to `true`. When `false`, the Phase 9 write, the Phase 1 detection read, the notice, the triage badge, and the escalation (risk floor and Tier-4 bump) are all disabled - the feature goes fully dark with a single toggle. See `content/references/risk-config-and-tiers.md` §Config Toggle Catalog (behavioral) for the canonical toggle-count entry.

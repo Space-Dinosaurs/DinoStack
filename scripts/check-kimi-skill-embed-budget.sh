@@ -102,7 +102,10 @@ SKILL_FLOOR=100000
 # instruction to say so in the PR that raises it, after the growth was
 # triaged (operator-directed, three Skeptic rounds, subsection compressed
 # 4518 -> 3416 B); not routine housekeeping.
-SKILL_CEILING=157000
+# Raised 157000 -> 160000 on 2026-12-01 by explicit operator decision:
+# content already on main grew the generated .kimi SKILL.md to 158,999 B.
+# NOT a verified-safe injection size - no Kimi injection sweep has been run.
+SKILL_CEILING=160000
 
 # AGENTS.md stub ceiling: catches an accidental re-embed of the
 # methodology body. 1,462 B measured at gate creation; a re-embedded body
