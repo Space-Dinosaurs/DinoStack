@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Purpose: Resolve and validate ds-lane's saved harness runtime and backend events.
-Public API: Internal resolve, saved, events, and owns commands used by ds-lane.
+Public API: Internal resolve, saved, events, summaries, and owns commands used by ds-lane.
+    `summaries <run_dir> <name>...` prints one JSON row per lane for `list` (harness,
+    session_id, fatal, marker, limit, last_text cut to 150 characters with newlines
+    collapsed, and meta_pid/status/start_epoch/end_epoch/session_id), or {name, error};
+    each lane's meta and log are read once, and a lane with no .pid reuses
+    run/<name>.summary while its log size/mtime and meta values are unchanged, as do
+    `events` fatal, marker, limit and session.
     `events <meta> marker` (Claude) prints done/blocked only once a top-level result
     follows the marker and the marker comes from the turn that answered the last of
     results_needed stdin inputs, or a later turn. With fewer answers, it counts once
@@ -14,7 +20,8 @@ Public API: Internal resolve, saved, events, and owns commands used by ds-lane.
 Upstream deps: Python stdlib, ps; native Claude transcripts and Codex rollouts.
 Downstream consumers: bin/ds-lane, bin/tests/test_ds_lane.sh.
 Failure modes: Refuses unknown identity, policy, resources and process ownership.
-Performance: Reads the selected transcript and current lane log; no model calls.
+Performance: Reads the selected transcript and current lane log at most once per call,
+    and `events <meta> harness` none; no model calls.
 """
 
 import glob
@@ -354,25 +361,46 @@ def saved(path):
     return result
 
 
-def events(path, mode):
-    meta = metadata(path)
-    harness = harness_of(meta)
-    log = Path(path).with_suffix(".jsonl")
-    values = list(records(log)) if log.exists() and mode in ("session", "texts", "result") else []
-    offset = int(meta.get("marker_offset", "0"))
-    current = []
-    if log.exists():
-        with open(log, encoding="utf-8") as stream:
-            for line in list(stream)[offset:]:
-                try:
-                    value = json.loads(line)
-                    if isinstance(value, dict):
-                        current.append(value)
-                except json.JSONDecodeError:
-                    pass
+class Lane:
+    """One lane's meta and log; the log is read once, and only by answers that need it."""
 
-    def text(e):
-        if harness == "codex":
+    def __init__(self, path, meta=None):
+        self.meta = metadata(path) if meta is None else meta
+        self.harness = harness_of(self.meta)
+        self.log = Path(path).with_suffix(".jsonl")
+        self.offset = int(self.meta.get("marker_offset", "0"))
+        self._values = None
+        self._current = None
+        # Set when an answer turned on the grace period not having passed yet.
+        self.volatile = False
+
+    def _read(self):
+        parsed = []
+        if self.log.exists():
+            with open(self.log, encoding="utf-8") as stream:
+                for line in stream:
+                    try:
+                        value = json.loads(line)
+                    except json.JSONDecodeError:
+                        value = None
+                    parsed.append(value if isinstance(value, dict) else None)
+        self._values = [v for v in parsed if v is not None]
+        self._current = [v for v in parsed[self.offset :] if v is not None]
+
+    @property
+    def values(self):
+        if self._values is None:
+            self._read()
+        return self._values
+
+    @property
+    def current(self):
+        if self._current is None:
+            self._read()
+        return self._current
+
+    def text(self, e):
+        if self.harness == "codex":
             item = e.get("item", {})
             if not isinstance(item, dict) or not isinstance(item.get("text", ""), str):
                 return ""
@@ -393,10 +421,10 @@ def events(path, mode):
             )
         return ""
 
-    def fatal(e):
+    def is_fatal(self, e):
         return (
             (e.get("type") in ("turn.failed", "error"))
-            if harness == "codex"
+            if self.harness == "codex"
             else (
                 e.get("type") == "result"
                 and e.get("parent_tool_use_id") is None
@@ -404,34 +432,38 @@ def events(path, mode):
             )
         )
 
+    @staticmethod
     def top_result(e):
         return e.get("type") == "result" and e.get("parent_tool_use_id") is None
 
-    def stdin_result(e):
+    def stdin_result(self, e):
         # Notification and peer turns' results carry `origin`; only stdin answers lack it.
-        return top_result(e) and e.get("origin") is None
+        return self.top_result(e) and e.get("origin") is None
 
-    def needed():
-        return max(1, int(meta.get("results_needed") or "1"))
+    def needed(self):
+        return max(1, int(self.meta.get("results_needed") or "1"))
 
+    @staticmethod
     def top(e):
         return e.get("parent_tool_use_id") is None
 
-    def init(e):
-        return top(e) and e.get("type") == "system" and e.get("subtype") == "init"
+    def init(self, e):
+        return self.top(e) and e.get("type") == "system" and e.get("subtype") == "init"
 
-    def activity(e):
-        return init(e) or (top(e) and e.get("type") in ("assistant", "user"))
+    def activity(self, e):
+        return self.init(e) or (self.top(e) and e.get("type") in ("assistant", "user"))
 
-    def turn_start(end):
+    def turn_start(self, end):
         # One turn can end in several consecutive results; they share it.
+        current = self.current
         i = end - 1
-        while i >= 0 and not activity(current[i]):
+        while i >= 0 and not self.activity(current[i]):
             i -= 1
-        while i >= 0 and not (init(current[i]) or top_result(current[i])):
+        while i >= 0 and not (self.init(current[i]) or self.top_result(current[i])):
             i -= 1
         return i
 
+    @staticmethod
     def stamp(e):
         value = e.get("timestamp")
         try:
@@ -439,130 +471,242 @@ def events(path, mode):
         except ValueError:
             return None
 
-    def quiet_after_result(events):
+    def quiet_after_result(self, events):
         # Idle this long after a result means queued input ran or merged; a merge leaves no trace.
         # Events between turns neither start one nor reset the clock (turn timestamp, else mtime).
-        ends = [i for i, e in enumerate(events) if top_result(e)]
+        ends = [i for i, e in enumerate(events) if self.top_result(e)]
         if not ends:
             return False
         after = events[ends[-1] + 1 :]
-        if any(activity(e) for e in after):
+        if any(self.activity(e) for e in after):
             return False
-        stamps = [t for t in (stamp(e) for e in events[: ends[-1]] if top(e)) if t is not None]
-        ended_at = max(stamps) if stamps else log.stat().st_mtime
+        stamps = [t for t in (self.stamp(e) for e in events[: ends[-1]] if self.top(e)) if t is not None]
+        ended_at = max(stamps) if stamps else self.log.stat().st_mtime
         grace = float(os.environ.get("DS_LANE_MIDTURN_GRACE_S") or "300")
-        return time.time() - ended_at >= grace
+        quiet = time.time() - ended_at >= grace
+        self.volatile = self.volatile or not quiet
+        return quiet
 
-    def limit_text(e):
-        if harness == "codex":
+    def limit_text(self, e):
+        if self.harness == "codex":
             if e.get("type") == "error":
                 return e.get("message") if isinstance(e.get("message"), str) else ""
             error = e.get("error")
             if e.get("type") == "turn.failed" and isinstance(error, dict) and isinstance(error.get("message"), str):
                 return error["message"]
-            return text(e)
-        if top_result(e):
+            return self.text(e)
+        if self.top_result(e):
             return e.get("result") if isinstance(e.get("result"), str) else ""
-        return text(e)
+        return self.text(e)
 
-    def resumed(e):
-        if harness == "codex":
+    def resumed(self, e):
+        if self.harness == "codex":
             return e.get("type") in ("thread.started", "turn.started") or str(e.get("type", "")).startswith("item.")
-        return activity(e)
+        return self.activity(e)
 
-    def turn_ended(i):
+    def turn_ended(self, i):
         # A limit counts only once its turn is over, so mid-turn text that reads like one does not.
-        if harness == "codex":
+        current = self.current
+        if self.harness == "codex":
             return current[i].get("type") in ("error", "turn.failed") or any(
                 e.get("type") in ("turn.completed", "turn.failed") for e in current[i + 1 :]
             )
-        return any(top_result(e) for e in current[i:])
+        return any(self.top_result(e) for e in current[i:])
 
-    def limited():
+    def limited(self):
         # The run's last message decides; any later turn activity means the lane is running again.
+        current = self.current
         for i in range(len(current) - 1, -1, -1):
-            message = limit_text(current[i])
+            message = self.limit_text(current[i])
             if message:
                 found = usage_limit(message)
-                ok = found and turn_ended(i) and not any(resumed(e) for e in current[i + 1 :])
+                ok = found and self.turn_ended(i) and not any(self.resumed(e) for e in current[i + 1 :])
                 return found if ok else ""
         return ""
 
-    if mode == "fatal":
-        print("1" if any(fatal(e) for e in current) else "0")
-    elif mode == "pending":
+    def fatal(self):
+        return any(self.is_fatal(e) for e in self.current)
+
+    def pending(self):
         # Both counts come from one read.
-        data = log.read_bytes() if log.exists() else b""
+        data = self.log.read_bytes() if self.log.exists() else b""
         complete = data.split(b"\n")[:-1]
         events_since = []
-        for line in complete[offset:]:
+        for line in complete[self.offset :]:
             try:
                 value = json.loads(line)
             except (json.JSONDecodeError, UnicodeDecodeError):
                 continue
             if isinstance(value, dict):
                 events_since.append(value)
-        answered = sum(1 for e in events_since if stdin_result(e))
-        pending = 0 if answered >= needed() or quiet_after_result(events_since) else needed() - answered
-        print(pending, len(complete))
-    elif mode == "limit":
-        found = limited()
-        if found:
-            print(found)
-    elif mode == "marker":
-        explicit_end = meta.get("status") in ("stopped", "closed")
-        if not explicit_end and limited():
-            print("blocked")
-            return
-        if any(fatal(e) for e in current):
-            return
+        answered = sum(1 for e in events_since if self.stdin_result(e))
+        needed = self.needed()
+        pending = 0 if answered >= needed or self.quiet_after_result(events_since) else needed - answered
+        return pending, len(complete)
+
+    def marker(self):
+        current = self.current
+        explicit_end = self.meta.get("status") in ("stopped", "closed")
+        if not explicit_end and self.limited():
+            return "blocked"
+        if self.fatal():
+            return ""
         marker, marker_at = "", -1
         for index, e in enumerate(current):
-            for line in text(e).splitlines():
+            for line in self.text(e).splitlines():
                 line = line.lstrip(" \t*#>`")
                 if line.startswith("LANE-DONE"):
                     marker, marker_at = "done", index
                 elif line.startswith("LANE-BLOCKED"):
                     marker, marker_at = "blocked", index
-        if marker and harness == "claude":
-            ended = any(top_result(e) for e in current[marker_at + 1 :])
-            answers = [i for i, e in enumerate(current) if stdin_result(e)]
-            if len(answers) >= needed():
-                anchor = answers[needed() - 1]
-                settled = ended and marker_at > turn_start(anchor)
+        if marker and self.harness == "claude":
+            ended = any(self.top_result(e) for e in current[marker_at + 1 :])
+            answers = [i for i, e in enumerate(current) if self.stdin_result(e)]
+            if len(answers) >= self.needed():
+                anchor = answers[self.needed() - 1]
+                settled = ended and marker_at > self.turn_start(anchor)
             else:
-                settled = ended and quiet_after_result(current)
+                settled = ended and self.quiet_after_result(current)
             if not settled:
                 marker = ""
-        if marker:
-            print(marker)
-    elif mode == "session":
+        return marker
+
+    def session(self):
+        harness = self.harness
         sessions = [
             e.get("thread_id") if harness == "codex" else e.get("session_id")
-            for e in values
+            for e in self.values
             if (
                 e.get("type") == "thread.started"
                 if harness == "codex"
                 else e.get("type") == "system" and e.get("subtype") == "init" and e.get("parent_tool_use_id") is None
             )
         ]
-        if sessions and isinstance(sessions[-1], str):
-            print(sessions[-1])
-    elif mode == "texts":
-        for e in values:
-            if text(e):
-                print(json.dumps(text(e)))
-    elif mode == "result":
+        return sessions[-1] if sessions and isinstance(sessions[-1], str) else ""
+
+    def texts(self):
+        return [t for t in (self.text(e) for e in self.values) if t]
+
+    def result(self):
+        harness = self.harness
         terminal = [
             e
-            for e in values
+            for e in self.values
             if e.get("type") in (("turn.completed", "turn.failed", "error") if harness == "codex" else ("result",))
             and (harness == "codex" or e.get("parent_tool_use_id") is None)
         ]
-        if terminal:
-            print(json.dumps(terminal[-1]))
+        return terminal[-1] if terminal else None
+
+
+def events(path, mode):
+    if mode in CACHED_EVENTS:
+        row = cached_summary(Path(path), summary_key(Path(path))[0])
+        if row is not None:
+            value = row[CACHED_EVENTS[mode]]
+            if value or mode == "fatal":
+                print(value)
+            return
+    lane = Lane(path)
+    if mode == "fatal":
+        print("1" if lane.fatal() else "0")
+    elif mode == "pending":
+        print(*lane.pending())
+    elif mode == "limit":
+        found = lane.limited()
+        if found:
+            print(found)
+    elif mode == "marker":
+        marker = lane.marker()
+        if marker:
+            print(marker)
+    elif mode == "session":
+        session = lane.session()
+        if session:
+            print(session)
+    elif mode == "texts":
+        for text in lane.texts():
+            print(json.dumps(text))
+    elif mode == "result":
+        result = lane.result()
+        if result is not None:
+            print(json.dumps(result))
     elif mode == "harness":
-        print(harness)
+        print(lane.harness)
+
+
+# Bump when a row's fields or their meaning change, so rows cached by an older version miss.
+SUMMARY_VERSION = 1
+SUMMARY_META = ("pid", "status", "start_epoch", "end_epoch", "session_id")
+# The events modes a cached row answers, and the row field holding each.
+CACHED_EVENTS = {"fatal": "fatal", "marker": "marker", "limit": "limit", "session": "session_id"}
+
+
+def summary_key(meta_path):
+    # Keyed on meta values rather than the meta file's mtime, so a rewrite that changes nothing (the
+    # exited write list repeats on a dead fatal lane) still hits.
+    try:
+        # Stat before reading, so a row is never stored under a key newer than the data it read.
+        stat = meta_path.with_suffix(".jsonl").stat()
+        log_key = [stat.st_size, stat.st_mtime_ns]
+    except FileNotFoundError:
+        log_key = None
+    meta = metadata(meta_path)
+    key = [SUMMARY_VERSION, log_key, sorted(meta.items()), os.environ.get("DS_LANE_MIDTURN_GRACE_S") or ""]
+    return json.loads(json.dumps(key)), meta
+
+
+def cached_summary(meta_path, key):
+    # Only a lane with no .pid file uses the cache.
+    if meta_path.with_suffix(".pid").exists():
+        return None
+    try:
+        cached = json.loads(meta_path.with_suffix(".summary").read_text(encoding="utf-8"))
+        return cached["row"] if cached.get("key") == key else None
+    except (OSError, ValueError, AttributeError, KeyError, TypeError):
+        return None
+
+
+def summary(run_dir, name):
+    meta_path = Path(run_dir) / (name + ".meta")
+    cacheable = not meta_path.with_suffix(".pid").exists()
+    key, meta = summary_key(meta_path)
+    row = cached_summary(meta_path, key)
+    if row is not None:
+        return row
+    lane = Lane(meta_path, meta)
+    texts = lane.texts()
+    session = lane.session()
+    if "\n" in session or "\r" in session:
+        refuse("metadata value contains a newline")
+    row = {
+        "name": name,
+        "harness": lane.harness,
+        "session_id": session,
+        "fatal": "1" if lane.fatal() else "0",
+        "marker": lane.marker(),
+        "limit": lane.limited(),
+        "last_text": re.sub(r"[\r\n]+", " ", texts[-1])[:150] if texts else "",
+    }
+    row.update({"meta_" + k: meta.get(k, "") for k in SUMMARY_META})
+    # A marker still inside its grace period can change with no write to either file.
+    if cacheable and not lane.volatile:
+        cache = meta_path.with_suffix(".summary")
+        tmp = cache.with_name(cache.name + "." + str(os.getpid()))
+        try:
+            tmp.write_text(json.dumps({"key": key, "row": row}), encoding="utf-8")
+            os.replace(tmp, cache)
+        except OSError:
+            pass
+    return row
+
+
+def summaries(run_dir, *names):
+    for name in names:
+        try:
+            row = summary(run_dir, name)
+        except (ValueError, OSError, TypeError, KeyError) as error:
+            row = {"name": name, "error": str(error).replace("\n", " ").replace("\r", " ")}
+        print(json.dumps(row))
 
 
 def owns(path, pid):
@@ -616,6 +760,8 @@ def main():
         print(json.dumps(result, separators=(",", ":")))
     elif command == "events":
         events(*args)
+    elif command == "summaries":
+        summaries(*args)
     elif command == "owns":
         sys.exit(0 if owns(*args) else 1)
 

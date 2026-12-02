@@ -117,7 +117,9 @@ A Claude lane closes its own input once its turn ends with `LANE-DONE`, so it
 exits and frees its slot with no command run. Routine commands reap first,
 which also closes a `LANE-BLOCKED` lane's input, so its ruling goes by `resume`
 once it has exited. `send` refuses a `done` lane (use `resume` after exit), and
-`wait <name>...` blocks until a named lane is done, blocked or dead.
+`wait <name>...` blocks until a named lane is done, blocked or dead. `start` and
+`resume` end by printing that `ds-lane wait <name>` command, to run as a
+background task and again whenever it exits 2 at its ceiling.
 
 Resume uses the original saved executable, config, cwd and permission context,
 even when another harness invokes it. Claude preserves its live permission
