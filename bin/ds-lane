@@ -59,7 +59,9 @@
 #   previous watch tab's closer appends meanwhile, `disabled (DS_LANE_NO_TAB=1)`,
 #   `none (...)` (auto outside tmux: no viewer, no fix line, no tab.log), or
 #   `unknown (no outcome after <N>s)`) and, unless a viewer opened with focus
-#   kept or untouched, one `fix:` line for the operator. `open` prints `lane
+#   kept or untouched, one `fix:` line for the operator, then `watch: ds-lane
+#   wait <name>` and one `note:` line (run it as a background task, again
+#   after each exit 2 at its ceiling). `open` prints `lane
 #   <name>: <outcome>` and the same `fix:` line. A tab outcome never changes
 #   the exit status.
 #   Viewer (DS_LANE_VIEWER=auto|tmux|terminal, default auto): auto is tmux
@@ -74,7 +76,7 @@
 #   <primary> is the first entry of `git worktree list --porcelain` for the
 #   cwd, so a call from any linked worktree lands in the primary checkout.
 #   `ds-lane path` prints that state dir, so callers never rebuild it.
-#   run/<name>.{in,jsonl,err,meta,pid,tailpid,tab.log,lock}.
+#   run/<name>.{in,jsonl,err,meta,pid,tailpid,tab.log,lock,summary}.
 #   Env: DS_LANE_MAX (default 5, per repo), DS_LANE_RUN_DIR (overrides
 #   run/, propagated into the watch tab), DS_LANE_CLAUDE_BIN,
 #   DS_LANE_HARNESS, DS_LANE_CODEX_BIN, DS_LANE_CODEX_CONTEXT_FILE, DS_LANE_VIEWER,
@@ -211,6 +213,12 @@
 #   where the log grew (every poll on a busy lane), or every 30 s, it also
 #   runs about 3 python3 calls, one of which parses the current run's log:
 #   about 0.11 s user CPU per pass on a 45 MB log (measured).
+#   `list` makes one _lane_runtime.py call for all its lanes, plus liveness
+#   checks for lanes with a .pid file and an exit write for each dead lane
+#   still marked running or ending in a fatal event. A lane without a .pid
+#   file is read from run/<name>.summary while its log and meta are unchanged:
+#   532 lanes and 6.3 GB of logs took 18 s on first run and 3.5 s after
+#   (189 s before; measured).
 #
 # Retirement: delete when supported harnesses supply native conductor lanes.
 # ---------------------------------------------------------------------------
@@ -702,6 +710,11 @@ os.execv(sys.argv[1], sys.argv[1:])
   echo "$pid"
 }
 
+watch_hint() { # watch_hint <name>
+  echo "watch: ds-lane wait $1"
+  echo "note: run it as a background task; when it exits 2 (ceiling reached), run it again"
+}
+
 cmd_start() {
   [[ $# -eq 2 ]] || die "usage: ds-lane start <name> <prompt-file>"
   local name="$1" prompt_file="$2" tty=""
@@ -719,6 +732,7 @@ cmd_start() {
 
 $(cat "$prompt_file")"
   launch_viewer "$name" "$tty"
+  watch_hint "$name"
 }
 
 cmd_resume() {
@@ -741,6 +755,7 @@ cmd_resume() {
   meta_set "$name" resumes "$(( $(meta_get "$name" resumes | tr -dc '0-9' | sed 's/^$/0/') + 1 ))"
   launch "$name" "$text" "$sid"
   launch_viewer "$name" "$tty"
+  watch_hint "$name"
 }
 
 cmd_send() {
@@ -770,11 +785,15 @@ cmd_close() {
   lane_locked_or_die "$name" __close-locked "$name" close
 }
 
+# One _lane_runtime.py call reads every listed lane (see its `summaries`); the per-lane state writes
+# below are the ones capture_session, persist_exit and lane_outcome make.
 cmd_list() { # cmd_list [name...]
   local n
   for n in "$@"; do valid_name "$n"; done
   converge > /dev/null
   local f name pid proc state marker start end elapsed sid last limit harness any=0 want
+  local error session fatal status now="" rows
+  local -a names=()
   printf '%-16s %-7s %-8s %-5s %-8s %-11s %-38s %s\n' NAME PID STATE PROC HARNESS ELAPSED SESSION_ID LAST_ASSISTANT
   for f in "$RUN_DIR"/*.meta; do
     [[ -e "$f" ]] || continue
@@ -784,32 +803,40 @@ cmd_list() { # cmd_list [name...]
       for n in "$@"; do if [[ "$n" == "$name" ]]; then want=1; fi; done
       (( want )) || continue
     fi
-    any=1
-    harness="$(lane_harness "$name")"
-    capture_session "$name"
-    pid="$(meta_get "$name" pid)"
-    if is_live_lane "$name"; then
-      proc="up"; state="alive"
-    else
-      proc="down"; state="dead"
-      if [[ "$(meta_get "$name" status)" == running ]] || lane_fatal "$name"; then
-        lane_locked "$name" 1 __close-locked "$name" exited > /dev/null || true
-      fi
-    fi
-    marker="$(lane_outcome "$name")"
-    if [[ -n "$marker" ]]; then state="$marker"; fi
-    start="$(meta_get "$name" start_epoch)"
-    end="$(meta_get "$name" end_epoch)"
-    if [[ "$proc" == up || -z "$end" ]]; then end="$(date +%s)"; fi
-    elapsed="$(fmt_elapsed $(( end - ${start:-$end} )))"
-    sid="$(meta_get "$name" session_id)"
-    last="$(python3 "$RUNTIME_HELPER" events "$RUN_DIR/$name.meta" texts | jq -r 'gsub("[\r\n]+"; " ")' | tail -n1 | cut -c1-150 || true)"
-    if [[ "$state" == blocked ]] && ! explicit_end "$name"; then
-      limit="$(python3 "$RUNTIME_HELPER" events "$RUN_DIR/$name.meta" limit || true)"
-      if [[ -n "$limit" ]]; then last="[$limit] $last"; fi
-    fi
-    printf '%-16s %-7s %-8s %-5s %-8s %-11s %-38s %s\n' "$name" "$pid" "$state" "$proc" "$harness" "$elapsed" "${sid:--}" "${last:--}"
+    names+=("$name")
   done
+  if [[ ${#names[@]} -gt 0 ]]; then
+    rows="$(python3 "$RUNTIME_HELPER" summaries "$RUN_DIR" "${names[@]}" | jq -r '[.name, .error // "", .harness, .session_id,
+      .fatal, .marker, .limit, .meta_pid, .meta_status, .meta_start_epoch, .meta_end_epoch, .meta_session_id,
+      .last_text] | map(. // "") | join("\u001f")')" || exit 1
+    while IFS=$'\x1f' read -r name error harness session fatal marker limit pid status start end sid last; do
+      [[ -z "$error" ]] || die "$error"
+      any=1
+      if [[ -n "$session" && "$session" != "$sid" ]]; then meta_set "$name" session_id "$session"; sid="$session"; fi
+      if is_live_lane "$name"; then
+        proc="up"; state="alive"
+      else
+        proc="down"; state="dead"
+        if [[ "$status" == running || "$fatal" == 1 ]]; then
+          lane_locked "$name" 1 __close-locked "$name" exited > /dev/null || true
+          status="$(meta_get "$name" status)"
+          end="$(meta_get "$name" end_epoch)"
+        fi
+      fi
+      # lane_outcome: a recorded done/blocked stands unless fatal.
+      if [[ -z "$marker" ]]; then
+        case "$status" in done|blocked) [[ "$fatal" == 1 ]] || marker="$status" ;; esac
+      fi
+      if [[ -n "$marker" ]]; then state="$marker"; fi
+      if [[ "$proc" == up || -z "$end" ]]; then
+        [[ -n "$now" ]] || now="$(date +%s)"
+        end="$now"
+      fi
+      elapsed="$(fmt_elapsed $(( end - ${start:-$end} )))"
+      if [[ "$state" == blocked && "$status" != stopped && "$status" != closed && -n "$limit" ]]; then last="[$limit] $last"; fi
+      printf '%-16s %-7s %-8s %-5s %-8s %-11s %-38s %s\n' "$name" "$pid" "$state" "$proc" "$harness" "$elapsed" "${sid:--}" "${last:--}"
+    done <<< "$rows"
+  fi
   (( any )) || echo "(no lanes)"
 }
 

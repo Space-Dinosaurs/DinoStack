@@ -469,3 +469,176 @@ def test_codex_agent_message_limit_needs_a_turn_end(tmp_path, capsys):
     assert codex_marker_and_limit(tmp_path, capsys, said) == ("", "")
     ended = said + [dict(type="turn.completed", usage={})]
     assert codex_marker_and_limit(tmp_path, capsys, ended) == ("blocked", "usage-limit resets 3:40pm")
+
+
+def summary_rows(run, *names):
+    out = subprocess.run(
+        ["python3", str(ROOT / "bin/_lane_runtime.py"), "summaries", str(run), *names],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return [json.loads(line) for line in out.splitlines()]
+
+
+def events_out(capsys, path, mode):
+    capsys.readouterr()
+    runtime.events(str(path), mode)
+    return capsys.readouterr().out
+
+
+def write_lane(run, name, log, **meta):
+    write_meta(run / (name + ".meta"), **meta)
+    if log is not None:
+        (run / (name + ".jsonl")).write_text("".join(e if isinstance(e, str) else json.dumps(e) + "\n" for e in log))
+
+
+CODEX = dict(harness="codex", codex_context="{}")
+CLAUDE = dict(harness="claude", claude_bin="/bin/sh")
+CODEX_LIMIT = "You've hit your usage limit. Try again at 3:40 PM."
+PARITY_LANES = {
+    "done": ([INIT, assistant("LANE-DONE ok"), RESULT], CLAUDE),
+    "early": ([RESULT, assistant("LANE-DONE early")], CLAUDE),
+    "fatal": ([assistant("LANE-DONE ok"), FATAL], dict(CLAUDE, status="dead")),
+    "limit": ([INIT, assistant(LIMIT), dict(RESULT, result=LIMIT)], dict(CLAUDE, status="blocked")),
+    "limit-stopped": ([INIT, assistant(LIMIT), dict(RESULT, result=LIMIT)], dict(CLAUDE, status="stopped")),
+    "second-turn": (
+        [assistant("LANE-DONE first"), RESULT, assistant("LANE-DONE second"), RESULT],
+        dict(CLAUDE, results_needed=2),
+    ),
+    "offset": ([INIT, assistant("LANE-BLOCKED why?"), RESULT, assistant("ack"), RESULT], dict(CLAUDE, marker_offset=3)),
+    "multiline": ([INIT, assistant("line one\r\n\nline two " + "é" * 200), RESULT], CLAUDE),
+    "merged": (
+        [assistant("ack"), RESULT, assistant("LANE-DONE from a notification turn"), NOTIFIED],
+        dict(CLAUDE, results_needed=2),
+    ),
+    "malformed": ([INIT, "not json\n", assistant("LANE-DONE ok"), "[1]\n", RESULT], dict(CLAUDE, marker_offset=1)),
+    "no-log": (None, CLAUDE),
+    "codex-limit": (
+        [dict(type="thread.started", thread_id="t"), dict(type="error", message=CODEX_LIMIT)],
+        dict(CODEX, status="blocked"),
+    ),
+    "codex-done": (
+        [
+            dict(type="thread.started", thread_id="t2"),
+            dict(type="item.completed", item=dict(type="agent_message", text="LANE-DONE shipped")),
+            dict(type="turn.completed", usage={}),
+        ],
+        CODEX,
+    ),
+}
+
+
+def test_summaries_match_each_events_mode(tmp_path, capsys):
+    run = tmp_path / "run"
+    run.mkdir()
+    for name, (log, meta) in PARITY_LANES.items():
+        write_lane(run, name, log, **meta)
+    expected = {}
+    for name in PARITY_LANES:
+        path = run / (name + ".meta")
+        texts = [json.loads(line) for line in events_out(capsys, path, "texts").splitlines()]
+        expected[name] = dict(
+            name=name,
+            harness=events_out(capsys, path, "harness").strip(),
+            session_id=events_out(capsys, path, "session").strip(),
+            fatal=events_out(capsys, path, "fatal").strip(),
+            marker=events_out(capsys, path, "marker").strip(),
+            limit=events_out(capsys, path, "limit").strip(),
+            last_text=runtime.re.sub(r"[\r\n]+", " ", texts[-1])[:150] if texts else "",
+        )
+    assert not list(run.glob("*.summary"))
+    for _ in ("computed", "cached"):
+        rows = summary_rows(run, *PARITY_LANES)
+        assert [{k: row[k] for k in expected[row["name"]]} for row in rows] == list(expected.values())
+    assert expected["limit"]["marker"] == "blocked" and expected["limit-stopped"]["marker"] == ""
+    assert expected["codex-done"]["marker"] == "done" and expected["fatal"]["fatal"] == "1"
+    # A marker still inside its grace period is never cached; every other finished lane is.
+    assert {p.stem for p in run.glob("*.summary")} == set(PARITY_LANES) - {"merged"}
+    for name in PARITY_LANES:
+        path = run / (name + ".meta")
+        for mode, field in runtime.CACHED_EVENTS.items():
+            assert events_out(capsys, path, mode).strip() == expected[name][field], (name, mode)
+
+
+def test_summary_cache_follows_log_and_meta_changes(tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    write_lane(run, "lane", [INIT, assistant("LANE-DONE ok"), RESULT], **CLAUDE, status="done")
+    (row,) = summary_rows(run, "lane")
+    assert (row["marker"], row["last_text"]) == ("done", "LANE-DONE ok")
+    assert (run / "lane.summary").exists()
+    with (run / "lane.jsonl").open("a") as stream:
+        stream.write(json.dumps(assistant("LANE-BLOCKED which one?")) + "\n" + json.dumps(RESULT) + "\n")
+    (row,) = summary_rows(run, "lane")
+    assert (row["marker"], row["last_text"]) == ("blocked", "LANE-BLOCKED which one?")
+    write_meta(run / "lane.meta", **CLAUDE, status="done", marker_offset=5)
+    (row,) = summary_rows(run, "lane")
+    assert (row["marker"], row["meta_status"]) == ("", "done")
+    with (run / "lane.jsonl").open("a") as stream:
+        stream.write(json.dumps(assistant(LIMIT)) + "\n" + json.dumps(dict(RESULT, result=LIMIT)) + "\n")
+    (row,) = summary_rows(run, "lane")
+    assert (row["marker"], row["limit"]) == ("blocked", "usage-limit resets 3:40pm")
+    write_meta(run / "lane.meta", **CLAUDE, status="stopped", marker_offset=5)
+    (row,) = summary_rows(run, "lane")
+    assert (row["marker"], row["meta_status"]) == ("", "stopped")
+    # A lane with a .pid file is always read fresh.
+    (run / "lane.pid").write_text("1\n")
+    stale = json.loads((run / "lane.summary").read_text())
+    stale["row"]["marker"] = "done"
+    (run / "lane.summary").write_text(json.dumps(stale))
+    assert summary_rows(run, "lane")[0]["marker"] == ""
+
+
+def test_harness_mode_never_opens_the_log(tmp_path, capsys):
+    path = tmp_path / "lane.meta"
+    write_meta(path, **CLAUDE)
+    log = path.with_suffix(".jsonl")
+    log.write_text(json.dumps(INIT) + "\n")
+    log.chmod(0)
+    try:
+        assert events_out(capsys, path, "harness") == "claude\n"
+    finally:
+        log.chmod(0o600)
+
+
+def test_list_reads_finished_lanes_with_one_helper_call(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    run = tmp_path / "run"
+    run.mkdir()
+    filler = json.dumps(assistant("working " + "x" * 1000)) + "\n"
+    shared = tmp_path / "shared.jsonl"
+    shared.write_text(json.dumps(INIT) + "\n" + filler * 1000 + json.dumps(assistant("LANE-DONE ok")) + "\n")
+    with shared.open("a") as stream:
+        stream.write(json.dumps(RESULT) + "\n")
+    names = ["lane%03d" % i for i in range(200)]
+    finished = dict(CLAUDE, pid=1, status="done", start_epoch=100, end_epoch=160, session_id="s")
+    for name in names:
+        write_meta(run / (name + ".meta"), **finished)
+        os.link(shared, run / (name + ".jsonl"))
+    stub = tmp_path / "stub"
+    stub.mkdir()
+    calls = tmp_path / "calls"
+    (stub / "python3").write_text(
+        '#!/bin/sh\ncase "$1" in *_lane_runtime.py) echo "$2" >> "$DS_TEST_CALLS" ;; esac\nexec "'
+        + shutil.which("python3")
+        + '" "$@"\n'
+    )
+    (stub / "python3").chmod(0o755)
+    env = {
+        **os.environ,
+        "DS_LANE_RUN_DIR": str(run),
+        "PATH": str(stub) + os.pathsep + os.environ["PATH"],
+        "DS_TEST_CALLS": str(calls),
+    }
+    for _ in ("first", "cached"):
+        calls.write_text("")
+        result = subprocess.run(
+            [str(ROOT / "bin/ds-lane"), "list"], cwd=tmp_path, env=env, capture_output=True, text=True
+        )
+        assert result.returncode == 0, result.stderr
+        rows = result.stdout.splitlines()[1:]
+        assert len(rows) == 200
+        assert all(row.split()[2:7] == ["done", "down", "claude", "0h01m00s", "s"] for row in rows)
+        # No lane has a .pid file, so none takes a liveness call.
+        assert calls.read_text().split() == ["summaries"]

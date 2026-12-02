@@ -1060,6 +1060,8 @@ start_rcs="o1=$(rc_of "$SO")"
 lane stop o1 > /dev/null
 out="$(lane resume o1 2>&1)"; rc=$?
 check "resume: prints the tab line too" contains "$out" "tab: disabled (DS_LANE_NO_TAB=1)"
+watch_lines() { printf 'watch: ds-lane wait %s\nnote: run it as a background task; when it exits 2 (ceiling reached), run it again' "$1"; }
+check "resume: ends with the watcher command and its note, exit 0" eq "$rc|$(printf '%s\n' "$out" | tail -n2)" "0|$(watch_lines o1)"
 lane stop o1 > /dev/null
 
 start_pty o2 STUB_OSA_MODE=nomatch
@@ -1105,6 +1107,7 @@ lane stop o3 > /dev/null
 out="$(lane start o7 "$PROMPT" 2>&1)"; rc=$?
 check "start: DS_LANE_NO_TAB=1 says tabs are disabled" eq "$(printf '%s\n' "$out" | grep '^tab: ')" "tab: disabled (DS_LANE_NO_TAB=1)"
 check "start: DS_LANE_NO_TAB=1 prints no fix and exits 0" eq "$rc|$(printf '%s\n' "$out" | grep -c '^fix: ')" "0|0"
+check "start: ends with the watcher command and its note" eq "$(printf '%s\n' "$out" | tail -n2)" "$(watch_lines o7)"
 lane stop o7 > /dev/null
 
 rm -f "$LOG/osa-go"
