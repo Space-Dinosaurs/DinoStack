@@ -1,10 +1,29 @@
 # /ds-init-project
 
-> Run the Activation preflight from `METHODOLOGY.md` before proceeding. If inactive, no-op and exit.
->
-> Additional activation behavior for this command: see Step 0 "Global activation mode" below.
+> In Codex, follow the Codex entry below before Step 0.
+> In other harnesses, run the Activation preflight from `METHODOLOGY.md`
+> before proceeding. If inactive, no-op and exit. See also Step 0
+> "Global activation mode".
 
 Scaffold a new project with the standard AGENTS.md hierarchy, CLI tool config, and gitignore.
+
+**Codex entry.** Use the project and activation paths from the validated
+DinoStack runtime bindings. In this workflow, read global activation settings
+from `$AE_ACTIVATION_CONFIG` wherever a global activation path is mentioned.
+Run the read-only mode and project marker checks before Step 0. An explicit
+project opt-out still stops the workflow. If the global mode is opt-in and
+the project lacks an opt-in marker, let Step 0a ask the onboarding question.
+Defer any automatic scaffolding sync so the workflow can collect and confirm
+the operator's choices before writing. Use Codex's structured questions when
+available, otherwise ask in chat and wait for the operator's answer.
+
+By default in Codex, skip Claude-only project setup, including the
+`CLAUDE.md` import or split, `.claude/` settings and hooks, Claude MCP
+discovery and credential setup, and Claude auto-memory. Include that setup
+only when the operator also wants Claude Code support. In other harnesses,
+the existing setup applies. When skipping Claude setup, omit it throughout discovery, confirmation, the file scan, the update
+preview, the session-start check and the completion summary. Keep shared
+project scaffolding, tracker metadata and the manifest's gitignore safeguards.
 
 <!-- Risk-tier note: this command performs discovery, confirmation, and scaffolding only. It does not emit or classify risk-tier vocabulary (Trivial, Low, Elevated). No Trivial-tier addition is needed here. -->
 
@@ -668,7 +687,7 @@ When 3d-pre DID fire, the block omits the `## Activation` heading and the activa
   ## Session start
   - On the first interaction of a new session, silently check that `/ds-init-project` scaffolding exists. Check each item only if its precondition holds:
     - Root `AGENTS.md` has required sections (`## Tools`, `## Docs`, `## Conventions`, `## Session start`) - always check.
-    - `.claude/settings.json` - always check.
+    - `.claude/settings.json` - check only if Claude Code setup was selected during onboarding.
     - `docs/{planning,research,technical,overview}/` - always check.
     - `docs/overview/vision.md` and `docs/overview/requirements.md` - always check.
     - Seeded `MEMORY.md` at `<cwd>/MEMORY.md` - always check.
@@ -683,9 +702,10 @@ When 3d-pre DID fire, the block omits the `## Activation` heading and the activa
   - If anything is missing, prompt the user ONCE per session on one line: `Scaffolding check: missing [list]. Re-run the init-project scaffolding command (/ds-init-project in Claude Code, equivalent command in your tool) to fix? [y/N/never]`. `y` runs it; `N` or an empty reply defers to the next session; `never` performs a read-modify-write on `.agentic/preferences.json`: read the existing JSON (or `{}` if absent), set `skipScaffoldingCheck: true`, write the merged object back. Do not overwrite other keys.
   ```
 
-Keep it under 45 lines.
+Keep it under 45 lines. Omit the `.claude/settings.json` check when onboarding
+skipped Claude Code setup.
 
-If Step 0 detected a multi-repo workspace and the user did not decline worktree hooks, add this bullet under `## Conventions`: "**Multi-repo workspace** - isolation spawns go through `.claude/hooks/worktree-create.sh`: write the target repo name to `.agentic/worktree-target`, then spawn; spawns into different repos go in separate turns. See DinoStack `content/references/subagent-protocol.md` §Multi-repo workspace."
+If Claude Code setup applies, Step 0 detected a multi-repo workspace and the user did not decline worktree hooks, add this bullet under `## Conventions`: "**Multi-repo workspace** - isolation spawns go through `.claude/hooks/worktree-create.sh`: write the target repo name to `.agentic/worktree-target`, then spawn; spawns into different repos go in separate turns. See DinoStack `content/references/subagent-protocol.md` §Multi-repo workspace."
 
 If the project shows parallel fan-out signals (3 or more distinct modules or tracks, complex orchestration history in git log, or prior multi-unit plans visible in docs/planning/), add a note in the scaffolded root AGENTS.md under `## Conventions`: "`.agentic/tasks.jsonl` is the task coordination surface for multi-unit orchestration plans."
 
@@ -703,7 +723,8 @@ These are intentionally sparse stubs - they grow with the code.
 
 ### 5. Create `.claude/settings.json`
 
-Only create if it does not already exist. Content:
+Skip this step when Codex onboarding excludes Claude Code setup. Otherwise,
+create only if the file does not already exist. Content:
 
 ```json
 {}
@@ -1352,10 +1373,14 @@ After all files are processed, print a short summary with three sections:
 
 **Config readout.** Print the resolved configuration in two blocks, then the pointers.
 
-Block 1 - activation state (reuse the binary; do NOT re-derive resolution):
-  Resolve `ds-status` from PATH first, then the adapter `bin/` install dir; if
-  neither resolves, skip Block 1 SILENTLY (do not error). When resolvable, run it and
-  echo its full output verbatim.
+Block 1 - activation state:
+- In Codex, report the validated `$AE_ACTIVATION_CONFIG` used by Step 0a, the mode
+  and profile read from it, and the activation and profile markers actually present
+  in the project after scaffolding. Skip the `ds-status` helper, which reads the
+  shared activation file regardless of the active Codex profile.
+- In other harnesses, reuse the binary without re-deriving resolution. Resolve
+  `ds-status` from PATH first, then the adapter `bin/` install dir. If neither
+  resolves, skip Block 1 silently. Otherwise run it and echo its full output verbatim.
 
 Block 2 - project config toggles (read directly from the just-written file; separate
 data ds-status does not own). Read `.agentic/config.json` and print:
@@ -1371,6 +1396,12 @@ Project config (.agentic/config.json)
 ```
 
   If `.agentic/config.json` is absent, print "Project config: using built-in defaults (no .agentic/config.json)."
+
+In Codex, use the read-only `$dinostack-codex workflow` catalog and the
+`$dinostack-codex workflow ds-init-project` re-run syntax in the pointers below.
+For activation details, point to the selected config and project markers in
+Block 1 in place of the status command. Apply the same Codex syntax and profile
+guidance to the generated `AGENTS.md` activation instructions and the final reminders.
 
 Pointers:
 ```
@@ -1394,7 +1425,7 @@ Then remind the user to (**omit any reminder for a feature the user declined in 
 9. `/ds-init-project` no longer auto-creates `.agentic/findings.md`. Pattern-promotion logic was removed; only the regression-test obligation for fixed Skeptic findings remains, and that is enforced inline by the Worker and Skeptic - no project-local file is needed. Existing `findings.md` files (legacy or migrated) are left untouched; they remain in source control if checked in, but no agent reads or writes them anymore.
 10. *(If Jira was configured — i.e. user confirmed Jira in Step 1, not declined)* Add your Jira credentials to `~/.claude.json` under `mcpServers.mcp-atlassian.env` — see the instructions printed in Step 11b.
 11. *(If Linear was configured without a QA assignee UUID — i.e. user confirmed Linear in Step 1, not declined)* You skipped the QA assignee UUID — `/ds-implement-ticket` will skip the QA assignee update and only transition state + post comment. Add it later by re-running `/ds-init-project`.
-12. *(If auto-memory was not declined in Step 1)* Auto-memory is now pinned to `[selected-path]` via `.claude/settings.local.json`. All future Claude Code sessions in this project — regardless of which subdirectory you launch from — will write context and memory to that single directory. No action needed; just aware.
+12. *(If Claude Code setup applies and auto-memory was not declined in Step 1)* Auto-memory is now pinned to `[selected-path]` via `.claude/settings.local.json`. All future Claude Code sessions in this project — regardless of which subdirectory you launch from — will write context and memory to that single directory. No action needed; just aware.
 13. Fill in `docs/overview/vision.md` and `docs/overview/requirements.md` - Architect treats these as authoritative product intent when present; Investigator reads them for framing context; Engineer reads them before implementing.
 14. *(If global mode from Step 0a was `opt-out`)* This project will use dinostack by default. To disable the methodology here without affecting other projects, uncomment the `agentic-engineering: opt-out` marker in the `## Activation` section of `AGENTS.md` (the scaffolding already wrote it there as a comment). *(If global mode was `opt-in` and the user activated)* This project has an active `agentic-engineering: opt-in` line in the `## Activation` section of `AGENTS.md`; remove that line to deactivate here later. To change the risk profile for this project, uncomment and set the `agentic-engineering-profile:` line in the same `## Activation` section (`relaxed`, `default`, or `strict`), then run `/ds-status` to confirm. Project workflow toggles (auto-merge, model profile, debugger-on-failure, and the rest) live in `.agentic/config.json` - edit that file or re-run `/ds-init-project` to change them. Run `/ds-help` for the full command list.
 15. *(If a JS project was detected in Step 0's Web UI pass AND the resolved package manager is not `pnpm`)* Advisory only, no action required: if you adopt a worktree-per-feature workflow, `npm`/`yarn` duplicate the full `node_modules` tree per worktree, while `pnpm` shares one content-addressable store via hard links across worktrees. See `content/references/worktree-lifecycle.md` § Advisory: sharing node_modules across worktrees (pnpm).
