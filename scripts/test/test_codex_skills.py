@@ -1179,8 +1179,9 @@ class CodexSkillGenerationTests(unittest.TestCase):
         self.assertFalse(agents_degraded.is_relative_to(self.repo))
         degraded_text = agents_degraded.read_text(encoding="utf-8")
         self.assertIn("Embedded methodology", degraded_text)
-        self.assertIn("read the entry from the validated checkout", degraded_text)
-        self.assertLess(degraded_text.index("Help is read-only"), degraded_text.index("For other requests"))
+        self.assertRegex(degraded_text, r"read the entry\s+from the validated checkout at `\$AE_REPO_DIR/")
+        self.assertLess(degraded_text.index("before activation, keeps help read-only"),
+                        degraded_text.index("For other requests"))
 
         # Behaviour 2: runtime_bindings() accepts the degraded target.
         bindings_result = execute(
@@ -2559,10 +2560,13 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 
         env = {key: value for key, value in os.environ.items()
                if key not in {"AGENTIC_CONFIG_DIR", "CODEX_HOME"}}
-        env.update(HOME=str(home), CODEX_HOME=str(config))
+        env.update(HOME=str(home))
         install = ["bash", str(self.repo / ".codex/install.sh"), "--no-identity"]
-        uninstall = ["bash", str(self.repo / ".codex/uninstall.sh")]
-        install_result = execute(install, cwd=self.repo, env=env)
+        execute(install, cwd=self.repo, env=env)
+        profile_env = {**env, "CODEX_HOME": str(config)}
+        uninstall = [sys.executable, str(self.repo / DESKTOP_PROMPTS), "uninstall",
+                     "--repo", str(self.repo), "--config-dir", str(config)]
+        install_result = execute(install, cwd=self.repo, env=profile_env)
         self.assertIn("Updated desktop prompt: ds-init-project.md", install_result.stdout)
         self.assertIn("The picker ignores symlinks.", install_result.stdout)
         self.assertIn("`$dinostack-codex workflow ds-identity`", install_result.stdout)
@@ -2578,7 +2582,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertNotIn("$ARGUMENTS", text)
         self.assertNotIn("argument-hint:", text)
         self.assertFalse((prompts / "ds-wrap-deferred.md").exists())
-        self.assertFalse((default_prompts / onboarding.name).exists())
+        self.assertNotEqual(onboarding.read_bytes(), (default_prompts / onboarding.name).read_bytes())
         self.assertTrue(default_link.is_symlink())
 
         cost_prompt = prompts / "ds-cost.md"
@@ -2595,7 +2599,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertIn("exact workflow name `ds-help`", help_prompt.read_text(encoding="utf-8"))
         help_prompt.write_text(help_prompt.read_text() + "Operator edit\n", encoding="utf-8")
         before = onboarding.stat()
-        result = execute(install, cwd=self.repo, env=env)
+        result = execute(install, cwd=self.repo, env=profile_env)
         self.assertEqual(before.st_ino, onboarding.stat().st_ino)
         self.assertIn("Preserved existing desktop prompt: ds-help.md", result.stdout)
         self.assertEqual(expected_cost, cost_prompt.read_bytes())
@@ -2613,7 +2617,21 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         )
         self.assertEqual(text, copied.read_text(encoding="utf-8"))
 
-        result = execute(uninstall, cwd=self.repo, env=env)
+        bind = [sys.executable, str(self.repo / "bin/ds-codex-dispatch"),
+                "runtime-bindings", str(self.repo.resolve())]
+        before_binding = execute(bind, cwd=self.repo, env=env).stdout
+        mixed = execute(bind, cwd=self.repo, env={**env, "AGENTIC_CONFIG_DIR": str(config)}).stdout
+        self.assertEqual(str(default_prompts.parent.resolve()), json.loads(before_binding)["AE_CODEX_CONFIG_DIR"])
+        self.assertEqual(str(config.resolve()), json.loads(mixed)["AE_CODEX_CONFIG_DIR"])
+        status_prompt = (default_prompts / "ds-status.md").read_text(encoding="utf-8")
+        self.assertIn("exact workflow name `ds-status`", status_prompt)
+        default_paths = (default_prompts.parent, home / ".agents/skills", home / ".claude")
+        before_defaults = {path: identity_fingerprint(path) for path in default_paths}
+        self.assertTrue((default_prompts.parent / "hooks.json").is_symlink())
+        self.assertTrue((home / ".agents/skills/dinostack-codex").is_symlink())
+        result = execute(uninstall, cwd=self.repo, env=profile_env)
+        self.assertEqual(before_binding, execute(bind, cwd=self.repo, env=env).stdout)
+        self.assertEqual(before_defaults, {path: identity_fingerprint(path) for path in default_paths})
         self.assertIn("Restored prompt backup: ds-ticket-triage.md", result.stdout)
         self.assertEqual(
             {user_prompt.name, foreign_link.name, hardlink.name, help_prompt.name, foreign_legacy.name,
@@ -2716,8 +2734,14 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             self.assertIn(f"`ds-{name}` to", core)
             self.assertIn(f"`$dinostack-codex-{name}`", core)
         stub = (self.repo / ".codex/AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("in `$dinostack-codex` first for an explicit workflow catalog", stub)
-        self.assertLess(stub.index("Help is read-only"), stub.index("For other requests"))
+        self.assertIn("first for any explicit desktop custom prompt or native", stub)
+        self.assertLess(stub.index("before activation, keeps help read-only"), stub.index("For other requests"))
+        self.assertLess(core.index("validate the runtime bindings above first"),
+                        core.index("report the profile mismatch and stop"))
+        self.assertLess(core.index("report the profile mismatch and stop"),
+                        core.index("run their normal activation preflight"))
+        self.assertLess(core.index("`ds-status`, or `ds-disable --global`"),
+                        core.index("run their normal activation preflight"))
         self.assertIn('"$AE_REPO_DIR/bin/ds-codex-dispatch" command <name>', core)
         init = execute(
             [str(self.repo / "bin/ds-codex-dispatch"), "command", "ds-init-project"], cwd=self.repo

@@ -134,21 +134,27 @@ git pull
 bash .codex/install.sh
 ```
 
-To remove checkout-owned installed artifacts:
+To remove only the desktop prompts from a selected profile:
+
+```bash
+python3 "$HOME/DinoStack/.codex/lib/desktop-prompts.py" uninstall \
+  --repo "$HOME/DinoStack" --config-dir "/absolute/path/to/codex-profile"
+```
+
+Prompt removal preserves user files, foreign symlinks, edited prompts, and
+other profiles. For a proven legacy link, it restores the newest regular
+user backup when safe.
+
+To remove the whole adapter, including its shared skills and default
+configuration artifacts:
 
 ```bash
 bash ~/DinoStack/.codex/uninstall.sh
 ```
 
-The uninstaller removes files it owns, including unedited desktop prompt copies
-from the selected config directory. For redirected desktop installs, set the
-same `CODEX_HOME` (or `AGENTIC_CONFIG_DIR`) when removing the prompt copies.
-User files, foreign symlinks, edited prompts, and the generated repository tree
-are preserved. For a proven legacy link, uninstall restores its newest regular
-user backup when safe. Owned hook-flag
-removal targets only the real `[features]` assignment, preserving strings, unrelated
-settings, surrounding comments, and table headers. Ambiguous definitions retain the flag and marker
-for manual cleanup.
+Owned hook-flag removal targets the real `[features]` assignment, preserving
+strings, unrelated settings, surrounding comments, and table headers.
+Ambiguous definitions retain the flag and marker for manual cleanup.
 
 ## Build and verification lifecycle
 

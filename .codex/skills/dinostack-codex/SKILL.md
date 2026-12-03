@@ -90,23 +90,24 @@ or, if unset or empty, from the validated user's `~/.codex`. If it differs from
 workflow. Use matching desktop and DinoStack config paths. Native skill
 invocations use the validated runtime binding.
 
+Before running activation, check the workflow against the validated bindings
+and available tools. When the bound activation config differs from the shared
+`~/.claude/agentic-engineering.json`, stop if the request is `ds-config`,
+`ds-status`, or `ds-disable --global`. Those helpers use the shared config.
+`ds-cost` and `ds-failure-audit` report Claude Code telemetry. If the workflow
+needs an unavailable capability or its helper targets a different harness or
+profile, report the specific blocker before activation or writes.
+
 Route `ds-brief` to `$dinostack-codex-brief`, `ds-implement-ticket` to
 `$dinostack-codex-implement-ticket`, and `ds-wrap` to `$dinostack-codex-wrap`.
 For other listed names, run
 `"$AE_REPO_DIR/bin/ds-codex-dispatch" command <name>` from `$AE_PROJECT_DIR` to
 read the selected workflow. Treat the remaining input as workflow arguments,
-never as shell input. Follow the document's requirements using the Codex tool
-mappings above. Resolve activation and writes to the active global settings
-against `AE_ACTIVATION_CONFIG`. For `ds-init-project`, follow its Codex entry
-instructions and onboarding dialogue before any scaffolding.
-
-When the bound activation config differs from the shared
-`~/.claude/agentic-engineering.json`, stop if the request is `ds-config`,
-`ds-status`, or `ds-disable --global`. Those helpers use the shared config.
-`ds-cost` and `ds-failure-audit` report Claude Code telemetry. A request to
-report Codex telemetry with them is blocked. Check other workflow prerequisites
-before writing. If Codex lacks a required capability or the only available
-helper targets a different harness or profile, report the specific blocker.
+never as shell input. For `ds-init-project`, follow its Codex entry instructions
+and onboarding dialogue before any scaffolding. For other workflows that
+require activation, run their normal activation preflight before executing
+the workflow. Resolve activation and writes to active global settings against
+`AE_ACTIVATION_CONFIG`, and use the Codex tool mappings above.
 
 <!--
 Purpose: Canonical body text for the dinostack skill loaded by AI coding agents.
