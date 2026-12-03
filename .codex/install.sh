@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Purpose: Install the generated Codex adapter, exactly four native DinoStack
-#          skills, named agents, hooks, activation/profile state, and PATH tools.
+#          skills, desktop prompts, named agents, hooks, activation/profile state, and PATH tools.
 # Public API: bash .codex/install.sh [--mode=opt-in|opt-out]
 #             [--profile=relaxed|default|strict] [--identity=<handle>]
 #             [--no-identity] [--config-dir=<dir>]. AGENTIC_CONFIG_DIR provides
@@ -366,7 +366,8 @@ ae_validate_install_roots \
   "$HOME/.agentic/hooks-snapshot" \
   "$HOME/.local" \
   "$HOME/.local/bin" \
-  "$CODEX_CONFIG_DIR/skills"
+  "$CODEX_CONFIG_DIR/skills" \
+  "$CODEX_CONFIG_DIR/prompts"
 
 # Validate every final mutable destination before the first write. Existing
 # symlinks are accepted only when they already point at an installer-owned
@@ -1142,6 +1143,9 @@ if declare -f _ae_setup_identity >/dev/null; then
   _ae_identity_guidance
 fi
 
+echo "Installing Codex desktop custom prompts..."
+python3 "$REPO_DIR/.codex/lib/prompt-wrappers.py" install --repo "$REPO_DIR" --config-dir "$CODEX_CONFIG_DIR"
+
 # ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
@@ -1154,6 +1158,9 @@ for skill_name in "${SKILL_NAMES[@]}"; do
   echo "  ~/.agents/skills/$skill_name  -> $SKILLS_SRC/$skill_name"
 done
 echo "    Four native Codex skills: core methodology plus brief, wrap, and implement-ticket workflows"
+echo "  $CODEX_CONFIG_DIR/prompts/ - Custom prompts for desktop builds that support /prompts:"
+echo "    Reopen Codex desktop and use /prompts:ds-help in the composer."
+echo '    In the CLI or the desktop skill picker, use $dinostack-codex workflow to list workflows.'
 echo ""
 if [[ "$DINOSTACK_SKILL_LINK_OK" == "true" ]]; then
   echo "  ~/.codex/AGENTS.md  -> $AGENTS_SRC"
@@ -1200,5 +1207,5 @@ echo "     methodology loads on trigger (step 2), not globally in every Codex se
 echo "  4. The project's AGENTS.md (if present) loads additional project-specific rules."
 echo "  5. Risk reminder hook fires automatically before each prompt."
 echo "  6. Session context saved to ~/.codex/projects/[hash]/context.md on Stop."
-echo "  7. Command templates live in .codex/commands/ for manual use when needed."
+echo "  7. Use the desktop picker or native skill above to open a DinoStack workflow."
 echo "  8. See .codex/README.md for full documentation."

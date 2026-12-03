@@ -2,9 +2,26 @@
 
 > Run the Activation preflight from `METHODOLOGY.md` before proceeding. If inactive, no-op and exit.
 >
-> Additional activation behavior for this command: see Step 0 "Global activation mode" below.
+> Additional activation behavior for this command: follow the Codex entry when using Codex, or Step 0 "Global activation mode" in other harnesses.
 
 Scaffold a new project with the standard AGENTS.md hierarchy, CLI tool config, and gitignore.
+
+**Codex entry.** Use the project and activation paths from the validated
+DinoStack runtime bindings. In this workflow, read global activation settings
+from `$AE_ACTIVATION_CONFIG` wherever a global activation path is mentioned.
+Run the read-only mode and project marker checks before Step 0. An explicit
+project opt-out still stops the workflow. If the global mode is opt-in and
+the project lacks an opt-in marker, let Step 0a ask the onboarding question.
+Defer any automatic scaffolding sync so the workflow can collect and confirm
+the operator's choices before writing. Use Codex's structured questions when
+available, otherwise ask in chat and wait for the operator's answer.
+
+By default in Codex, skip Claude-only project setup, including the
+`CLAUDE.md` import or split, `.claude/` settings and hooks, Claude MCP
+discovery and credential setup, and Claude auto-memory. Include that setup
+only when the operator also wants Claude Code support. Shared project
+scaffolding and tracker metadata follow the normal workflow. Keep the
+manifest's shared gitignore safeguards.
 
 <!-- Risk-tier note: this command performs discovery, confirmation, and scaffolding only. It does not emit or classify risk-tier vocabulary (Trivial, Low, Elevated). No Trivial-tier addition is needed here. -->
 

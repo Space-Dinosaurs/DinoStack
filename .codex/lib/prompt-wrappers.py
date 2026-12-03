@@ -1,22 +1,26 @@
 #!/usr/bin/env python3
 """
-Purpose: Generate repository-owned legacy Codex prompt wrappers from canonical commands.
+Purpose: Generate repository-owned Codex prompt wrappers and manage desktop copies.
 
 Public API: ``build --repo ROOT [--output DIR --state-dir DIR]``, ``check`` with
             the same path options, ``inventory --repo ROOT``, and
-            ``paths [--config-dir DIR]``.
+            ``paths [--config-dir DIR]``, and desktop ``install`` / ``uninstall``
+            with ``--repo ROOT [--config-dir DIR]``.
 
 Upstream deps: the exact direct symlink inventory beneath .codex/commands and
                standard-library filesystem, hashing, JSON, and flock support.
 
-Downstream consumers: .codex/build.sh, scripts/check-codex-skill-sync.sh,
-                      pre-commit, and scripts/test/test_codex_skills.py.
+Downstream consumers: .codex/build.sh, install.sh and uninstall.sh,
+                      scripts/check-codex-skill-sync.sh, pre-commit, and
+                      scripts/test/test_codex_skills.py.
 
 Failure modes: fails closed on unsafe topology, unowned or drifted generated
                bytes, malformed recovery state, substitution races, or an
                ambiguous/unexpandable configuration root. Interrupted transactions
                retain ignored evidence and are recovered before new input is read;
                repository rename evidence is schema-closed and bounded.
+               Desktop copies are managed per file without claiming the
+               user's prompts directory.
 
 Performance: linear in the direct command inventory and generated wrappers.
 """
@@ -3044,6 +3048,109 @@ def config_paths(config_arg: str | None) -> dict[str, str]:
     }
 
 
+DESKTOP_OWNER_PREFIX = b"dinostack-owner: "
+DESKTOP_PROMPT_MODE = 0o600
+
+
+def _desktop_prompt(repo: Path, prompts: Path, name: str) -> bytes:
+    body = (
+        "This is a DinoStack desktop custom prompt. Use the `$dinostack-codex` skill "
+        f"and its Run a DinoStack workflow in Codex entry with the exact workflow name `{name}`. "
+        "Treat any text following this prompt as workflow arguments.\n"
+    ).encode()
+    header = f"---\ndescription: Run DinoStack workflow {name}\n".encode()
+    payload = header + b"---\n" + body
+    return header + DESKTOP_OWNER_PREFIX + _desktop_owner(repo, prompts, name, payload) + b"\n---\n" + body
+
+
+def _desktop_owner(repo: Path, prompts: Path, name: str, payload: bytes) -> bytes:
+    return digest(b"\0".join((os.fsencode(repo), os.fsencode(prompts), name.encode(), payload))).encode()
+
+
+def _is_owned_desktop_prompt(repo: Path, prompts: Path, name: str, data: bytes) -> bool:
+    lines = data.splitlines(keepends=True)
+    if len(lines) < 5 or not lines[2].startswith(DESKTOP_OWNER_PREFIX):
+        return False
+    payload = b"".join(lines[:2] + lines[3:])
+    return lines[2] == DESKTOP_OWNER_PREFIX + _desktop_owner(repo, prompts, name, payload) + b"\n"
+
+
+def _publish_desktop_prompt(
+    root: RootIdentity, dir_fd: int, leaf: str, data: bytes, original: os.stat_result | None,
+) -> None:
+    temp = f".dinostack-prompt-{secrets.token_hex(12)}"
+    fd, stage = _create_leaf(root, temp, data, DESKTOP_PROMPT_MODE, leaf)
+    try:
+        _revalidate(root, "Codex prompts directory")
+        if original is None:
+            # Publish complete bytes without replacing a concurrently created user prompt.
+            os.link(temp, leaf, src_dir_fd=dir_fd, dst_dir_fd=dir_fd, follow_symlinks=False)
+        elif os.stat(leaf, dir_fd=dir_fd, follow_symlinks=False) == original:
+            os.replace(temp, leaf, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        else:
+            raise PromptError(f"desktop prompt changed during install: {leaf}")
+    finally:
+        os.close(fd)
+        try:
+            if _same_inode(os.stat(temp, dir_fd=dir_fd, follow_symlinks=False), stage):
+                os.unlink(temp, dir_fd=dir_fd)
+        except FileNotFoundError:
+            pass
+
+
+def sync_desktop_prompts(repo: Path, config_dir: str | None, *, install: bool) -> None:
+    path = Path(config_paths(config_dir)["prompts_root"])
+    desired = {f"{name}.md": _desktop_prompt(repo, path, name) for name in _inventory(repo)} if install else {}
+    if install:
+        try:
+            path.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+    elif not os.path.lexists(path):
+        return
+    root = _root_identity(path, "Codex prompts directory")
+    fd = _open_root(root, "Codex prompts directory")
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        candidates = {leaf for leaf in os.listdir(fd) if leaf.endswith(".md") and NAME_RE.fullmatch(leaf[:-3])}
+        for leaf in sorted(candidates | desired.keys()):
+            _revalidate(root, "Codex prompts directory")
+            try:
+                current = _read_optional_child(fd, leaf, leaf, exact_mode=DESKTOP_PROMPT_MODE,
+                                               max_bytes=MAX_WRAPPER_BYTES)
+            except PromptError:
+                if leaf in desired:
+                    print(f"  ! Preserved existing desktop prompt: {leaf}")
+                continue
+            target = desired.get(leaf)
+            if current is None:
+                if target is not None:
+                    try:
+                        _publish_desktop_prompt(root, fd, leaf, target, None)
+                    except FileExistsError:
+                        print(f"  ! Preserved existing desktop prompt: {leaf}")
+                    else:
+                        print(f"  + Installed desktop prompt: {leaf}")
+                continue
+            data, original = current
+            if not _is_owned_desktop_prompt(repo, path, leaf[:-3], data):
+                if leaf in desired:
+                    print(f"  ! Preserved existing desktop prompt: {leaf}")
+                continue
+            current_info = os.stat(leaf, dir_fd=fd, follow_symlinks=False)
+            if not _same_inode(current_info, original) or current_info.st_mtime_ns != original.st_mtime_ns:
+                raise PromptError(f"desktop prompt changed while reading: {leaf}")
+            if target is None:
+                os.unlink(leaf, dir_fd=fd)
+                print(f"  - Removed desktop prompt: {leaf}")
+            elif data != target:
+                _publish_desktop_prompt(root, fd, leaf, target, current_info)
+                print(f"  + Updated desktop prompt: {leaf}")
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser()
     sub = result.add_subparsers(dest="command", required=True)
@@ -3052,6 +3159,10 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument("--repo", required=True)
         command.add_argument("--output")
         command.add_argument("--state-dir")
+    for name in ("install", "uninstall"):
+        command = sub.add_parser(name)
+        command.add_argument("--repo", required=True)
+        command.add_argument("--config-dir")
     inventory = sub.add_parser("inventory")
     inventory.add_argument("--repo", required=True)
     paths = sub.add_parser("paths")
@@ -3069,6 +3180,9 @@ def main(argv: Iterable[str] | None = None) -> int:
         if args.command == "inventory":
             sys.stdout.buffer.write(canonical_json(_inventory(repo)))
             return 0
+        if args.command in {"install", "uninstall"}:
+            sync_desktop_prompts(repo, args.config_dir, install=args.command == "install")
+            return 0
         paths = resolve_paths(repo, args.output, args.state_dir)
         if args.command == "build":
             build(paths)
@@ -3077,7 +3191,7 @@ def main(argv: Iterable[str] | None = None) -> int:
             check(paths)
             print(f"Codex prompt wrapper check: OK ({len(_inventory(repo))} wrappers)")
         return 0
-    except PromptError as exc:
+    except (PromptError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
