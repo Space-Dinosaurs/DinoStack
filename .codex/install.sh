@@ -1144,7 +1144,7 @@ if declare -f _ae_setup_identity >/dev/null; then
 fi
 
 echo "Installing Codex desktop custom prompts..."
-python3 "$REPO_DIR/.codex/lib/prompt-wrappers.py" install --repo "$REPO_DIR" --config-dir "$CODEX_CONFIG_DIR"
+python3 "$REPO_DIR/.codex/lib/desktop-prompts.py" install --repo "$REPO_DIR" --config-dir "$CODEX_CONFIG_DIR"
 
 # ---------------------------------------------------------------------------
 # Summary

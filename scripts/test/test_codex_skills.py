@@ -45,6 +45,7 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[2]
 GENERATOR = Path("scripts/codex-skills.py")
 PROMPT_GENERATOR = Path(".codex/lib/prompt-wrappers.py")
+DESKTOP_PROMPTS = Path(".codex/lib/desktop-prompts.py")
 SKILL_NAMES = {"dinostack-codex", "dinostack-codex-brief", "dinostack-codex-wrap", "dinostack-codex-implement-ticket"}
 ROOT_MARKER = ".dinostack-generated-root.json"
 
@@ -2515,6 +2516,12 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         default_prompts.mkdir(parents=True)
         default_link = default_prompts / "ds-old.md"
         default_link.symlink_to(home / "dinostack/.codex/prompts/ds-old.md")
+        onboarding = prompts / "ds-init-project.md"
+        onboarding.symlink_to(os.path.relpath(self.repo / ".codex/prompts" / onboarding.name, prompts))
+        owned_legacy = prompts / "old-workflow.md"
+        owned_legacy.symlink_to(self.repo / ".codex/prompts" / owned_legacy.name)
+        foreign_legacy = prompts / "ds-identity.md"
+        foreign_legacy.symlink_to(home / "dinostack/.codex/prompts" / foreign_legacy.name)
 
         user_prompt = prompts / "ds-config.md"
         user_prompt.write_text("Operator prompt\n", encoding="utf-8")
@@ -2529,8 +2536,10 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         env.update(HOME=str(home), CODEX_HOME=str(config))
         install = ["bash", str(self.repo / ".codex/install.sh"), "--no-identity"]
         uninstall = ["bash", str(self.repo / ".codex/uninstall.sh")]
-        execute(install, cwd=self.repo, env=env)
-        onboarding = prompts / "ds-init-project.md"
+        install_result = execute(install, cwd=self.repo, env=env)
+        self.assertIn("Updated desktop prompt: ds-init-project.md", install_result.stdout)
+        self.assertIn("The picker ignores symlinks.", install_result.stdout)
+        self.assertIn("`$dinostack-codex workflow ds-identity`", install_result.stdout)
         text = onboarding.read_text(encoding="utf-8")
         self.assertFalse(onboarding.is_symlink())
         self.assertIn("description: Run DinoStack workflow ds-init-project", text)
@@ -2548,13 +2557,10 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         expected_cost = cost_prompt.read_bytes()
         old_lines = expected_cost.splitlines(keepends=True)
         old_lines[-1] = b"Older DinoStack desktop prompt.\n"
-        generator = load_prompt_generator(self.repo)
         old_payload = b"".join(old_lines[:2] + old_lines[3:])
-        old_lines[2] = (
-            b"dinostack-owner: "
-            + generator._desktop_owner(self.repo.resolve(), prompts.resolve(), "ds-cost", old_payload)
-            + b"\n"
-        )
+        fields = (os.fsencode(self.repo.resolve()), os.fsencode(prompts.resolve()), b"ds-cost", old_payload)
+        old_hash = hashlib.sha256(b"\0".join(fields)).hexdigest()
+        old_lines[2] = f"dinostack-owner: {old_hash}\n".encode()
         cost_prompt.write_bytes(b"".join(old_lines))
 
         help_prompt = prompts / "ds-help.md"
@@ -2573,7 +2579,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         shutil.copyfile(onboarding, copied)
         copied.chmod(0o600)
         execute(
-            [sys.executable, str(self.repo / PROMPT_GENERATOR), "uninstall",
+            [sys.executable, str(self.repo / DESKTOP_PROMPTS), "uninstall",
              "--repo", str(self.repo), "--config-dir", str(secondary.parent)],
             cwd=self.repo, env=env,
         )
@@ -2581,14 +2587,47 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 
         execute(uninstall, cwd=self.repo, env=env)
         self.assertEqual(
-            {user_prompt.name, foreign_link.name, hardlink.name, help_prompt.name},
+            {user_prompt.name, foreign_link.name, hardlink.name, help_prompt.name, foreign_legacy.name},
             {entry.name for entry in prompts.iterdir()},
         )
         self.assertTrue(default_link.is_symlink())
         self.assertTrue(foreign_link.is_symlink())
+        self.assertTrue(foreign_legacy.is_symlink())
+        self.assertFalse(os.path.lexists(owned_legacy))
         self.assertEqual(user_prompt.stat().st_ino, hardlink.stat().st_ino)
         self.assertEqual("Operator prompt\n", user_prompt.read_text(encoding="utf-8"))
         self.assertTrue(help_prompt.read_text(encoding="utf-8").endswith("Operator edit\n"))
+
+    def test_desktop_uninstall_restores_concurrent_prompt_replacement(self) -> None:
+        spec = importlib.util.spec_from_file_location("desktop_prompts_test", self.repo / DESKTOP_PROMPTS)
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        desktop = importlib.util.module_from_spec(spec)
+        generator = load_prompt_generator(self.repo)
+        with mock.patch.dict(sys.modules, {"prompt-wrappers": generator}):
+            spec.loader.exec_module(desktop)
+        config = Path(self.temporary.name).resolve() / "race-profile"
+        prompts = config / "prompts"
+        prompts.mkdir(parents=True)
+        leaf = prompts / "ds-init-project.md"
+        leaf.write_bytes(desktop.wrapper(self.repo.resolve(), prompts, leaf.stem))
+        leaf.chmod(0o600)
+        parked_by_operator = config / "earlier-copy.md"
+        rename = generator._rename_noreplace_between
+
+        def replace_before_move(src_fd: int, src: str, dst_fd: int, dst: str) -> None:
+            if src == leaf.name:
+                leaf.rename(parked_by_operator)
+                leaf.write_text("Concurrent operator prompt\n", encoding="utf-8")
+                leaf.chmod(0o600)
+            rename(src_fd, src, dst_fd, dst)
+
+        with mock.patch.object(generator, "_rename_noreplace_between", side_effect=replace_before_move):
+            with self.assertRaisesRegex(generator.PromptError, "changed during update"):
+                desktop.sync(self.repo.resolve(), str(config), install=False)
+        self.assertEqual("Concurrent operator prompt\n", leaf.read_text(encoding="utf-8"))
+        self.assertTrue(parked_by_operator.is_file())
+        self.assertEqual({leaf.name}, {entry.name for entry in prompts.iterdir()})
 
     def test_native_core_has_read_only_help_and_profile_bound_dispatch(self) -> None:
         core = (self.repo / ".codex/skills/dinostack-codex/SKILL.md").read_text(encoding="utf-8")
@@ -2603,6 +2642,9 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertIn("read global activation settings\nfrom `$AE_ACTIVATION_CONFIG`", init)
         self.assertIn("the project lacks an opt-in marker, let Step 0a ask", init)
         self.assertIn("By default in Codex, skip Claude-only project setup", init)
+        self.assertLess(init.index("In Codex, follow the Codex entry"), init.index("Activation preflight"))
+        self.assertIn(".claude/settings.json` - check only if Claude Code setup was selected", init)
+        self.assertNotIn(".claude/settings.json` - always check", init)
 
     def test_ci_precommit_and_public_docs_cover_native_skill_surface(self) -> None:
         workflow = (self.repo / ".github/workflows/codex-skill-sync.yml").read_text(encoding="utf-8")

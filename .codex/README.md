@@ -100,8 +100,9 @@ The installer also:
   same Codex config directory (full methodology embedded directly, never inside this checkout so a
   `git clean` cannot remove it) when it is not;
 - installs regular `prompts/ds-*.md` files in the selected config directory for
-  the desktop custom-prompt picker. It preserves user files, symlinks, and
-  edited copies. Restart the desktop app after updating to reload the picker;
+  the desktop custom-prompt picker. It upgrades symlinks to this checkout's
+  own prompt files and preserves user files, foreign links, and edited copies.
+  Restart the desktop app after updating to reload the picker;
 - links generated `.codex/agents/` TOML definitions;
 - links snapshot-backed lifecycle hooks and adds a missing `codex_hooks` flag to the existing
   `[features]` table (including indented headers), preserving an explicit `false` and string

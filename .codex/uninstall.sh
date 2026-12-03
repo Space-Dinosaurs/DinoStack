@@ -58,8 +58,7 @@ HOOKS_DST="$HOME/.codex/hooks.json"
 
 CONFIG_FILE="$HOME/.codex/config.toml"
 HOOKS_FLAG_MARKER="$HOME/.codex/.agentic-eng-added-codex-hooks-flag"
-LEGACY_PROMPTS_OLD_SRC_PREFIX="$HOME/dinostack/.codex/prompts"
-LEGACY_PROMPTS_DST="$CODEX_CONFIG_DIR/prompts"
+PROMPTS_DST="$CODEX_CONFIG_DIR/prompts"
 
 canonicalize_path() {
   python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"
@@ -269,41 +268,9 @@ else
   fi
 fi
 
-if [[ -d "$LEGACY_PROMPTS_DST" && ! -L "$LEGACY_PROMPTS_DST" && ! -L "$CODEX_CONFIG_DIR" ]]; then
+if [[ -d "$PROMPTS_DST" && ! -L "$PROMPTS_DST" && ! -L "$CODEX_CONFIG_DIR" ]]; then
   echo "Removing owned Codex desktop prompts..."
-  python3 "$REPO_DIR/.codex/lib/prompt-wrappers.py" uninstall --repo "$REPO_DIR" --config-dir "$CODEX_CONFIG_DIR"
-fi
-
-# ---------------------------------------------------------------------------
-# Remove legacy prompts/ symlinks from older adapter versions
-# ---------------------------------------------------------------------------
-
-echo "Removing legacy custom prompt symlinks..."
-
-if [[ -d "$LEGACY_PROMPTS_DST" && ! -L "$LEGACY_PROMPTS_DST" && ! -L "$CODEX_CONFIG_DIR" ]]; then
-  removed_count=0
-  for link_dst in "$LEGACY_PROMPTS_DST/"*.md; do
-    [ -L "$link_dst" ] || continue
-    current_target="$(readlink "$link_dst")"
-    case "$current_target" in
-      "$LEGACY_PROMPTS_OLD_SRC_PREFIX"/*.md)
-        rm "$link_dst"
-        echo "  - Removed legacy prompt symlink: $(basename "$link_dst")"
-        removed_count=$((removed_count + 1))
-
-        latest_backup="$(ls -t "${link_dst}.backup-"* 2>/dev/null | head -1 || true)"
-        if [[ -n "$latest_backup" ]]; then
-          mv "$latest_backup" "$link_dst"
-          echo "    + Restored backup: $(basename "$latest_backup")"
-        fi
-        ;;
-    esac
-  done
-  if [[ $removed_count -eq 0 ]]; then
-    echo "  = No legacy prompt symlinks found"
-  fi
-else
-  echo "  = $LEGACY_PROMPTS_DST not found or is a symlink"
+  python3 "$REPO_DIR/.codex/lib/desktop-prompts.py" uninstall --repo "$REPO_DIR" --config-dir "$CODEX_CONFIG_DIR"
 fi
 
 # ---------------------------------------------------------------------------
