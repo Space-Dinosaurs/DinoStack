@@ -1373,10 +1373,14 @@ After all files are processed, print a short summary with three sections:
 
 **Config readout.** Print the resolved configuration in two blocks, then the pointers.
 
-Block 1 - activation state (reuse the binary; do NOT re-derive resolution):
-  Resolve `ds-status` from PATH first, then the adapter `bin/` install dir; if
-  neither resolves, skip Block 1 SILENTLY (do not error). When resolvable, run it and
-  echo its full output verbatim.
+Block 1 - activation state:
+- In Codex, report the validated `$AE_ACTIVATION_CONFIG` used by Step 0a, the mode
+  and profile read from it, and the activation and profile markers actually present
+  in the project after scaffolding. Skip the `ds-status` helper, which reads the
+  shared activation file regardless of the active Codex profile.
+- In other harnesses, reuse the binary without re-deriving resolution. Resolve
+  `ds-status` from PATH first, then the adapter `bin/` install dir. If neither
+  resolves, skip Block 1 silently. Otherwise run it and echo its full output verbatim.
 
 Block 2 - project config toggles (read directly from the just-written file; separate
 data ds-status does not own). Read `.agentic/config.json` and print:
@@ -1392,6 +1396,12 @@ Project config (.agentic/config.json)
 ```
 
   If `.agentic/config.json` is absent, print "Project config: using built-in defaults (no .agentic/config.json)."
+
+In Codex, use the read-only `$dinostack-codex workflow` catalog and the
+`$dinostack-codex workflow ds-init-project` re-run syntax in the pointers below.
+For activation details, point to the selected config and project markers in
+Block 1 in place of the status command. Apply the same Codex syntax and profile
+guidance to the generated `AGENTS.md` activation instructions and the final reminders.
 
 Pointers:
 ```

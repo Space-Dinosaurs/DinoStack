@@ -145,7 +145,14 @@ For detailed protocol specs (Skeptic loop, subagent protocol, agent team), see t
 
 ## Activation preflight (pointer)
 
-Run the activation preflight once at the first skill invocation (and every `/`-command), before any other operational instruction: identity resolution, opt-in/opt-out check, and profile resolution. Its full procedure is Step 1 of the loaded methodology - invoke the `dinostack-codex` skill below and follow it before proceeding. Do not spawn or use LLM reasoning for this step; it is a direct resolver call.
+After validating the runtime bindings above, follow **Run a DinoStack workflow in Codex**
+in `$dinostack-codex` first for an explicit workflow catalog, `ds-help`, or `ds-init-project`
+request from either Codex entry point. Help is read-only and onboarding runs its
+own mode and project checks before scaffolding. If the skill link is unavailable,
+read the entry from the validated checkout at
+`.codex/skills/dinostack-codex/SKILL.md`.
+
+For other requests, run the activation preflight once at the first skill invocation (and every `/`-command), before any other operational instruction: identity resolution, opt-in/opt-out check, and profile resolution. Its full procedure is Step 1 of the loaded methodology - invoke the `dinostack-codex` skill below and follow it before proceeding. Do not spawn or use LLM reasoning for this step; it is a direct resolver call.
 
 ## Identity confirmation (provisional handle)
 

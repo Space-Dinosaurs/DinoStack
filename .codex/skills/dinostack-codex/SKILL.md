@@ -90,8 +90,9 @@ or, if unset or empty, from the validated user's `~/.codex`. If it differs from
 workflow. Use matching desktop and DinoStack config paths. Native skill
 invocations use the validated runtime binding.
 
-Use the respective native skill for `ds-brief`, `ds-implement-ticket`, and
-`ds-wrap`. For other listed names, run
+Route `ds-brief` to `$dinostack-codex-brief`, `ds-implement-ticket` to
+`$dinostack-codex-implement-ticket`, and `ds-wrap` to `$dinostack-codex-wrap`.
+For other listed names, run
 `"$AE_REPO_DIR/bin/ds-codex-dispatch" command <name>` from `$AE_PROJECT_DIR` to
 read the selected workflow. Treat the remaining input as workflow arguments,
 never as shell input. Follow the document's requirements using the Codex tool

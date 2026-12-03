@@ -21,6 +21,8 @@ from typing import Any
 source = importlib.import_module("prompt-wrappers")
 OWNER_PREFIX = b"dinostack-owner: "
 PROMPT_MODE = 0o600
+LEGACY_NAMES = {"implement.md", "init-project.md", "memory-update.md", "skeptic.md",
+                "update-protocol.md", "wrap.md"}
 
 
 def owner(repo: Path, prompts: Path, name: str, payload: bytes) -> bytes:
@@ -79,6 +81,7 @@ def mutate(
     leaf: str,
     original: tuple[bytes, os.stat_result] | None,
     target: bytes | None,
+    backup: tuple[str, os.stat_result] | None = None,
 ) -> None:
     stage_name = f".dinostack-prompt-{secrets.token_hex(12)}"
     os.mkdir(stage_name, mode=0o700, dir_fd=dir_fd)
@@ -98,18 +101,34 @@ def mutate(
             held = snapshot(stage_fd, "original")
             if held is None or not source._same_inode(original[1], held[1]) or original[0] != held[0]:
                 raise source.PromptError(f"desktop prompt changed during update: {leaf}")
-        if replacement is not None:
+        if backup is not None:
+            backup_name, backup_info = backup
+            source._rename_noreplace_between(dir_fd, backup_name, stage_fd, "backup")
+            held_info = os.stat("backup", dir_fd=stage_fd, follow_symlinks=False)
+            source._safe_regular_info(held_info, backup_name)
+            if not source._same_inode(backup_info, held_info) or backup_info.st_mtime_ns != held_info.st_mtime_ns:
+                raise source.PromptError(f"desktop prompt backup changed: {backup_name}")
+            source._rename_noreplace_between(stage_fd, "backup", dir_fd, leaf)
+        elif replacement is not None:
             source._rename_noreplace_between(stage_fd, "replacement", dir_fd, leaf)
         if parked:
             os.unlink("original", dir_fd=stage_fd)
-    except (OSError, source.PromptError):
-        if parked:
+    except (KeyboardInterrupt, OSError, source.PromptError) as exc:
+        retained = []
+        restore = [("original", leaf)]
+        if backup is not None:
+            restore.append(("backup", backup[0]))
+        for staged, destination in restore:
             try:
-                source._rename_noreplace_between(stage_fd, "original", dir_fd, leaf)
-            except source.PromptError as exc:
-                raise source.PromptError(
-                    f"could not restore {leaf}; the previous entry is preserved at {stage.path / 'original'}"
-                ) from exc
+                os.stat(staged, dir_fd=stage_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            try:
+                source._rename_noreplace_between(stage_fd, staged, dir_fd, destination)
+            except (OSError, source.PromptError):
+                retained.append(str(stage.path / staged))
+        if retained:
+            raise source.PromptError(f"could not restore {leaf}; retained at {', '.join(retained)}") from exc
         raise
     finally:
         try:
@@ -130,7 +149,9 @@ def mutate(
 
 def sync(repo: Path, config: str | None, *, install: bool) -> None:
     prompts = Path(source.config_paths(config)["prompts_root"])
-    desired = {f"{name}.md": wrapper(repo, prompts, name) for name in source._inventory(repo)} if install else {}
+    inventory = {f"{name}.md": name for name in source._inventory(repo)}
+    desired = {leaf: wrapper(repo, prompts, name) for leaf, name in inventory.items()} if install else {}
+    link_names = inventory.keys() | LEGACY_NAMES
     if install:
         prompts.mkdir(mode=0o700, exist_ok=True)
     elif not os.path.lexists(prompts):
@@ -139,7 +160,8 @@ def sync(repo: Path, config: str | None, *, install: bool) -> None:
     dir_fd = source._open_root(root, "Codex prompts directory")
     try:
         fcntl.flock(dir_fd, fcntl.LOCK_EX)
-        candidates = {leaf for leaf in os.listdir(dir_fd) if leaf.endswith(".md")}
+        entries = os.listdir(dir_fd)
+        candidates = {leaf for leaf in entries if leaf.endswith(".md")}
         for leaf in sorted(candidates | desired.keys()):
             target = desired.get(leaf)
             try:
@@ -155,15 +177,32 @@ def sync(repo: Path, config: str | None, *, install: bool) -> None:
                 continue
             data, info = original
             owned = (
-                owned_link(repo, prompts, leaf, data) if stat.S_ISLNK(info.st_mode)
+                leaf in link_names and owned_link(repo, prompts, leaf, data) if stat.S_ISLNK(info.st_mode)
                 else source.NAME_RE.fullmatch(leaf[:-3]) and owned_bytes(repo, prompts, leaf[:-3], data)
             )
             if not owned:
                 if target is not None:
                     collision(leaf)
                 continue
-            if install and target is None and stat.S_ISLNK(info.st_mode):
-                continue
+            if stat.S_ISLNK(info.st_mode):
+                backups = [name for name in entries if name.startswith(f"{leaf}.backup-")]
+                if install and (target is None or backups):
+                    if target is not None:
+                        collision(leaf)
+                    continue
+                if backups:
+                    present = [
+                        (name, os.stat(name, dir_fd=dir_fd, follow_symlinks=False)) for name in backups
+                    ]
+                    backup = max(present, key=lambda item: (item[1].st_mtime_ns, item[0]))
+                    try:
+                        source._safe_regular_info(backup[1], backup[0])
+                    except source.PromptError:
+                        print(f"  ! Preserved {leaf}. Its newest backup is unsafe to restore: {backup[0]}")
+                        continue
+                    mutate(root, dir_fd, leaf, original, None, backup)
+                    print(f"  + Restored prompt backup: {leaf}")
+                    continue
             if target != data or stat.S_ISLNK(info.st_mode):
                 mutate(root, dir_fd, leaf, original, target)
                 print(f"  {'+ Updated' if target is not None else '- Removed'} desktop prompt: {leaf}")
@@ -185,6 +224,9 @@ def main() -> int:
     args = parser.parse_args()
     try:
         sync(source._repo(args.repo), args.config_dir, install=args.action == "install")
+    except KeyboardInterrupt:
+        print("Desktop prompt update interrupted.", file=sys.stderr)
+        return 130
     except (source.PromptError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

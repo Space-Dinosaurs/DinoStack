@@ -100,9 +100,11 @@ The installer also:
   same Codex config directory (full methodology embedded directly, never inside this checkout so a
   `git clean` cannot remove it) when it is not;
 - installs regular `prompts/ds-*.md` files in the selected config directory for
-  the desktop custom-prompt picker. It upgrades symlinks to this checkout's
-  own prompt files and preserves user files, foreign links, and edited copies.
-  Restart the desktop app after updating to reload the picker;
+  the desktop custom-prompt picker. It upgrades known legacy symlinks to this
+  checkout's own prompt files and preserves user files, foreign links, and edited
+  copies. A legacy link with a saved backup is left in place. Use the native
+  skill for that workflow while the link occupies the prompt name. Restart the
+  desktop app after updating to reload the picker;
 - links generated `.codex/agents/` TOML definitions;
 - links snapshot-backed lifecycle hooks and adds a missing `codex_hooks` flag to the existing
   `[features]` table (including indented headers), preserving an explicit `false` and string
@@ -142,7 +144,8 @@ The uninstaller removes files it owns, including unedited desktop prompt copies
 from the selected config directory. For redirected desktop installs, set the
 same `CODEX_HOME` (or `AGENTIC_CONFIG_DIR`) when removing the prompt copies.
 User files, foreign symlinks, edited prompts, and the generated repository tree
-are preserved. Owned hook-flag
+are preserved. For a proven legacy link, uninstall restores its newest regular
+user backup when safe. Owned hook-flag
 removal targets only the real `[features]` assignment, preserving strings, unrelated
 settings, surrounding comments, and table headers. Ambiguous definitions retain the flag and marker
 for manual cleanup.
