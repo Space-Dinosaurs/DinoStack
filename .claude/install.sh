@@ -2427,10 +2427,11 @@ CLAUDE_JSON="$HOME/.claude.json"
 # option set rather than a list of spellings to refuse, because no such list
 # can stay complete - the server takes a `no-` negation, a uniform-case
 # variant, kebab or camel, and a `=value` for one option. So an entry is a
-# migration target only when every one of its args is the package below or an
-# option below, decided by the option name the server itself reads off the
-# token: a spelling the server ignores is a skip. Both options are bare flags,
-# so an argument carrying a value for one of them is not a spelling this
+# migration target only when every one of its args is the package below, an
+# option below, or the --executablePath this installer writes on macOS (see
+# CD_MCP_CFT_PATTERN), decided by the option name the server itself reads off
+# the token: a spelling the server ignores is a skip. Both options are bare
+# flags, so an argument carrying a value for one of them is not a spelling this
 # migration writes either, and a registration that sets its own browser
 # connection (--browser-url, --ws-endpoint, --auto-connect) keeps it: the
 # server never reads --headless there, so the append would be inert while the
@@ -2462,12 +2463,60 @@ CLAUDE_JSON="$HOME/.claude.json"
 CD_MCP_PACKAGE="chrome-devtools-mcp"
 CD_MCP_OPTIONS="headless,isolated"
 
-CD_MCP_STATE="$(python3 - "$CLAUDE_JSON" "$CD_MCP_PACKAGE" "$CD_MCP_OPTIONS" <<'PYEOF' 2>/dev/null
-import json, re, sys
+# On macOS the registration also points --executablePath at Chrome for
+# Testing. System Chrome makes a code-sign clone of its app bundle under the
+# user temp directory's sibling X/ on every launch and leaves it behind
+# whenever teardown cleanup does not run, so clones pile up by the thousand;
+# Chrome for Testing skips clone creation. The executable comes from
+# agent-browser's browser cache (`agent-browser install`), newest build first,
+# resolved here at install time because each build lives under its own
+# versioned directory.
+#
+# A rerun must tell its own --executablePath from an operator's, so an
+# executablePath is the installer's only when its value has this pattern's
+# shape (any one directory in place of the *), whether or not that build still
+# exists; any other executablePath is a flag this installer does not know and
+# is left alone. A recorded build that is gone or older than the newest makes
+# the entry stale, and the migration replaces it - or, when no build is left,
+# removes it so the server falls back to system Chrome instead of failing to
+# launch. Other platforms get an empty pattern and no executablePath, which
+# leaves both python blocks exactly as they were.
+CD_MCP_CFT_ROOT="$HOME/.agent-browser/browsers"
+CD_MCP_CFT_PATTERN=""
+CD_MCP_CFT_PATH=""
+if [[ "$(uname -s 2>/dev/null)" == "Darwin" ]]; then
+  CD_MCP_CFT_PATTERN="$CD_MCP_CFT_ROOT/chrome-*/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+  CD_MCP_CFT_PATH="$(python3 - "$CD_MCP_CFT_PATTERN" <<'PYEOF' 2>/dev/null
+import os, re, sys
+
+prefix, _, suffix = sys.argv[1].rpartition("*")
+parent, stem = os.path.split(prefix)
+try:
+    names = os.listdir(parent)
+except OSError:
+    names = []
+found = []
+for name in names:
+    build = name[len(stem):]
+    path = prefix + build + suffix
+    if name.startswith(stem) and build and os.path.isfile(path) and os.access(path, os.X_OK):
+        found.append(([int(n) for n in re.findall(r"\d+", build)], path))
+if found:
+    print(max(found)[1])
+PYEOF
+)" || CD_MCP_CFT_PATH=""
+fi
+
+# Prints the state, then - on a second line - a saved Chrome for Testing build
+# this installer wrote that no longer exists, if any.
+CD_MCP_SURVEY="$(python3 - "$CLAUDE_JSON" "$CD_MCP_PACKAGE" "$CD_MCP_OPTIONS" "$CD_MCP_CFT_PATTERN" "$CD_MCP_CFT_PATH" <<'PYEOF' 2>/dev/null
+import json, os, re, sys
 
 target = sys.argv[1]
 package = sys.argv[2]
 options = set(sys.argv[3].split(","))
+cft_pattern = sys.argv[4]
+executable = sys.argv[5]
 
 
 def option_name(arg):
@@ -2502,25 +2551,41 @@ def option_name(arg):
     return "".join(folded)
 
 
+def managed_executable(arg):
+    # An --executablePath this installer writes - see CD_MCP_CFT_PATTERN.
+    name, sep, value = arg.partition("=")
+    if not cft_pattern or not sep or option_name(name) != "executablePath":
+        return False
+    prefix, _, suffix = cft_pattern.rpartition("*")
+    build = value[len(prefix):len(value) - len(suffix)]
+    return (value.startswith(prefix) and value.endswith(suffix)
+            and len(value) > len(prefix) + len(suffix) and "/" not in build)
+
+
 def survey(args):
-    # (the first arg this migration does not write, the options it does write).
+    # (the first arg this migration does not write, the options it does write,
+    # the --executablePath args it wrote).
     present = set()
+    executables = []
     for arg in args:
         if arg != package and not arg.startswith(package + "@"):
+            if managed_executable(arg):
+                executables.append(arg)
+                continue
             if not arg.startswith("-"):
-                return arg, present
+                return arg, present, executables
             name = option_name(arg)
             if name not in options:
-                return arg, present
+                return arg, present, executables
             # Both options this migration writes are bare flags, so a value on
             # one of them is not a spelling it writes: `--headless=false` is the
             # window asked for by name, and the flags appended beside it would
             # leave that entry headed while the installer reported it
             # configured. Read as the foreign argument it is.
             if "=" in arg:
-                return arg, present
+                return arg, present, executables
             present.add(name)
-    return None, present
+    return None, present, executables
 
 
 try:
@@ -2555,7 +2620,8 @@ if isinstance(entry, dict) and "args" in entry and not args_ok:
     sys.exit(0)
 args = [a for a in raw_args if isinstance(a, str)] if isinstance(raw_args, list) else []
 
-foreign, present = survey(args)
+foreign, present, executables = survey(args)
+wanted = ["--executablePath=" + executable] if executable else []
 if entry is None:
     print("absent")
 elif not any(a == package or a.startswith(package + "@") for a in args):
@@ -2563,14 +2629,35 @@ elif not any(a == package or a.startswith(package + "@") for a in args):
 elif foreign is not None:
     print("foreign-args")
 elif "headless" in present and "isolated" in present:
-    print("current")
+    print("current" if executables == wanted else "stale")
 else:
     print("stale")
+for arg in executables:
+    if not os.path.isfile(arg.partition("=")[2]):
+        print(arg.partition("=")[2])
+        break
 PYEOF
-)" || CD_MCP_STATE="undetermined"
+)" || CD_MCP_SURVEY="undetermined"
+CD_MCP_STATE="${CD_MCP_SURVEY%%$'\n'*}"
+CD_MCP_GONE_BUILD=""
+if [[ "$CD_MCP_SURVEY" == *$'\n'* ]]; then
+  CD_MCP_GONE_BUILD="${CD_MCP_SURVEY#*$'\n'}"
+fi
+
+CD_MCP_CFT_MISSING=""
+if [[ -n "$CD_MCP_CFT_PATTERN" && -z "$CD_MCP_CFT_PATH" ]]; then
+  CD_MCP_CFT_MISSING="  ! Chrome for Testing was not found under $CD_MCP_CFT_ROOT, so a chrome-devtools MCP registration from this installer launches your system Chrome, which can leave a code-sign clone of its app bundle in the temp directory on every launch. To switch, run 'agent-browser install' and re-run this installer."
+fi
 
 if [[ "$CD_MCP_STATE" == "current" ]]; then
-  echo "  = chrome-devtools MCP already configured (headless)"
+  if [[ -n "$CD_MCP_CFT_PATH" ]]; then
+    echo "  = chrome-devtools MCP already configured (headless, Chrome for Testing)"
+  else
+    echo "  = chrome-devtools MCP already configured (headless)"
+  fi
+  if [[ -n "$CD_MCP_CFT_MISSING" ]]; then
+    echo "$CD_MCP_CFT_MISSING"
+  fi
 elif [[ "$CD_MCP_STATE" == "unreadable" ]]; then
   echo "  ! $CLAUDE_JSON could not be read as JSON - leaving the chrome-devtools MCP entry untouched"
 elif [[ "$CD_MCP_STATE" == "undetermined" ]]; then
@@ -2598,8 +2685,29 @@ else
   echo "  profile state (cookies, logins, local storage) does not persist between runs. To get profile state"
   echo "  back, remove --isolated from its args in $CLAUDE_JSON and the next session picks that up. To get"
   echo "  the window back, remove --headless from its args and the next session picks that up too."
+  CD_MCP_WITH=""
+  if [[ -n "$CD_MCP_CFT_PATH" ]]; then
+    CD_MCP_WITH=" with Chrome for Testing"
+    echo "  On macOS it launches Chrome for Testing ($CD_MCP_CFT_PATH)"
+    echo "  rather than your system Chrome, which can leave a code-sign clone of its app bundle in the temp"
+    echo "  directory on every launch. Re-run this installer after that build is replaced or removed."
+  fi
+  if [[ -n "$CD_MCP_GONE_BUILD" ]]; then
+    echo "  ! The saved Chrome for Testing build no longer exists ($CD_MCP_GONE_BUILD),"
+    echo "  so chrome-devtools MCP cannot launch a browser until its registration is updated."
+    if [[ -n "$CD_MCP_CFT_PATH" ]]; then
+      echo "  Accepting the update below switches it to the build above."
+    else
+      echo "  No other build was found under $CD_MCP_CFT_ROOT. Accepting the update below removes --executablePath,"
+      echo "  so it launches your system Chrome, which can leave a code-sign clone of its app bundle in the temp"
+      echo "  directory on every launch. To keep Chrome for Testing instead, run 'agent-browser install' and"
+      echo "  re-run this installer."
+    fi
+  elif [[ -z "$CD_MCP_CFT_PATH" && -n "$CD_MCP_CFT_MISSING" ]]; then
+    echo "$CD_MCP_CFT_MISSING"
+  fi
   if [[ "$CD_MCP_STATE" == "stale" ]]; then
-    CD_MCP_QUESTION="  Update the existing chrome-devtools MCP registration to launch Chrome headless on an isolated profile? [y/N] "
+    CD_MCP_QUESTION="  Update the existing chrome-devtools MCP registration to launch Chrome headless on an isolated profile$CD_MCP_WITH? [y/N] "
   else
     CD_MCP_QUESTION="  Configure chrome-devtools MCP - inspect, screenshot, and interact with Chrome tabs for debugging and QA? [y/N] "
   fi
@@ -2615,6 +2723,8 @@ import json, os, re, sys
 target = sys.argv[1]
 package = sys.argv[2]
 options = set(sys.argv[3].split(","))
+cft_pattern = sys.argv[4]
+executable = sys.argv[5]
 
 
 def option_name(arg):
@@ -2640,22 +2750,37 @@ def option_name(arg):
     return "".join(folded)
 
 
+def managed_executable(arg):
+    # An --executablePath this installer writes - see the classifier.
+    name, sep, value = arg.partition("=")
+    if not cft_pattern or not sep or option_name(name) != "executablePath":
+        return False
+    prefix, _, suffix = cft_pattern.rpartition("*")
+    build = value[len(prefix):len(value) - len(suffix)]
+    return (value.startswith(prefix) and value.endswith(suffix)
+            and len(value) > len(prefix) + len(suffix) and "/" not in build)
+
+
 def survey(args):
-    # (the first arg this migration does not write, the options it does write).
-    # A bare flag spelled with a value is not an option this migration writes -
-    # see the classifier for why.
+    # (the first arg this migration does not write, the options it does write,
+    # the --executablePath args it wrote). A bare flag spelled with a value is
+    # not an option this migration writes - see the classifier for why.
     present = set()
+    executables = []
     for arg in args:
         if arg != package and not arg.startswith(package + "@"):
+            if managed_executable(arg):
+                executables.append(arg)
+                continue
             if not arg.startswith("-"):
-                return arg, present
+                return arg, present, executables
             name = option_name(arg)
             if name not in options:
-                return arg, present
+                return arg, present, executables
             if "=" in arg:
-                return arg, present
+                return arg, present, executables
             present.add(name)
-    return None, present
+    return None, present, executables
 
 
 def ask_manual(reason, entry_args):
@@ -2736,15 +2861,18 @@ if not any(a == package or a.startswith(package + "@") for a in args):
 # is - see the classifier for why. Refused rather than migrated with the pin
 # skipped: that would report a migration whose edit was not made. The
 # classifier reports the same entries, so a real install does not reach this.
-foreign, present = survey(args)
+foreign, present, executables = survey(args)
 if foreign is not None:
     refuse("the chrome-devtools entry passes an argument this installer does"
            " not write (" + foreign + ")")
 
+args = [a for a in args if a not in executables]
 if "headless" not in present:
     args.append("--headless")
 if "isolated" not in present:
     args.append("--isolated")
+if executable:
+    args.append("--executablePath=" + executable)
 entry["args"] = args
 
 
@@ -2770,12 +2898,19 @@ if created:
 else:
     print("  + chrome-devtools MCP updated to launch headless in " + target)
 PYEOF_CDMCP
-    } | python3 - "$CLAUDE_JSON" "$CD_MCP_PACKAGE" "$CD_MCP_OPTIONS"
+    } | python3 - "$CLAUDE_JSON" "$CD_MCP_PACKAGE" "$CD_MCP_OPTIONS" "$CD_MCP_CFT_PATTERN" "$CD_MCP_CFT_PATH"
     then
       echo "  - chrome-devtools MCP registration left unchanged"
+      CD_MCP_UNCHANGED=1
     fi
   else
     echo "  - skipped chrome-devtools MCP"
+    CD_MCP_UNCHANGED=1
+  fi
+  if [[ -n "${CD_MCP_UNCHANGED:-}" && -n "$CD_MCP_GONE_BUILD" ]]; then
+    echo "  ! chrome-devtools MCP still points --executablePath at a build that no longer exists and will not"
+    echo "  launch a browser: re-run this installer and accept the update, or remove that argument from its"
+    echo "  args in $CLAUDE_JSON."
   fi
 fi
 
