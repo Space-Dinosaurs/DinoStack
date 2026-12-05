@@ -237,7 +237,7 @@ If any source yields a reasonable default, the conductor proceeds and notes the 
 <div class="card" style="border-left-color: #ff5d73;">
 <strong>Hard-stop branch</strong><br/>
 MUST stop and wait for an explicit user response.<br/><br/>
-Fires when the decision would produce <strong>irreversible state</strong>: data loss, force push, schema migration, production deploy, sending external messages, spending money.<br/><br/>
+Fires when the decision would produce <strong>irreversible state</strong>: data loss, force push, schema migration, production deploy, sending external messages, spending money, publishing, on-chain transactions.<br/><br/>
 Never overridden by default-and-proceed. A recommended default may be offered, but the conductor does not proceed until the user replies.
 </div>
 <div class="card" style="border-left-color: #3ad99a;">
