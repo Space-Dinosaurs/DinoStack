@@ -191,7 +191,7 @@ Static review (Skeptic) + runtime review (qa-engineer) = the protocol's two-pass
 
 An agent-driven browser opens no window on your desktop, and the CLI path's daemon does not have to outlive its run indefinitely:
 
-- **MCP path** - `chrome-devtools` is registered `--headless --isolated`: no window, and a throwaway profile per server
+- **MCP path** - `chrome-devtools` is registered `--headless --isolated`: no window, and a throwaway profile per server; on macOS it launches Chrome for Testing, which leaves no code-sign clones behind
 - **CLI path** - `agent-browser` daemons detach from their session; on Claude Code a reaper hook closes a session when the agent that opened it ends, and the optional `AGENT_BROWSER_IDLE_TIMEOUT_MS` stops any daemon after 10 idle minutes
 
 <div class="callout">

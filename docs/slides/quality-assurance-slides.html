@@ -474,7 +474,7 @@ hr {
 
 <p>An agent-driven browser opens no window on your desktop, and the CLI path's daemon does not have to outlive its run indefinitely:</p>
 <ul>
-<li><strong>MCP path</strong> - <code>chrome-devtools</code> is registered <code>--headless --isolated</code>: no window, and a throwaway profile per server</li>
+<li><strong>MCP path</strong> - <code>chrome-devtools</code> is registered <code>--headless --isolated</code>: no window, and a throwaway profile per server; on macOS it launches Chrome for Testing, which leaves no code-sign clones behind</li>
 <li><strong>CLI path</strong> - <code>agent-browser</code> daemons detach from their session; on Claude Code a reaper hook closes a session when the agent that opened it ends, and the optional <code>AGENT_BROWSER_IDLE_TIMEOUT_MS</code> stops any daemon after 10 idle minutes</li>
 </ul>
 <div class="callout">

@@ -100,6 +100,14 @@
 #                  option they name
 #            plus the two V4 cases for the new rules, driven at the extracted
 #            writer, whose own copies of them are what would do the appending
+#            CfT1-CfT8 - on macOS (uname pinned by Seed 6) the registration
+#                  points --executablePath at the newest Chrome for Testing
+#                  build in agent-browser's cache: fresh install, migration of
+#                  the old managed form, a byte-identical rerun, a stale
+#                  recorded build replaced or (with none installed) removed,
+#                  a visible system Chrome fallback, a custom executablePath
+#                  and a browser connection left alone, and a non-macOS run
+#                  unchanged
 #
 #          The ae_confirm prompt reads /dev/tty, so each case runs under a real
 #          pseudo-terminal (python3 pty.fork) with the answer written once the
@@ -197,10 +205,10 @@
 #                git shim below can escape its sandbox and mutate the live
 #                primary checkout's pre-commit hook symlink - see Seed 5.
 #
-# Performance: 72 install runs per invocation (40 of the cases plus 32 mutation
+# Performance: 82 install runs per invocation (50 of the cases plus 32 mutation
 #              runs of the installer), counted by shimming every `bash
 #              <install.sh|.mutation-install-*.sh> --mode=...` invocation on
-#              PATH. On a warm tree that run takes ~245 s. The
+#              PATH. On a warm tree that run takes ~240 s. The
 #              concurrent-writer, V4, V5, V12, V14b and the (c)/(k)/(l)/(m)/
 #              (v)/(x)/(aa) mutations run the extracted writer instead, at
 #              negligible cost, as do the writer halves of (ac) and (ae) - none
@@ -303,6 +311,26 @@ fi
 exec "$REAL_GIT" "\$@"
 EOF
 chmod +x "$FAKE_BIN/git"
+
+# Seed 6: the installer's macOS branch keys off `uname -s`, so every run sees a
+# pinned platform rather than the host's. FAKE_BIN answers Linux, which keeps
+# every case above the CfT block on the non-macOS path it was written for;
+# a case that needs macOS prepends DARWIN_BIN to AE_TEST_PATH inside its own
+# subshell.
+REAL_UNAME="$(command -v uname)"
+DARWIN_BIN="$TMP_ROOT/darwinbin"
+mkdir -p "$DARWIN_BIN"
+for pair in "$FAKE_BIN:Linux" "$DARWIN_BIN:Darwin"; do
+  cat > "${pair%:*}/uname" <<EOF
+#!/usr/bin/env bash
+if [[ "\$*" == "-s" ]]; then
+  echo "${pair##*:}"
+  exit 0
+fi
+exec "$REAL_UNAME" "\$@"
+EOF
+  chmod +x "${pair%:*}/uname"
+done
 
 export AE_TEST_PATH="$FAKE_BIN:$PATH"
 
@@ -1094,7 +1122,7 @@ case_concurrent_writer() {
   write_stale_config "$home/.claude.json"
   : > "$err"
 
-  ( python3 "$writer" "$home/.claude.json" "$CD_MCP_PACKAGE" "$CD_MCP_OPTIONS" 2>"$err" ) &
+  ( python3 "$writer" "$home/.claude.json" "$CD_MCP_PACKAGE" "$CD_MCP_OPTIONS" "" "" 2>"$err" ) &
   local wpid=$!
   sleep 0.7
   printf '{"mcpServers":{},"changedByAnotherWriter":true}\n' > "$home/.claude.json"
@@ -1139,7 +1167,7 @@ case_writer_refuses() {
     return 1
   fi
   : > "$err"
-  ( python3 "$py" "$home/.claude.json" "$CD_MCP_PACKAGE" "$CD_MCP_OPTIONS" 2>"$err" )
+  ( python3 "$py" "$home/.claude.json" "$CD_MCP_PACKAGE" "$CD_MCP_OPTIONS" "" "" 2>"$err" )
   rc=$?
   if [[ "$rc" == "0" ]]; then
     _fail "$shape: the writer accepted a container it cannot edit surgically (exit 0)"
@@ -1209,7 +1237,7 @@ json.dump({
     },
 }, open(path, "w"), indent=2)
 PYEOF
-    ( HOME="$home" python3 "$py" "$home/.claude.json" "$CD_MCP_PACKAGE" "$CD_MCP_OPTIONS" ) >/dev/null 2>&1
+    ( HOME="$home" python3 "$py" "$home/.claude.json" "$CD_MCP_PACKAGE" "$CD_MCP_OPTIONS" "" "" ) >/dev/null 2>&1
     rc=$?
     if [[ "$rc" -ne 0 ]]; then
       _fail "writer append: the writer exited $rc on a migration target ($extra)"
@@ -1248,7 +1276,7 @@ case_writer_alternate_spelling() {
   # writer append --isolated and leave the entry headed while reporting success.
   write_conflict_config "$home/.claude.json" "--Headless"
   cp "$home/.claude.json" "$before"
-  ( HOME="$home" python3 "$py" "$home/.claude.json" "$CD_MCP_PACKAGE" "$CD_MCP_OPTIONS" ) >/dev/null 2>&1
+  ( HOME="$home" python3 "$py" "$home/.claude.json" "$CD_MCP_PACKAGE" "$CD_MCP_OPTIONS" "" "" ) >/dev/null 2>&1
   rc=$?
   if [[ "$rc" == "0" ]]; then
     _fail "writer alternate spelling: the writer accepted a spelling the server ignores"
@@ -2120,6 +2148,256 @@ if extract_writer "$INSTALL_SH" "$TMP_ROOT/writer.py" && inject_delay "$TMP_ROOT
   run_case "concurrent-writer: a file changed under the writer is refused, not clobbered" \
     case_concurrent_writer "$TMP_ROOT/writer_slow.py"
 fi
+
+# ---------------------------------------------------------------------------
+# CfT1-CfT8: on macOS the registration launches Chrome for Testing from
+# agent-browser's browser cache, so system Chrome stops leaving code-sign
+# clones behind. Each case pins its platform through the uname shims (Seed 6)
+# and lays out fake Chrome for Testing builds under its own scratch HOME.
+# ---------------------------------------------------------------------------
+
+# cft_exe <home> <build> - where agent-browser keeps that build's executable.
+cft_exe() {
+  printf '%s' "$1/.agent-browser/browsers/chrome-$2/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+}
+
+# make_cft <home> <build> [mode] - a stand-in executable at that path.
+make_cft() {
+  local exe
+  exe="$(cft_exe "$1" "$2")"
+  mkdir -p "$(dirname "$exe")"
+  printf '#!/bin/sh\nexit 0\n' > "$exe"
+  chmod "${3:-755}" "$exe"
+}
+
+# cft_args_are <config> <expected-args-json> <label>
+cft_args_are() {
+  local got want
+  got="$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["mcpServers"]["chrome-devtools"]["args"]))' "$1")"
+  want="$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1])))' "$2")"
+  if [[ "$got" != "$want" ]]; then
+    _fail "$3: args want $want, got $got"
+    return 1
+  fi
+}
+
+# cft_args_with_exec <home> <build> - the args this installer writes on macOS.
+cft_args_with_exec() {
+  python3 -c 'import json,sys; print(json.dumps(["chrome-devtools-mcp@latest", "--headless", "--isolated", "--executablePath=" + sys.argv[1]]))' "$(cft_exe "$1" "$2")"
+}
+
+# cft_install <home> <label> - one install run with both migration prompts
+# answered yes; prints the output and fails the case on a non-zero exit.
+cft_install() {
+  local out rc
+  out="$(run_install "$INSTALL_SH" "$1" '[["Configure chrome-devtools MCP", "y\n"], ["Update the existing chrome-devtools MCP", "y\n"]]')"
+  rc=$?
+  printf '%s\n' "$out"
+  if [[ "$rc" -ne 0 ]]; then
+    _fail "$2: install exited $rc"
+    return 1
+  fi
+}
+
+CFT_MISSING_NEEDLE="Chrome for Testing was not found under"
+CFT_PROMPTS="Configure chrome-devtools MCP\|Update the existing chrome-devtools MCP"
+
+# CfT1: a fresh macOS install picks the newest executable build, compared
+# numerically (99 < 148), and skips a newer build whose binary is not
+# executable (a partial download).
+case_cft_fresh() {
+  local home="$TMP_ROOT/cft-fresh-home" out
+  export AE_TEST_PATH="$DARWIN_BIN:$AE_TEST_PATH"
+  mkdir -p "$home"
+  seed_home "$home"
+  printf '{"mcpServers":{"mcp-atlassian":{}}}\n' > "$home/.claude.json"
+  make_cft "$home" 99.0.1.1
+  make_cft "$home" 148.0.7778.97
+  make_cft "$home" 200.0.0.0 644
+  out="$(cft_install "$home" CfT1)" || return 1
+  if ! grep -qF "On macOS it launches Chrome for Testing ($(cft_exe "$home" 148.0.7778.97))" <<< "$out"; then
+    _fail "CfT1: the Chrome for Testing build was not named before the prompt"
+    tail -20 <<< "$out" >&2
+    return 1
+  fi
+  cft_args_are "$home/.claude.json" "$(cft_args_with_exec "$home" 148.0.7778.97)" CfT1
+}
+
+# CfT2 and CfT3: the registration this installer wrote before it pointed at
+# Chrome for Testing migrates, and a rerun reads its own --executablePath as
+# already configured and leaves the file byte-identical.
+case_cft_migrate_then_rerun() {
+  local home="$TMP_ROOT/cft-migrate-home" before="$TMP_ROOT/cft-migrate-before.json" out
+  export AE_TEST_PATH="$DARWIN_BIN:$AE_TEST_PATH"
+  mkdir -p "$home"
+  seed_home "$home"
+  write_stale_config "$home/.claude.json"
+  python3 - "$home/.claude.json" <<'PYEOF'
+import json, sys
+data = json.load(open(sys.argv[1]))
+data["mcpServers"]["chrome-devtools"]["args"] += ["--headless", "--isolated"]
+json.dump(data, open(sys.argv[1], "w"), indent=2, ensure_ascii=False)
+PYEOF
+  make_cft "$home" 148.0.7778.97
+  out="$(cft_install "$home" CfT2)" || return 1
+  if ! grep -q "Update the existing chrome-devtools MCP registration to launch Chrome headless on an isolated profile with Chrome for Testing" <<< "$out"; then
+    _fail "CfT2: the old managed form was not offered the migration"
+    tail -20 <<< "$out" >&2
+    return 1
+  fi
+  cft_args_are "$home/.claude.json" "$(cft_args_with_exec "$home" 148.0.7778.97)" CfT2 || return 1
+  if ! python3 - "$home/.claude.json" <<'PYEOF'
+import json, sys
+data = json.load(open(sys.argv[1]))
+assert data["statusLineText"] == "café · waiting"
+assert data["mcpServers"]["mcp-atlassian"]["args"] == ["mcp-atlassian"]
+assert data["projects"]["/tmp/example"]["history"] == [{"display": "hello"}]
+PYEOF
+  then
+    _fail "CfT2: the migration changed an unrelated key"
+    return 1
+  fi
+
+  cp "$home/.claude.json" "$before"
+  out="$(cft_install "$home" CfT3)" || return 1
+  if ! grep -q "chrome-devtools MCP already configured (headless, Chrome for Testing)" <<< "$out"; then
+    _fail "CfT3: a rerun did not recognize its own --executablePath"
+    tail -20 <<< "$out" >&2
+    return 1
+  fi
+  if grep -q "$CFT_PROMPTS" <<< "$out"; then
+    _fail "CfT3: a rerun offered a prompt"
+    return 1
+  fi
+  if ! cmp -s "$before" "$home/.claude.json"; then
+    _fail "CfT3: a rerun rewrote the file"
+    return 1
+  fi
+}
+
+# CfT4: a recorded build that is gone, with a newer one installed, is replaced
+# by the installed one rather than kept beside it.
+case_cft_stale_replaced() {
+  local home="$TMP_ROOT/cft-stale-home" out
+  export AE_TEST_PATH="$DARWIN_BIN:$AE_TEST_PATH"
+  mkdir -p "$home"
+  seed_home "$home"
+  write_conflict_config "$home/.claude.json" --headless --isolated "--executablePath=$(cft_exe "$home" 140.0.0.1)"
+  make_cft "$home" 148.0.7778.97
+  out="$(cft_install "$home" CfT4)" || return 1
+  if ! grep -q "Update the existing chrome-devtools MCP" <<< "$out"; then
+    _fail "CfT4: a stale recorded build was not offered the update"
+    tail -20 <<< "$out" >&2
+    return 1
+  fi
+  cft_args_are "$home/.claude.json" "$(cft_args_with_exec "$home" 148.0.7778.97)" CfT4
+}
+
+# CfT5: a recorded build that is gone, with none installed, is removed so the
+# server falls back to system Chrome instead of failing to launch. The fallback
+# is stated at the prompt and again on the rerun that reads it as configured.
+case_cft_stale_removed() {
+  local home="$TMP_ROOT/cft-gone-home" before="$TMP_ROOT/cft-gone-before.json" out
+  export AE_TEST_PATH="$DARWIN_BIN:$AE_TEST_PATH"
+  mkdir -p "$home"
+  seed_home "$home"
+  write_conflict_config "$home/.claude.json" --headless --isolated "--executablePath=$(cft_exe "$home" 140.0.0.1)"
+  out="$(cft_install "$home" CfT5)" || return 1
+  if ! grep -qF "$CFT_MISSING_NEEDLE" <<< "$out"; then
+    _fail "CfT5: the system Chrome fallback was not stated"
+    tail -20 <<< "$out" >&2
+    return 1
+  fi
+  cft_args_are "$home/.claude.json" '["chrome-devtools-mcp@latest", "--headless", "--isolated"]' CfT5 || return 1
+
+  cp "$home/.claude.json" "$before"
+  out="$(cft_install "$home" CfT5-rerun)" || return 1
+  if ! grep -q "chrome-devtools MCP already configured (headless)" <<< "$out" || ! grep -qF "$CFT_MISSING_NEEDLE" <<< "$out"; then
+    _fail "CfT5: the rerun did not read the fallback as configured and state it"
+    tail -20 <<< "$out" >&2
+    return 1
+  fi
+  if ! cmp -s "$before" "$home/.claude.json"; then
+    _fail "CfT5: the rerun rewrote the file"
+    return 1
+  fi
+}
+
+# CfT6: a fresh macOS install with no Chrome for Testing build writes no
+# --executablePath and says so.
+case_cft_missing_fresh() {
+  local home="$TMP_ROOT/cft-missing-home" out
+  export AE_TEST_PATH="$DARWIN_BIN:$AE_TEST_PATH"
+  mkdir -p "$home"
+  seed_home "$home"
+  printf '{"mcpServers":{"mcp-atlassian":{}}}\n' > "$home/.claude.json"
+  out="$(cft_install "$home" CfT6)" || return 1
+  if ! grep -qF "$CFT_MISSING_NEEDLE" <<< "$out"; then
+    _fail "CfT6: the system Chrome fallback was not stated"
+    tail -20 <<< "$out" >&2
+    return 1
+  fi
+  cft_args_are "$home/.claude.json" '["chrome-devtools-mcp@latest", "--headless", "--isolated"]' CfT6
+}
+
+# CfT7: an operator's own --executablePath, and an explicit browser
+# connection, are left byte-identical on macOS with a build installed.
+case_cft_custom_untouched() {
+  local home before out label
+  export AE_TEST_PATH="$DARWIN_BIN:$AE_TEST_PATH"
+  for label in exec url; do
+    home="$TMP_ROOT/cft-custom-$label-home"
+    before="$TMP_ROOT/cft-custom-$label-before.json"
+    mkdir -p "$home"
+    seed_home "$home"
+    make_cft "$home" 148.0.7778.97
+    if [[ "$label" == exec ]]; then
+      write_conflict_config "$home/.claude.json" --headless --isolated "--executablePath=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    else
+      write_conflict_config "$home/.claude.json" --headless "--browser-url=http://127.0.0.1:9222"
+    fi
+    cp "$home/.claude.json" "$before"
+    out="$(cft_install "$home" "CfT7 $label")" || return 1
+    if ! grep -qF "$(shape_needle conflict)" <<< "$out"; then
+      _fail "CfT7 $label: the custom registration was not reported"
+      tail -20 <<< "$out" >&2
+      return 1
+    fi
+    if grep -q "$CFT_PROMPTS" <<< "$out"; then
+      _fail "CfT7 $label: a custom registration was offered a prompt"
+      return 1
+    fi
+    if ! cmp -s "$before" "$home/.claude.json"; then
+      _fail "CfT7 $label: a custom registration was rewritten"
+      return 1
+    fi
+  done
+}
+
+# CfT8: off macOS, a Chrome for Testing build under HOME changes nothing.
+case_cft_non_macos() {
+  local home="$TMP_ROOT/cft-linux-home" out
+  mkdir -p "$home"
+  seed_home "$home"
+  printf '{"mcpServers":{"mcp-atlassian":{}}}\n' > "$home/.claude.json"
+  make_cft "$home" 148.0.7778.97
+  out="$(cft_install "$home" CfT8)" || return 1
+  if grep -q "Chrome for Testing" <<< "$out"; then
+    _fail "CfT8: a non-macOS run mentioned Chrome for Testing"
+    return 1
+  fi
+  cft_args_are "$home/.claude.json" '["chrome-devtools-mcp@latest", "--headless", "--isolated"]' CfT8
+}
+
+echo ""
+echo "=== CfT: macOS launches Chrome for Testing ==="
+run_case "CfT1: a fresh macOS install points --executablePath at the newest executable build" case_cft_fresh "$INSTALL_SH"
+run_case "CfT2/3: the old managed form migrates, and a rerun recognizes its own --executablePath" case_cft_migrate_then_rerun "$INSTALL_SH"
+run_case "CfT4: a stale recorded build is replaced by the installed one" case_cft_stale_replaced "$INSTALL_SH"
+run_case "CfT5: a stale recorded build with none installed falls back visibly" case_cft_stale_removed "$INSTALL_SH"
+run_case "CfT6: a fresh macOS install with no build falls back visibly" case_cft_missing_fresh "$INSTALL_SH"
+run_case "CfT7: a custom --executablePath and a browser connection stay untouched" case_cft_custom_untouched "$INSTALL_SH"
+run_case "CfT8: a non-macOS run is unchanged" case_cft_non_macos "$INSTALL_SH"
 
 echo ""
 echo "=== Mutations (each must redden the case it targets) ==="
