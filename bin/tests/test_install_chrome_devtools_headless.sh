@@ -100,12 +100,13 @@
 #                  option they name
 #            plus the two V4 cases for the new rules, driven at the extracted
 #            writer, whose own copies of them are what would do the appending
-#            CfT1-CfT8 - on macOS (uname pinned by Seed 6) the registration
+#            CfT1-CfT9 - on macOS (uname pinned by Seed 6) the registration
 #                  points --executablePath at the newest Chrome for Testing
 #                  build in agent-browser's cache: fresh install, migration of
 #                  the old managed form, a byte-identical rerun, a stale
 #                  recorded build replaced or (with none installed) removed,
-#                  a visible system Chrome fallback, a custom executablePath
+#                  a declined update of a gone build stated as not launching
+#                  (CfT9), a visible system Chrome fallback, a custom executablePath
 #                  and a browser connection left alone, and a non-macOS run
 #                  unchanged
 #
@@ -205,7 +206,7 @@
 #                git shim below can escape its sandbox and mutate the live
 #                primary checkout's pre-commit hook symlink - see Seed 5.
 #
-# Performance: 82 install runs per invocation (50 of the cases plus 32 mutation
+# Performance: 83 install runs per invocation (51 of the cases plus 32 mutation
 #              runs of the installer), counted by shimming every `bash
 #              <install.sh|.mutation-install-*.sh> --mode=...` invocation on
 #              PATH. On a warm tree that run takes ~240 s. The
@@ -2150,7 +2151,7 @@ if extract_writer "$INSTALL_SH" "$TMP_ROOT/writer.py" && inject_delay "$TMP_ROOT
 fi
 
 # ---------------------------------------------------------------------------
-# CfT1-CfT8: on macOS the registration launches Chrome for Testing from
+# CfT1-CfT9: on macOS the registration launches Chrome for Testing from
 # agent-browser's browser cache, so system Chrome stops leaving code-sign
 # clones behind. Each case pins its platform through the uname shims (Seed 6)
 # and lays out fake Chrome for Testing builds under its own scratch HOME.
@@ -2290,6 +2291,10 @@ case_cft_stale_replaced() {
     tail -20 <<< "$out" >&2
     return 1
   fi
+  if ! grep -qF "The saved Chrome for Testing build no longer exists ($(cft_exe "$home" 140.0.0.1))" <<< "$out"; then
+    _fail "CfT4: the output did not say the saved build is gone"
+    return 1
+  fi
   cft_args_are "$home/.claude.json" "$(cft_args_with_exec "$home" 148.0.7778.97)" CfT4
 }
 
@@ -2303,7 +2308,7 @@ case_cft_stale_removed() {
   seed_home "$home"
   write_conflict_config "$home/.claude.json" --headless --isolated "--executablePath=$(cft_exe "$home" 140.0.0.1)"
   out="$(cft_install "$home" CfT5)" || return 1
-  if ! grep -qF "$CFT_MISSING_NEEDLE" <<< "$out"; then
+  if ! grep -q "Accepting the update below removes --executablePath," <<< "$out"; then
     _fail "CfT5: the system Chrome fallback was not stated"
     tail -20 <<< "$out" >&2
     return 1
@@ -2319,6 +2324,48 @@ case_cft_stale_removed() {
   fi
   if ! cmp -s "$before" "$home/.claude.json"; then
     _fail "CfT5: the rerun rewrote the file"
+    return 1
+  fi
+}
+
+# CfT9: the same gone build with none installed, and the update declined.
+# The file keeps the missing executable, so the server cannot launch a browser:
+# the output must say so before and after the prompt, and must not claim the
+# registration launches system Chrome.
+case_cft_stale_declined() {
+  local home="$TMP_ROOT/cft-declined-home" before="$TMP_ROOT/cft-declined-before.json" out rc
+  export AE_TEST_PATH="$DARWIN_BIN:$AE_TEST_PATH"
+  mkdir -p "$home"
+  seed_home "$home"
+  write_conflict_config "$home/.claude.json" --headless --isolated "--executablePath=$(cft_exe "$home" 140.0.0.1)"
+  cp "$home/.claude.json" "$before"
+  out="$(run_install "$INSTALL_SH" "$home" '[["Configure chrome-devtools MCP", "n\n"], ["Update the existing chrome-devtools MCP", "n\n"]]')"
+  rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    _fail "CfT9: install exited $rc"
+    return 1
+  fi
+  if ! grep -q "Update the existing chrome-devtools MCP" <<< "$out"; then
+    _fail "CfT9: the update prompt was never reached"
+    tail -20 <<< "$out" >&2
+    return 1
+  fi
+  if ! grep -qF "The saved Chrome for Testing build no longer exists ($(cft_exe "$home" 140.0.0.1))" <<< "$out"; then
+    _fail "CfT9: the output did not say the saved build is gone"
+    tail -20 <<< "$out" >&2
+    return 1
+  fi
+  if ! grep -q "still points --executablePath at a build that no longer exists" <<< "$out"; then
+    _fail "CfT9: a declined update did not say the registration will not launch"
+    tail -20 <<< "$out" >&2
+    return 1
+  fi
+  if grep -q "registration from this installer launches your system Chrome" <<< "$out"; then
+    _fail "CfT9: the output claimed a system Chrome fallback the file does not have"
+    return 1
+  fi
+  if ! cmp -s "$before" "$home/.claude.json"; then
+    _fail "CfT9: a declined update rewrote the file"
     return 1
   fi
 }
@@ -2396,6 +2443,7 @@ run_case "CfT2/3: the old managed form migrates, and a rerun recognizes its own 
 run_case "CfT4: a stale recorded build is replaced by the installed one" case_cft_stale_replaced "$INSTALL_SH"
 run_case "CfT5: a stale recorded build with none installed falls back visibly" case_cft_stale_removed "$INSTALL_SH"
 run_case "CfT6: a fresh macOS install with no build falls back visibly" case_cft_missing_fresh "$INSTALL_SH"
+run_case "CfT9: a declined update of a gone build says it will not launch" case_cft_stale_declined "$INSTALL_SH"
 run_case "CfT7: a custom --executablePath and a browser connection stay untouched" case_cft_custom_untouched "$INSTALL_SH"
 run_case "CfT8: a non-macOS run is unchanged" case_cft_non_macos "$INSTALL_SH"
 

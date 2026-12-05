@@ -2507,8 +2507,10 @@ PYEOF
 )" || CD_MCP_CFT_PATH=""
 fi
 
-CD_MCP_STATE="$(python3 - "$CLAUDE_JSON" "$CD_MCP_PACKAGE" "$CD_MCP_OPTIONS" "$CD_MCP_CFT_PATTERN" "$CD_MCP_CFT_PATH" <<'PYEOF' 2>/dev/null
-import json, re, sys
+# Prints the state, then - on a second line - a saved Chrome for Testing build
+# this installer wrote that no longer exists, if any.
+CD_MCP_SURVEY="$(python3 - "$CLAUDE_JSON" "$CD_MCP_PACKAGE" "$CD_MCP_OPTIONS" "$CD_MCP_CFT_PATTERN" "$CD_MCP_CFT_PATH" <<'PYEOF' 2>/dev/null
+import json, os, re, sys
 
 target = sys.argv[1]
 package = sys.argv[2]
@@ -2630,12 +2632,21 @@ elif "headless" in present and "isolated" in present:
     print("current" if executables == wanted else "stale")
 else:
     print("stale")
+for arg in executables:
+    if not os.path.isfile(arg.partition("=")[2]):
+        print(arg.partition("=")[2])
+        break
 PYEOF
-)" || CD_MCP_STATE="undetermined"
+)" || CD_MCP_SURVEY="undetermined"
+CD_MCP_STATE="${CD_MCP_SURVEY%%$'\n'*}"
+CD_MCP_GONE_BUILD=""
+if [[ "$CD_MCP_SURVEY" == *$'\n'* ]]; then
+  CD_MCP_GONE_BUILD="${CD_MCP_SURVEY#*$'\n'}"
+fi
 
 CD_MCP_CFT_MISSING=""
 if [[ -n "$CD_MCP_CFT_PATTERN" && -z "$CD_MCP_CFT_PATH" ]]; then
-  CD_MCP_CFT_MISSING="  ! Chrome for Testing was not found under $CD_MCP_CFT_ROOT, so chrome-devtools MCP launches your system Chrome, which can leave a code-sign clone of its app bundle in the temp directory on every launch. To switch, run 'agent-browser install' and re-run this installer."
+  CD_MCP_CFT_MISSING="  ! Chrome for Testing was not found under $CD_MCP_CFT_ROOT, so a chrome-devtools MCP registration from this installer launches your system Chrome, which can leave a code-sign clone of its app bundle in the temp directory on every launch. To switch, run 'agent-browser install' and re-run this installer."
 fi
 
 if [[ "$CD_MCP_STATE" == "current" ]]; then
@@ -2680,7 +2691,19 @@ else
     echo "  On macOS it launches Chrome for Testing ($CD_MCP_CFT_PATH)"
     echo "  rather than your system Chrome, which can leave a code-sign clone of its app bundle in the temp"
     echo "  directory on every launch. Re-run this installer after that build is replaced or removed."
-  elif [[ -n "$CD_MCP_CFT_MISSING" ]]; then
+  fi
+  if [[ -n "$CD_MCP_GONE_BUILD" ]]; then
+    echo "  ! The saved Chrome for Testing build no longer exists ($CD_MCP_GONE_BUILD),"
+    echo "  so chrome-devtools MCP cannot launch a browser until its registration is updated."
+    if [[ -n "$CD_MCP_CFT_PATH" ]]; then
+      echo "  Accepting the update below switches it to the build above."
+    else
+      echo "  No other build was found under $CD_MCP_CFT_ROOT. Accepting the update below removes --executablePath,"
+      echo "  so it launches your system Chrome, which can leave a code-sign clone of its app bundle in the temp"
+      echo "  directory on every launch. To keep Chrome for Testing instead, run 'agent-browser install' and"
+      echo "  re-run this installer."
+    fi
+  elif [[ -z "$CD_MCP_CFT_PATH" && -n "$CD_MCP_CFT_MISSING" ]]; then
     echo "$CD_MCP_CFT_MISSING"
   fi
   if [[ "$CD_MCP_STATE" == "stale" ]]; then
@@ -2878,9 +2901,16 @@ PYEOF_CDMCP
     } | python3 - "$CLAUDE_JSON" "$CD_MCP_PACKAGE" "$CD_MCP_OPTIONS" "$CD_MCP_CFT_PATTERN" "$CD_MCP_CFT_PATH"
     then
       echo "  - chrome-devtools MCP registration left unchanged"
+      CD_MCP_UNCHANGED=1
     fi
   else
     echo "  - skipped chrome-devtools MCP"
+    CD_MCP_UNCHANGED=1
+  fi
+  if [[ -n "${CD_MCP_UNCHANGED:-}" && -n "$CD_MCP_GONE_BUILD" ]]; then
+    echo "  ! chrome-devtools MCP still points --executablePath at a build that no longer exists and will not"
+    echo "  launch a browser: re-run this installer and accept the update, or remove that argument from its"
+    echo "  args in $CLAUDE_JSON."
   fi
 fi
 
