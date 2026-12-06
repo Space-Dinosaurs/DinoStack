@@ -33,10 +33,11 @@
 #   dollar ceiling `[budget $<spent>/$<ceiling>]`, unless `stop` or `close`
 #   ended it: reaping keeps that status and the limit is not reported.
 #   `start [--max-budget-usd <usd>]` (default DS_LANE_MAX_BUDGET_USD; unset =
-#   no ceiling; Claude only) records the ceiling and passes it to the CLI's
-#   own --max-budget-usd on every run. The CLI carries the session's cost
-#   across resume, so the ceiling is cumulative; `resume` refuses a lane at
-#   or over it unless `resume --max-budget-usd <usd>` raises it. `start` and
+#   no ceiling; Claude only) records a lane-total ceiling. The CLI's own
+#   --max-budget-usd counts only its own process's spend, so each run gets
+#   the ceiling minus the lane's spend so far (the latest total_cost_usd,
+#   which the CLI keeps across resume); `resume` refuses a lane at or over
+#   the ceiling unless `resume --max-budget-usd <usd>` sets a higher one. `start` and
 #   `resume` refuse, never queueing, while the newest rate_limit_event in the
 #   lane logs of the same config dir is rejected with a future reset,
 #   printing that reset time. At its wait ceiling `wait`
@@ -234,9 +235,9 @@
 #   (189 s before; measured).
 #
 # Retirement: delete when supported harnesses supply native conductor lanes.
-#   Delete the over-budget resume refusal sooner, once the CLI's own
-#   --max-budget-usd refuses a resumed session already over it before
-#   spending a turn (2.1.322 spends one, measured).
+#   Delete the remaining-budget arithmetic and the over-budget resume
+#   refusal sooner, once the CLI's own --max-budget-usd counts a resumed
+#   session's restored cost (2.1.322 subtracts it, measured).
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -659,14 +660,14 @@ rate_limit_gate() {
 # Sets BUDGET to <value>, else <default>; validates it and refuses it for Codex.
 budget_flag() { # budget_flag <default> [value]
   BUDGET="${2-$1}"
-  [[ -z "$BUDGET" ]] && return 0
+  [[ $# -lt 2 && -z "$BUDGET" ]] && return 0
   [[ "$BUDGET" =~ ^[0-9]*[.]?[0-9]+$ && "$BUDGET" =~ [1-9] ]] || die "invalid dollar ceiling '$BUDGET' (a positive number)"
   [[ "$HARNESS" == claude ]] || die "a dollar ceiling needs a Claude lane (unset DS_LANE_MAX_BUDGET_USD for a Codex lane)"
 }
 
 # launch <name> <first-message> [resume-session-id]
 launch() {
-  local name="$1" text="$2" sid="${3:-}" pid
+  local name="$1" text="$2" sid="${3:-}" pid left
   local -a args env_extra=()
 
   save_runtime "$name"
@@ -677,8 +678,10 @@ launch() {
   if [[ "$HARNESS" == claude ]]; then
     args=(-p --input-format stream-json --output-format stream-json --verbose --permission-mode "$PERMISSION_MODE")
     [[ -z "$sid" ]] || args+=(--resume "$sid")
-    # The CLI restores the session's running cost on resume, so one ceiling spans every run.
-    [[ -z "$(meta_get "$name" max_budget_usd)" ]] || args+=(--max-budget-usd "$(meta_get "$name" max_budget_usd)")
+    if [[ -n "$(meta_get "$name" max_budget_usd)" ]]; then
+      left="$(python3 "$RUNTIME_HELPER" budget-left "$RUN_DIR/$name.meta" "$(meta_get "$name" max_budget_usd)")" || exit 1
+      args+=(--max-budget-usd "$left")
+    fi
     env_extra+=("AE_ADAPTER=claude" "DS_LANE_HARNESS=claude")
     [[ "$BG_CEILING" == default ]] || env_extra+=("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=$BG_CEILING")
     : > "$RUN_DIR/$name.in"
@@ -1866,7 +1869,7 @@ usage() {
 usage: ds-lane <command>
   start [--max-budget-usd <usd>] <name> <prompt-file>
                                  launch a matched headless lane (max $MAX_LANES); an opt-in Claude dollar ceiling
-                                 (default DS_LANE_MAX_BUDGET_USD, unset = none) spans its resumes; start and resume
+                                 (default DS_LANE_MAX_BUDGET_USD, unset = none) caps the lane's total spend; start and resume
                                  refuse while the account's newest lane rate-limit event is rejected until its reset
   send <name> <text-or-file>     Claude live input (refused once done); Codex requires resume after exit
   close <name>                   close Claude stdin; Codex bounded input is already closed

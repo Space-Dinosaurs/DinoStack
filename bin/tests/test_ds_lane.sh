@@ -1772,10 +1772,10 @@ out="$(lane list usb)"
 check "a stopped lane with a non-fatal limit has no usage-limit prefix" eq "$(grep -cF '[usage-limit' <<<"$out")" 0
 check "a stopped lane with a non-fatal limit keeps status stopped" meta_is usb status stopped
 
-# An opt-in dollar ceiling reaches the CLI on every run, reports blocked, and spans resumes.
+# An opt-in lane-total dollar ceiling: each run gets what is left of it, and it reports blocked.
 lane start --max-budget-usd 0.10 ub "$PROMPT" > /dev/null 2>&1
 wait_until 10 log_has ub '"type":"result"'
-check "start passes the dollar ceiling to the CLI" contains "$(tail -n1 "$LOG/claude-args")" '--max-budget-usd 0.10'
+check "start passes the dollar ceiling to the CLI" contains "$(tail -n1 "$LOG/claude-args")" '--max-budget-usd 0.100000'
 (DS_LANE_WAIT_POLL_S=1 lane wait --ceiling 30 ub > "$TMP/ub.wait" 2>&1; echo $? > "$TMP/ub.rc") &
 waiter=$!
 sleep 1.5
@@ -1788,7 +1788,7 @@ check "list keeps the budget prefix after exit" contains "$(lane list ub)" '[bud
 out="$(lane resume ub 'STUB-FINISH more' 2>&1)"; rc=$?
 check "resume refuses a lane at its dollar ceiling" died_with "$rc" "$out" "lane 'ub' is at its dollar ceiling (budget \$0.12/\$0.10)"
 lane resume --max-budget-usd 1 ub 'STUB-FINISH more' > /dev/null 2>&1
-check "a raised ceiling resumes the lane and reaches the CLI" contains "$(tail -n1 "$LOG/claude-args")" '--max-budget-usd 1'
+check "resume passes the raised ceiling minus the lane's spend" contains "$(tail -n1 "$LOG/claude-args")" '--max-budget-usd 0.876600 '
 wait_until 10 proc_gone ub
 DS_LANE_MAX_BUDGET_USD=0.5 lane start ube "$PROMPT" > /dev/null 2>&1
 check "DS_LANE_MAX_BUDGET_USD sets the default ceiling" meta_is ube max_budget_usd 0.5

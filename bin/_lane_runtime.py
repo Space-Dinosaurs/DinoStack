@@ -24,8 +24,10 @@ Public API: Internal resolve, saved, events, summaries, and owns commands used b
     and HTTP 400 API spend-limit ("API spend limit", reset from its "regain access
     on") messages count, since neither carries a code of its own. A run ended by --max-budget-usd
     (result subtype error_max_budget_usd) is blocked the same way, `limit` printing
-    "budget $<spent>/$<ceiling>". `over-budget <meta> <ceiling>` prints that label
-    when the log's latest total_cost_usd is at or over <ceiling>.
+    "budget $<spent>/$<ceiling>" (the log's latest total_cost_usd, which the CLI keeps
+    across resume, against the lane-total ceiling). `over-budget <meta> <ceiling>` prints
+    that label when the lane's spend is at or over <ceiling>; `budget-left <meta> <ceiling>`
+    prints <ceiling> minus that spend, the per-run amount to pass the CLI.
     `rate-limited <run_dir> <config_dir>` prints "<local reset time> (<type>)" when
     the newest rate_limit_event in that config dir's lane logs (the 8 newest logs
     by mtime, the last 8 MB of each, read backwards) is rejected with a future resetsAt.
@@ -808,15 +810,22 @@ def summaries(run_dir, *names):
         print(json.dumps(row))
 
 
+def budget_left(path, ceiling):
+    # The CLI's --max-budget-usd counts only the spend since its own process started, so the lane
+    # passes what is left of its ceiling after every earlier run.
+    spent = Lane(path).spent() or 0
+    print(format(max(float(ceiling) - spent, 0), ".6f"))
+
+
 def over_budget(path, ceiling):
     spent = Lane(path).spent()
-    if spent is not None and spent >= float(ceiling):
+    if spent is not None and float(ceiling) - spent < 0.000001:
         print("budget " + dollars(spent) + "/" + dollars(ceiling))
 
 
 # The pre-check reads at most this much of each log, newest first, and at most this many logs.
-# Measured on the 150 newest logs of a busy run dir: events are at most 6.5 MB apart, and the
-# newest is at most 5.3 MB from the end.
+# Sized from a busy run dir, where most logs hold an event within 8 MB of the end; a log whose newest
+# event lies deeper is skipped and an older log decides, so "newest" is approximate.
 RATE_LIMIT_WINDOW = 8 << 20
 RATE_LIMIT_LOGS = 8
 
@@ -920,6 +929,8 @@ def main():
         summaries(*args)
     elif command == "over-budget":
         over_budget(*args)
+    elif command == "budget-left":
+        budget_left(*args)
     elif command == "rate-limited":
         rate_limited(*args)
     elif command == "owns":
