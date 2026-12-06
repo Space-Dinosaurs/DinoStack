@@ -26,6 +26,29 @@ of duplicating those resources.
 `.codex/skill-frontmatter/*.yml` supplies the four frontmatter blocks. Generated
 skill files must not be edited by hand.
 
+## Open workflows
+
+In a local Codex desktop project, type `/prompts:ds-help` in the composer to
+find DinoStack's installed custom prompts. To open project onboarding, select
+or type `/prompts:ds-init-project`, then submit. Put any workflow arguments
+after its name in the same message. Onboarding asks for your choices before
+scaffolding. The slash picker uses the `/prompts:` prefix.
+
+Desktop custom prompts are a legacy feature verified in desktop version
+26.1117.41037 (build 29803). On builds that lack this picker path, and in
+Codex CLI 0.173.0, type `$`, select `dinostack-codex`, and send
+`$dinostack-codex workflow` for read-only discovery or
+`$dinostack-codex workflow ds-init-project` for onboarding. The native path
+works alongside the dedicated brief, wrap, and implement-ticket skills.
+
+Both entry points open the same canonical workflow. Some workflows require
+capabilities or data outside the current Codex session. The agent reports
+the specific blocker before acting when it cannot execute a required step.
+In particular, the global settings helpers in `ds-config`, `ds-status`,
+and `ds-disable --global` target the shared activation config and are unavailable
+through the workflow entry when a separate profile is active. `ds-cost` and
+`ds-failure-audit` use Claude Code telemetry.
+
 ## Shared skill namespace and upgrades
 
 Codex uses `dinostack-codex`, `dinostack-codex-brief`, `dinostack-codex-wrap`, and
@@ -76,6 +99,12 @@ The installer also:
   dinostack-codex skill is reachable, or a real `AGENTS.degraded.md` companion file written inside that
   same Codex config directory (full methodology embedded directly, never inside this checkout so a
   `git clean` cannot remove it) when it is not;
+- installs regular `prompts/ds-*.md` files in the selected config directory for
+  the desktop custom-prompt picker. It upgrades known legacy symlinks to this
+  checkout's own prompt files and preserves user files, foreign links, and edited
+  copies. A legacy link with a saved backup is left in place. Use the native
+  skill for that workflow while the link occupies the prompt name. Restart the
+  desktop app after updating to reload the picker;
 - links generated `.codex/agents/` TOML definitions;
 - links snapshot-backed lifecycle hooks and adds a missing `codex_hooks` flag to the existing
   `[features]` table (including indented headers), preserving an explicit `false` and string
@@ -91,7 +120,11 @@ does not validate, create, or mutate `$HOME/.claude`. Lifecycle hooks use the sa
 precedence to locate `<selected-config>/hooks.json`; the auto-load reminder reads only the
 selected activation config. Missing or malformed activation silently disables that reminder.
 `--config-dir` selects the installation destination only: launch Codex with `AGENTIC_CONFIG_DIR`
-or `CODEX_HOME` set to that directory to select it at runtime.
+or `CODEX_HOME` set to that directory to select it at runtime. The desktop
+custom-prompt loader uses `CODEX_HOME`, or `~/.codex` by default. To use its picker
+with a redirected install, launch desktop with matching `CODEX_HOME` and DinoStack
+config paths. A conflicting `AGENTIC_CONFIG_DIR` will block desktop workflow
+execution rather than use another profile.
 
 To update:
 
@@ -101,17 +134,27 @@ git pull
 bash .codex/install.sh
 ```
 
-To remove checkout-owned installed artifacts:
+To remove only the desktop prompts from a selected profile:
+
+```bash
+python3 "$HOME/DinoStack/.codex/lib/desktop-prompts.py" uninstall \
+  --repo "$HOME/DinoStack" --config-dir "/absolute/path/to/codex-profile"
+```
+
+Prompt removal preserves user files, foreign symlinks, edited prompts, and
+other profiles. For a proven legacy link, it restores the newest regular
+user backup when safe.
+
+To remove the whole adapter, including its shared skills and default
+configuration artifacts:
 
 ```bash
 bash ~/DinoStack/.codex/uninstall.sh
 ```
 
-The uninstaller removes only owned symlinks/configuration and leaves real user
-files, foreign symlinks, and the generated repository tree untouched. Owned hook-flag
-removal targets only the real `[features]` assignment, preserving strings, unrelated
-settings, surrounding comments, and table headers. Ambiguous definitions retain the flag and marker
-for manual cleanup.
+Owned hook-flag removal targets the real `[features]` assignment, preserving
+strings, unrelated settings, surrounding comments, and table headers.
+Ambiguous definitions retain the flag and marker for manual cleanup.
 
 ## Build and verification lifecycle
 
@@ -175,10 +218,10 @@ staged.
   for manual workflows not exposed as native skills.
 - `.codex/references/` - relative symlink mirror of canonical references.
 
-The native `$dinostack-codex-brief`, `$dinostack-codex-wrap`, and `$dinostack-codex-implement-ticket` skills are the supported
-registered workflow entry points. Other command documents remain manual
-resources loaded through the repository dispatcher when the generated
-methodology directs Codex to them.
+The workflow entries use the repository dispatcher to read canonical command
+documents for workflows without a dedicated skill. The repository-only
+`.codex/prompts/` build output is distinct from the installed desktop prompt
+copies.
 
 ## Coexistence and permissions
 
