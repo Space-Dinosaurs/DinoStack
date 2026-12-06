@@ -29,7 +29,7 @@
 #   and returns when a named lane alive on entry is done, blocked or dead (at
 #   once if none was): prints `list <names>`, exit 0. A lane stopped by a
 #   harness usage/session-limit message reports blocked, its LAST_ASSISTANT
-#   prefixed `[usage-limit[ <kind>][ resets <time>]]`, and one stopped at its
+#   prefixed `[usage-limit[ <reason>][ resets <time>]]`, and one stopped at its
 #   dollar ceiling `[budget $<spent>/$<ceiling>]`, unless `stop` or `close`
 #   ended it: reaping keeps that status and the limit is not reported.
 #   `start [--max-budget-usd <usd>]` (default DS_LANE_MAX_BUDGET_USD; unset =
@@ -193,10 +193,11 @@
 #   message is a harness usage/session-limit message whose turn has ended
 #   (blocked, unless the lane was stopped or closed): Claude needs a result at
 #   or after it; Codex needs an error, turn.failed, or an agent_message
-#   followed by a turn end. A Claude API-error message counts by its
-#   structured `error` kind (any kind but server_error, overloaded,
-#   invalid_request, max_output_tokens and model_not_found); other text only
-#   by a known limit wording ("your session limit", "weekly limit reached"),
+#   followed by a turn end. A Claude API-error message ending the run counts
+#   by its structured `error` kind: rate_limit, billing_error (credit
+#   balance), and within authentication_failed and unknown only the CLI's
+#   login-expiry and API spend-limit messages (see _lane_runtime.py); other
+#   text only by a known limit wording ("your session limit", "weekly limit reached"),
 #   not "your limit of 3 retries" or "your rate limit". Native Windows
 #   detachment is unsupported. Tabs are optional
 #   and never fail a successful launch.

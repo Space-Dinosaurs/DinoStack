@@ -452,25 +452,43 @@ def test_a_limit_counts_only_once_its_turn_has_a_result(tmp_path, capsys):
     assert guarded(tmp_path, capsys, [INIT, assistant(rate), RESULT]) == ""
 
 
-def api_error(text, kind, status=None):
+def api_error(text, kind, status=None, **fields):
     # Shaped like the CLI's synthetic message in real lane logs.
     message = dict(model="<synthetic>", role="assistant", content=[dict(type="text", text=text)])
     return dict(
-        type="assistant", parent_tool_use_id=None, message=message, error=kind, is_api_error_message=True, api_error_status=status
+        type="assistant",
+        parent_tool_use_id=None,
+        message=message,
+        error=kind,
+        is_api_error_message=True,
+        api_error_status=status,
+        **fields,
     )
 
 
-def api_failure(text, kind, status=None):
-    return [INIT, assistant("working"), RESULT, api_error(text, kind, status), dict(FATAL, subtype="success", result=text, terminal_reason="api_error")]
+def api_failure(text, kind, status=None, **fields):
+    return [
+        INIT,
+        assistant("working"),
+        RESULT,
+        api_error(text, kind, status, **fields),
+        dict(FATAL, subtype="success", result=text, terminal_reason="api_error"),
+    ]
+
+
+FABLE = "You've reached your Fable limit. Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue."
+SPEND = "API Error: 400 You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."
+LOGIN = "Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again."
+REJECTED = dict(status="rejected", resetsAt=1796878800, rateLimitType="seven_day")
 
 
 @pytest.mark.parametrize(
     "text, kind, status, label",
     [
-        ("You've reached your Fable limit. Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.", "rate_limit", 429, "usage-limit"),
-        ("Credit balance is too low", "billing_error", None, "usage-limit billing_error"),
-        ("API Error: 400 You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.", "unknown", 400, "usage-limit unknown"),
-        ("Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again.", "authentication_failed", None, "usage-limit authentication_failed"),
+        (FABLE, "rate_limit", 429, "usage-limit"),
+        ("Credit balance is too low", "billing_error", 400, "usage-limit credit balance"),
+        (SPEND, "unknown", 400, "usage-limit API spend limit resets 2027-01-01 at 00:00 UTC"),
+        (LOGIN, "authentication_failed", None, "usage-limit login expired"),
     ],
 )
 def test_api_error_kind_marks_a_limit_death_blocked(tmp_path, capsys, text, kind, status, label):
@@ -479,16 +497,36 @@ def test_api_error_kind_marks_a_limit_death_blocked(tmp_path, capsys, text, kind
     assert guarded(tmp_path, capsys, log, mode="limit") == label
 
 
-def test_api_error_limit_takes_its_reset_from_the_latest_rate_limit_event(tmp_path, capsys):
-    event = dict(type="rate_limit_event", rate_limit_info=dict(status="rejected", resetsAt=1796878800, rateLimitType="seven_day"))
-    log = [event] + api_failure("You've reached your Fable limit.", "rate_limit", 429)
+def test_rate_limit_takes_its_reset_from_rate_limit_info(tmp_path, capsys):
+    own = api_failure(FABLE, "rate_limit", 429, api_error_params=dict(rate_limit_info=REJECTED))
+    assert guarded(tmp_path, capsys, own, mode="limit") == "usage-limit resets " + runtime.local_time(1796878800)
+    event = dict(type="rate_limit_event", rate_limit_info=REJECTED)
+    log = [event] + api_failure(FABLE, "rate_limit", 429)
     assert guarded(tmp_path, capsys, log, mode="limit") == "usage-limit resets " + runtime.local_time(1796878800)
+    billing = [event] + api_failure("Credit balance is too low", "billing_error", 400)
+    assert guarded(tmp_path, capsys, billing, mode="limit") == "usage-limit credit balance"
 
 
-def test_recoverable_api_error_is_not_a_limit(tmp_path, capsys):
-    log = api_failure("API Error: Can't reach the API server (ENOTFOUND)", "server_error")
+@pytest.mark.parametrize(
+    "text, kind, status",
+    [
+        ("API Error: Can't reach the API server (ENOTFOUND)", "server_error", None),
+        ("API Error: Cannot read properties of undefined (reading 'content')", "unknown", None),
+        ("API Error: 400 messages: text content blocks must be non-empty", "unknown", 400),
+        ("Failed to authenticate. API Error: 403 Attention Required! | Cloudflare", "authentication_failed", 403),
+        ("Could not load cloud credentials", "cloud_credential_error", None),
+    ],
+)
+def test_other_api_errors_are_not_limits(tmp_path, capsys, text, kind, status):
+    log = api_failure(text, kind, status)
+    assert guarded(tmp_path, capsys, log, mode="limit") == ""
     assert guarded(tmp_path, capsys, log) == ""
     assert guarded(tmp_path, capsys, log, mode="fatal") == "1"
+
+
+def test_a_limit_error_counts_only_when_its_error_result_ends_the_run(tmp_path, capsys):
+    log = [INIT, api_error("Credit balance is too low", "billing_error", 400), RESULT]
+    assert guarded(tmp_path, capsys, log, mode="limit") == ""
 
 
 def test_budget_ceiling_result_reports_blocked_with_spend(tmp_path, capsys):
