@@ -1813,7 +1813,7 @@ def test_archive_restore_path_recovers_the_exact_original_sha(tmp_path):
 
 
 def test_ignored_file_archive_failure_blocks_removal(tmp_path):
-    """Every removal first saves the worktree's gitignored non-build files;
+    """Every removal first saves the worktree's eligible Git-ignored files;
     when that archive cannot be written the worktree stays. The gitignored
     `evals/` file here is not protected content, so nothing else stops the
     removal. The second run shows the archive holds it and skips
@@ -1846,6 +1846,81 @@ def test_ignored_file_archive_failure_blocks_removal(tmp_path):
     with tarfile.open(tgz) as tar:
         assert tar.getnames() == ["evals/harness.py"]
         assert tar.extractfile("evals/harness.py").read() == b"sole copy\n"
+
+
+def test_cleanup_archives_only_ignored_files_outside_project_exclusions_or_protected(tmp_path):
+    repo, _origin = init_repo_with_origin(tmp_path)
+    commit_gitignore_on_main(
+        repo, "/backend/src/generated/\n/admin/src/generated/client.js\n"
+        "/backend/src/generated-extra/\n/nested/\n/notes/\n/omit.txt\n",
+    )
+    config = repo / ".agentic" / "config.json"
+    config.parent.mkdir()
+    config.write_text(json.dumps({
+        "worktree_archive_exclude_paths": ["backend/src/generated/", "admin/src/generated", "omit.txt"],
+    }))
+    wt = add_worktree(repo, ".claude/worktrees/agent-filter", "worktree-agent-filter")
+    omitted = ("backend/src/generated/client.js", "admin/src/generated/client.js", "omit.txt")
+    retained = (
+        "backend/src/generated/.env",
+        "backend/src/generated/.env.private/data.txt",
+        "backend/src/generated/nested/settings.local",
+        "backend/src/generated-extra/neighbor.txt",
+        "nested/backend/src/generated/client.js",
+        "notes/retained.txt",
+    )
+    for name in (*omitted, *retained):
+        path = wt / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name)
+
+    proc = run_reap(repo, dry_run=False)
+    assert proc.returncode == 0, proc.stderr
+    assert outcomes(proc.stdout)[str(wt)].startswith("REMOVE"), proc.stdout
+    assert not wt.exists()
+    (tgz,) = archive_dir_for(repo).glob("*.ignored.tgz")
+    with tarfile.open(tgz) as tar:
+        assert set(tar.getnames()) == set(retained)
+        for name in retained:
+            assert tar.extractfile(name).read() == name.encode()
+
+
+@pytest.mark.parametrize("config_source", [
+    "absent", "linked-checkout", "invalid-json", "mixed-entries", "symlink-dir", "symlink-file",
+])
+def test_cleanup_preserves_archive_when_exclusion_config_cannot_be_used(tmp_path, config_source):
+    repo, _origin = init_repo_with_origin(tmp_path)
+    commit_gitignore_on_main(repo, "/generated/\n/.agentic/\n")
+    wt = add_worktree(repo, ".claude/worktrees/agent-archive-baseline", "worktree-agent-archive-baseline")
+    (wt / "generated").mkdir()
+    (wt / "generated" / "client.js").write_text("retained\n")
+    config = repo / ".agentic" / "config.json"
+    if config_source in {"linked-checkout", "symlink-dir", "symlink-file"}:
+        linked = add_worktree(repo, ".claude/worktrees/agent-config", "worktree-agent-config")
+        _git(repo, "worktree", "lock", str(linked))
+        linked_config = linked / ".agentic" / "config.json"
+        linked_config.parent.mkdir()
+        linked_config.write_text(json.dumps({"worktree_archive_exclude_paths": ["generated/"]}))
+        if config_source == "symlink-dir":
+            config.parent.symlink_to(linked_config.parent, target_is_directory=True)
+        if config_source == "symlink-file":
+            config.parent.mkdir()
+            config.symlink_to(linked_config)
+    if config_source in {"invalid-json", "mixed-entries"}:
+        config.parent.mkdir()
+        config.write_text("{" if config_source == "invalid-json" else json.dumps({
+            "worktree_archive_exclude_paths": ["generated/", "other/*"],
+        }))
+
+    proc = run_reap(repo, dry_run=False)
+    assert proc.returncode == 0, proc.stderr
+    assert outcomes(proc.stdout)[str(wt)].startswith("REMOVE"), proc.stdout
+    warned = "WARNING: worktree_archive_exclude_paths" in proc.stderr
+    assert warned == (config_source not in {"absent", "linked-checkout"}), proc.stderr
+    (tgz,) = archive_dir_for(repo).glob("*.ignored.tgz")
+    with tarfile.open(tgz) as tar:
+        assert tar.getnames() == ["generated/client.js"]
+        assert tar.extractfile("generated/client.js").read() == b"retained\n"
 
 
 def test_archive_unproven_bundle_holds_only_commits_off_origin_base_branches(tmp_path):
@@ -1882,9 +1957,17 @@ def test_archive_unproven_archives_detached_head(tmp_path):
     """A detached worktree whose HEAD is on no ref (SKIP_UNREFERENCED_COMMIT)
     is bundled as HEAD, removed, and restorable with the printed command."""
     repo, _origin = init_repo_with_origin(tmp_path)
+    commit_gitignore_on_main(repo, "/generated/\n/notes/\n")
+    config = repo / ".agentic" / "config.json"
+    config.parent.mkdir()
+    config.write_text(json.dumps({"worktree_archive_exclude_paths": ["generated"]}))
     wt = repo / ".claude" / "worktrees" / "agent-detached"
     wt.parent.mkdir(parents=True)
     _git(repo, "worktree", "add", "-q", "--detach", str(wt))
+    (wt / "generated").mkdir()
+    (wt / "generated" / "client.js").write_text("regenerable\n")
+    (wt / "notes").mkdir()
+    (wt / "notes" / "local.txt").write_text("sole copy\n")
     (wt / "work.txt").write_text("unpushed detached work\n")
     _git(wt, "add", "work.txt")
     _git(wt, "commit", "-q", "-m", "detached work")
@@ -1901,6 +1984,10 @@ def test_archive_unproven_archives_detached_head(tmp_path):
     (bundle,) = archive_dir_for(repo).glob(f"agent-detached__DETACHED__{sha[:12]}.bundle")
     _git(repo, "fetch", "-q", str(bundle), "HEAD:refs/heads/restored-agent-detached")
     assert _git(repo, "rev-parse", "refs/heads/restored-agent-detached").stdout.strip() == sha
+    (tgz,) = archive_dir_for(repo).glob("*.ignored.tgz")
+    with tarfile.open(tgz) as tar:
+        assert tar.getnames() == ["notes/local.txt"]
+        assert tar.extractfile("notes/local.txt").read() == b"sole copy\n"
     manifest = (archive_dir_for(repo) / "MANIFEST.tsv").read_text().splitlines()
     assert [row.split("\t")[2:4] for row in manifest] == [["DETACHED", sha]]
 
