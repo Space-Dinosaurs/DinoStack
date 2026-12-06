@@ -536,12 +536,24 @@ def test_budget_ceiling_result_reports_blocked_with_spend(tmp_path, capsys):
     assert guarded(tmp_path, capsys, log, mode="limit", max_budget_usd="0.1") == "budget $0.12/$0.10"
 
 
+MODEL_WINDOW_REJECTED = dict(
+    status="rejected",
+    resetsAt=4102444800,
+    rateLimitType="seven_day_overage_included",
+    unifiedWindows=dict(
+        five_hour=dict(status="allowed", resetsAt=4102444800),
+        seven_day=dict(status="allowed_warning", resetsAt=4102444800),
+        seven_day_overage_included=dict(status="rejected", resetsAt=4102444800),
+    ),
+)
+
+
 def rate_limit_run(tmp_path, *events, config="/cfg"):
     run = tmp_path / "run"
     run.mkdir(exist_ok=True)
-    for i, (status, reset) in enumerate(events):
+    for i, event in enumerate(events):
         write_meta(run / f"l{i}.meta", harness="claude", config_dir=config)
-        info = dict(status=status, resetsAt=reset, rateLimitType="five_hour")
+        info = event if isinstance(event, dict) else dict(status=event[0], resetsAt=event[1], rateLimitType="five_hour")
         (run / f"l{i}.jsonl").write_text(json.dumps(dict(type="rate_limit_event", rate_limit_info=info)) + "\n" + json.dumps(RESULT) + "\n")
         os.utime(run / f"l{i}.jsonl", (1000 + i, 1000 + i))
     return run
@@ -555,6 +567,7 @@ def rate_limit_run(tmp_path, *events, config="/cfg"):
         ([("rejected", 1000)], "/cfg", False),
         ([("rejected", 4102444800), ("allowed", 4102444800)], "/cfg", False),
         ([], "/cfg", False),
+        ([MODEL_WINDOW_REJECTED], "/cfg", False),
     ],
 )
 def test_rate_limited_reads_the_newest_event_for_the_config_dir(tmp_path, capsys, events, config, refused):
