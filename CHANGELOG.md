@@ -3,6 +3,17 @@
 
 # Changelog
 
+## 2026-12-05
+
+### Fixes
+
+- **#1127** [launch Chrome for Testing from the chrome-devtools MCP on macOS](https://github.com/Space-Dinosaurs/DinoStack/pull/1127) - tyson-solara6
+- **#1126** [apply non-breaking minimatch advisory fix in root lockfile](https://github.com/Space-Dinosaurs/DinoStack/pull/1126) - tyson-solara6
+
+### Documentation
+
+- **#1125** [add publishing and on-chain transactions to stop-rule examples](https://github.com/Space-Dinosaurs/DinoStack/pull/1125) - tyson-solara6
+
 ## 2026-12-02
 
 ### Fixes
@@ -2479,7 +2490,6 @@
 
 - **#12** [preserve Claude CLI auth in Tier 2 HOME redirect](https://github.com/Space-Dinosaurs/DinoStack/pull/12) - tyson-solara6
 - **#9** [ensure rules files always load via @ imports (Claude Code) and add missing module-manifest to Codex](https://github.com/Space-Dinosaurs/DinoStack/pull/9) - tyson-solara6
-- **#5** [claude install script error](https://github.com/Space-Dinosaurs/DinoStack/pull/5) - tristanlee85
 
 ### Maintenance
 
@@ -2489,10 +2499,3 @@
 ### Uncategorized
 
 - **#7** [tighten confidence calibration, enforce structure, and mandate location citations](https://github.com/Space-Dinosaurs/DinoStack/pull/7) - tyson-solara6
-- **#6** [security-auditor: tighten Critical definition and prohibit severity inflation](https://github.com/Space-Dinosaurs/DinoStack/pull/6) - tyson-solara6
-
-## 2026-04-23
-
-### Uncategorized
-
-- **#4** [Add local update script](https://github.com/Space-Dinosaurs/DinoStack/pull/4) - tristanlee85
