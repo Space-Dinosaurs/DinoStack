@@ -16,12 +16,21 @@ Public API: Internal resolve, saved, events, summaries, and owns commands used b
     answered since marker_offset> <complete log lines>" from one read. A harness
     usage/session-limit message ending the current run makes `marker` print blocked
     even after a fatal event, unless the lane was stopped or closed; `limit` prints
-    "usage-limit[ resets <time>]" for it.
+    "usage-limit[ <kind>][ resets <time>]" for it. A Claude API-error message is
+    classified by its structured `error` kind, not its wording, and takes its reset
+    from the run's latest rejected rate_limit_event. A run ended by --max-budget-usd
+    (result subtype error_max_budget_usd) is blocked the same way, `limit` printing
+    "budget $<spent>/$<ceiling>". `over-budget <meta> <ceiling>` prints that label
+    when the log's latest total_cost_usd is at or over <ceiling>.
+    `rate-limited <run_dir> <config_dir>` prints "<local reset time> (<type>)" when
+    the newest rate_limit_event in that config dir's lane logs (newest log first,
+    each read backwards) is rejected with a future resetsAt.
 Upstream deps: Python stdlib, ps; native Claude transcripts and Codex rollouts.
 Downstream consumers: bin/ds-lane, bin/tests/test_ds_lane.sh.
 Failure modes: Refuses unknown identity, policy, resources and process ownership.
 Performance: Reads the selected transcript and current lane log at most once per call,
-    and `events <meta> harness` none; no model calls.
+    and `events <meta> harness` none; `rate-limited` reads every lane meta and then
+    lane logs backwards, newest first, until one holds a rate_limit_event. No model calls.
 """
 
 import glob
@@ -54,17 +63,37 @@ LIMIT_RESET_LOOSE = re.compile(r"\breset\s+(?:at\s+)?(?P<at>[^\n]+)", re.IGNOREC
 LIMIT_EPOCH = re.compile(r"(?:claude\s+ai\s+)?usage\s+limit\s+reached\|(?P<epoch>[0-9]{9,11})\b", re.IGNORECASE)
 
 
+# The `error` kinds a Claude synthetic API-error message carries that a retry or a lane fix
+# recovers from. Every other kind ends the run on the account: rate_limit, billing_error,
+# authentication_failed (an expired login), and unknown, which the CLI gives an API-key spend limit.
+RECOVERABLE_API_ERRORS = ("server_error", "overloaded", "invalid_request", "max_output_tokens", "model_not_found")
+
+
+def local_time(epoch):
+    return datetime.fromtimestamp(int(epoch)).astimezone().strftime("%Y-%m-%d %H:%M %Z").strip()
+
+
+def reset_text(message):
+    reset = LIMIT_RESET.search(message) or LIMIT_RESET_LOOSE.search(message)
+    return next(g for g in reset.groups() if g).strip().rstrip(".,;:!").strip() if reset else ""
+
+
 def usage_limit(message):
     message = message.strip()
     if len(message) > 300 or not USAGE_LIMIT.match(message):
         return ""
     epoch = LIMIT_EPOCH.match(message)
     if epoch:
-        when = datetime.fromtimestamp(int(epoch.group("epoch"))).astimezone().strftime("%Y-%m-%d %H:%M %Z")
-        return "usage-limit resets " + when.strip()
-    reset = LIMIT_RESET.search(message) or LIMIT_RESET_LOOSE.search(message)
-    when = next(g for g in reset.groups() if g).strip().rstrip(".,;:!").strip() if reset else ""
+        return "usage-limit resets " + local_time(epoch.group("epoch"))
+    when = reset_text(message)
     return "usage-limit resets " + when if when else "usage-limit"
+
+
+def dollars(value):
+    try:
+        return "$%.2f" % float(value)
+    except (TypeError, ValueError):
+        return "$?"
 
 
 def refuse(message):
@@ -513,16 +542,53 @@ class Lane:
             )
         return any(self.top_result(e) for e in current[i:])
 
+    def api_error(self, e):
+        kind = e.get("error") if self.harness == "claude" and e.get("type") == "assistant" and self.top(e) else None
+        return kind if isinstance(kind, str) else ""
+
+    def api_limit(self, kind, message):
+        if kind in RECOVERABLE_API_ERRORS:
+            return ""
+        label = "usage-limit" if kind == "rate_limit" else "usage-limit " + kind
+        infos = [e.get("rate_limit_info") for e in self.current if e.get("type") == "rate_limit_event"]
+        infos = [i for i in infos if isinstance(i, dict) and i.get("status")]
+        if infos and infos[-1]["status"] == "rejected" and isinstance(infos[-1].get("resetsAt"), (int, float)):
+            return label + " resets " + local_time(infos[-1]["resetsAt"])
+        when = reset_text(message)
+        return label + " resets " + when if when else label
+
     def limited(self):
         # The run's last message decides; any later turn activity means the lane is running again.
         current = self.current
         for i in range(len(current) - 1, -1, -1):
+            if self.top_result(current[i]) and i > 0 and self.api_error(current[i - 1]):
+                continue  # the result repeats the API-error message just before it
+            kind = self.api_error(current[i])
             message = self.limit_text(current[i])
-            if message:
-                found = usage_limit(message)
+            if kind or message:
+                found = self.api_limit(kind, message) if kind else usage_limit(message)
                 ok = found and self.turn_ended(i) and not any(self.resumed(e) for e in current[i + 1 :])
                 return found if ok else ""
         return ""
+
+    def budget(self):
+        # The CLI's --max-budget-usd ends a turn with this result and answers later input the same way.
+        current = self.current
+        ends = [i for i, e in enumerate(current) if self.top_result(e)]
+        if not ends or current[ends[-1]].get("subtype") != "error_max_budget_usd":
+            return ""
+        if any(self.resumed(e) for e in current[ends[-1] + 1 :]):
+            return ""
+        return "budget " + dollars(current[ends[-1]].get("total_cost_usd")) + "/" + dollars(self.meta.get("max_budget_usd"))
+
+    def stopped(self):
+        return self.limited() or self.budget()
+
+    def spent(self):
+        # total_cost_usd is the session's running total, carried across resume.
+        costs = [e.get("total_cost_usd") for e in self.values if self.top_result(e)]
+        costs = [c for c in costs if isinstance(c, (int, float))]
+        return costs[-1] if costs else None
 
     def fatal(self):
         return any(self.is_fatal(e) for e in self.current)
@@ -547,7 +613,7 @@ class Lane:
     def marker(self):
         current = self.current
         explicit_end = self.meta.get("status") in ("stopped", "closed")
-        if not explicit_end and self.limited():
+        if not explicit_end and self.stopped():
             return "blocked"
         if self.fatal():
             return ""
@@ -612,7 +678,7 @@ def events(path, mode):
     elif mode == "pending":
         print(*lane.pending())
     elif mode == "limit":
-        found = lane.limited()
+        found = lane.stopped()
         if found:
             print(found)
     elif mode == "marker":
@@ -635,7 +701,7 @@ def events(path, mode):
 
 
 # Bump when a row's fields or their meaning change, so rows cached by an older version miss.
-SUMMARY_VERSION = 1
+SUMMARY_VERSION = 2
 SUMMARY_META = ("pid", "status", "start_epoch", "end_epoch", "session_id")
 # The events modes a cached row answers, and the row field holding each.
 CACHED_EVENTS = {"fatal": "fatal", "marker": "marker", "limit": "limit", "session": "session_id"}
@@ -684,7 +750,7 @@ def summary(run_dir, name):
         "session_id": session,
         "fatal": "1" if lane.fatal() else "0",
         "marker": lane.marker(),
-        "limit": lane.limited(),
+        "limit": lane.stopped(),
         "last_text": re.sub(r"[\r\n]+", " ", texts[-1])[:150] if texts else "",
     }
     row.update({"meta_" + k: meta.get(k, "") for k in SUMMARY_META})
@@ -707,6 +773,56 @@ def summaries(run_dir, *names):
         except (ValueError, OSError, TypeError, KeyError) as error:
             row = {"name": name, "error": str(error).replace("\n", " ").replace("\r", " ")}
         print(json.dumps(row))
+
+
+def over_budget(path, ceiling):
+    spent = Lane(path).spent()
+    if spent is not None and spent >= float(ceiling):
+        print("budget " + dollars(spent) + "/" + dollars(ceiling))
+
+
+def last_rate_limit(log):
+    # Read backwards in chunks: lane logs reach gigabytes and the newest event is near the end.
+    with open(log, "rb") as stream:
+        end = stream.seek(0, os.SEEK_END)
+        carry = b""
+        while end > 0:
+            start = max(0, end - (1 << 20))
+            stream.seek(start)
+            lines = (stream.read(end - start) + carry).split(b"\n")
+            carry = lines.pop(0) if start > 0 else b""
+            for line in reversed(lines):
+                if b"rate_limit_event" not in line:
+                    continue
+                try:
+                    e = json.loads(line)
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    continue
+                info = e.get("rate_limit_info") if isinstance(e, dict) and e.get("type") == "rate_limit_event" else None
+                if isinstance(info, dict) and info.get("status"):
+                    return info
+            end = start
+    return None
+
+
+def rate_limited(run_dir, config):
+    # The newest rate_limit_event among this config dir's lane logs, newest log first.
+    logs = []
+    for meta in Path(run_dir).glob("*.meta"):
+        try:
+            if metadata(meta).get("config_dir") == config:
+                log = meta.with_suffix(".jsonl")
+                logs.append((log.stat().st_mtime, str(log)))
+        except (OSError, UnicodeDecodeError):
+            continue
+    for _, log in sorted(logs, reverse=True):
+        info = last_rate_limit(log)
+        if info is None:
+            continue
+        reset = info.get("resetsAt")
+        if info["status"] == "rejected" and isinstance(reset, (int, float)) and reset > time.time():
+            print(local_time(reset) + " (" + str(info.get("rateLimitType") or "limit") + ")")
+        return
 
 
 def owns(path, pid):
@@ -762,6 +878,10 @@ def main():
         events(*args)
     elif command == "summaries":
         summaries(*args)
+    elif command == "over-budget":
+        over_budget(*args)
+    elif command == "rate-limited":
+        rate_limited(*args)
     elif command == "owns":
         sys.exit(0 if owns(*args) else 1)
 

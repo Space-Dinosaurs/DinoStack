@@ -452,6 +452,81 @@ def test_a_limit_counts_only_once_its_turn_has_a_result(tmp_path, capsys):
     assert guarded(tmp_path, capsys, [INIT, assistant(rate), RESULT]) == ""
 
 
+def api_error(text, kind, status=None):
+    # Shaped like the CLI's synthetic message in real lane logs.
+    message = dict(model="<synthetic>", role="assistant", content=[dict(type="text", text=text)])
+    return dict(
+        type="assistant", parent_tool_use_id=None, message=message, error=kind, is_api_error_message=True, api_error_status=status
+    )
+
+
+def api_failure(text, kind, status=None):
+    return [INIT, assistant("working"), RESULT, api_error(text, kind, status), dict(FATAL, subtype="success", result=text, terminal_reason="api_error")]
+
+
+@pytest.mark.parametrize(
+    "text, kind, status, label",
+    [
+        ("You've reached your Fable limit. Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.", "rate_limit", 429, "usage-limit"),
+        ("Credit balance is too low", "billing_error", None, "usage-limit billing_error"),
+        ("API Error: 400 You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.", "unknown", 400, "usage-limit unknown"),
+        ("Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again.", "authentication_failed", None, "usage-limit authentication_failed"),
+    ],
+)
+def test_api_error_kind_marks_a_limit_death_blocked(tmp_path, capsys, text, kind, status, label):
+    log = api_failure(text, kind, status)
+    assert guarded(tmp_path, capsys, log) == "blocked"
+    assert guarded(tmp_path, capsys, log, mode="limit") == label
+
+
+def test_api_error_limit_takes_its_reset_from_the_latest_rate_limit_event(tmp_path, capsys):
+    event = dict(type="rate_limit_event", rate_limit_info=dict(status="rejected", resetsAt=1796878800, rateLimitType="seven_day"))
+    log = [event] + api_failure("You've reached your Fable limit.", "rate_limit", 429)
+    assert guarded(tmp_path, capsys, log, mode="limit") == "usage-limit resets " + runtime.local_time(1796878800)
+
+
+def test_recoverable_api_error_is_not_a_limit(tmp_path, capsys):
+    log = api_failure("API Error: Can't reach the API server (ENOTFOUND)", "server_error")
+    assert guarded(tmp_path, capsys, log) == ""
+    assert guarded(tmp_path, capsys, log, mode="fatal") == "1"
+
+
+def test_budget_ceiling_result_reports_blocked_with_spend(tmp_path, capsys):
+    tripped = dict(FATAL, subtype="error_max_budget_usd", total_cost_usd=0.1234, errors=["Reached maximum budget ($0.1)"])
+    log = [INIT, assistant("ok"), tripped]
+    assert guarded(tmp_path, capsys, log, max_budget_usd="0.1") == "blocked"
+    assert guarded(tmp_path, capsys, log, mode="limit", max_budget_usd="0.1") == "budget $0.12/$0.10"
+
+
+def rate_limit_run(tmp_path, *events, config="/cfg"):
+    run = tmp_path / "run"
+    run.mkdir(exist_ok=True)
+    for i, (status, reset) in enumerate(events):
+        write_meta(run / f"l{i}.meta", harness="claude", config_dir=config)
+        info = dict(status=status, resetsAt=reset, rateLimitType="five_hour")
+        (run / f"l{i}.jsonl").write_text(json.dumps(dict(type="rate_limit_event", rate_limit_info=info)) + "\n" + json.dumps(RESULT) + "\n")
+        os.utime(run / f"l{i}.jsonl", (1000 + i, 1000 + i))
+    return run
+
+
+@pytest.mark.parametrize(
+    "events, config, refused",
+    [
+        ([("rejected", 4102444800)], "/cfg", True),
+        ([("rejected", 4102444800)], "/other", False),
+        ([("rejected", 1000)], "/cfg", False),
+        ([("rejected", 4102444800), ("allowed", 4102444800)], "/cfg", False),
+        ([], "/cfg", False),
+    ],
+)
+def test_rate_limited_reads_the_newest_event_for_the_config_dir(tmp_path, capsys, events, config, refused):
+    run = rate_limit_run(tmp_path, *events)
+    capsys.readouterr()
+    runtime.rate_limited(str(run), config)
+    out = capsys.readouterr().out.strip()
+    assert out == (runtime.local_time(4102444800) + " (five_hour)" if refused else "")
+
+
 def codex_marker_and_limit(tmp_path, capsys, log):
     path = tmp_path / "lane.meta"
     write_meta(path, harness="codex", codex_context="{}")
