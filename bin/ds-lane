@@ -39,8 +39,8 @@
 #   which the CLI keeps across resume); `resume` refuses a lane at or over
 #   the ceiling unless `resume --max-budget-usd <usd>` sets a higher one. `start` and
 #   `resume` refuse, never queueing, while the newest rate_limit_event in the
-#   lane logs of the same config dir is rejected with a future reset,
-#   printing that reset time. At its wait ceiling `wait`
+#   lane logs of the same config dir has an account-wide window (five_hour or
+#   seven_day) rejected with a future reset, printing that reset time. At its wait ceiling `wait`
 #   prints the same list then `wait: ceiling <N>s reached; still alive: <names>; run
 #   'ds-lane wait' again`, exit 2. Exit 1: usage, unknown lane, reap error.
 #   `doctor [--json]` needs no git repo and writes nothing. It runs no
@@ -650,11 +650,11 @@ check_capacity() { # check_capacity <name>
   (( live < MAX_LANES )) || die "refusing: $live lanes running (max $MAX_LANES); a finished lane frees its slot when its process exits (see 'ds-lane list')"
 }
 
-# Refuses while the newest rate_limit_event in this config dir's lane logs is rejected until a future reset.
+# Refuses while the newest rate_limit_event in this config dir's lane logs has an account-wide window rejected until a future reset.
 rate_limit_gate() {
   local reset_at
   reset_at="$(python3 "$RUNTIME_HELPER" rate-limited "$RUN_DIR" "$CONFIG_DIR")" || exit 1
-  [[ -z "$reset_at" ]] || die "refusing: the newest lane rate-limit event for $CONFIG_DIR is rejected until $reset_at; start or resume after the reset"
+  [[ -z "$reset_at" ]] || die "refusing: the newest lane rate-limit event for $CONFIG_DIR has an account-wide window rejected until $reset_at; start or resume after the reset"
 }
 
 # Sets BUDGET to <value>, else <default>; validates it and refuses it for Codex.
@@ -1872,7 +1872,7 @@ usage: ds-lane <command>
   start [--max-budget-usd <usd>] <name> <prompt-file>
                                  launch a matched headless lane (max $MAX_LANES); an opt-in Claude dollar ceiling
                                  (default DS_LANE_MAX_BUDGET_USD, unset = none) caps the lane's total spend; start and resume
-                                 refuse while the account's newest lane rate-limit event is rejected until its reset
+                                 refuse while the account's newest lane rate-limit event rejects five_hour or seven_day until its reset
   send <name> <text-or-file>     Claude live input (refused once done); Codex requires resume after exit
   close <name>                   close Claude stdin; Codex bounded input is already closed
   reap                           close marked Claude input; record naturally exited outcomes

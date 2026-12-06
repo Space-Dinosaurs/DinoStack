@@ -30,7 +30,9 @@ Public API: Internal resolve, saved, events, summaries, and owns commands used b
     prints <ceiling> minus that spend, the per-run amount to pass the CLI.
     `rate-limited <run_dir> <config_dir>` prints "<local reset time> (<type>)" when
     the newest rate_limit_event in that config dir's lane logs (the 8 newest logs
-    by mtime, the last 8 MB of each, read backwards) is rejected with a future resetsAt.
+    by mtime, the last 8 MB of each, read backwards) has an account-wide window (five_hour
+    or seven_day) rejected with a future resetsAt: its unifiedWindows entries when present,
+    else its top-level status and rateLimitType; the later reset wins.
 Upstream deps: Python stdlib, ps; native Claude transcripts and Codex rollouts.
 Downstream consumers: bin/ds-lane, bin/tests/test_ds_lane.sh.
 Failure modes: Refuses unknown identity, policy, resources and process ownership.
@@ -828,6 +830,9 @@ def over_budget(path, ceiling):
 # event lies deeper is skipped and an older log decides, so "newest" is approximate.
 RATE_LIMIT_WINDOW = 8 << 20
 RATE_LIMIT_LOGS = 8
+# Windows that bind every model on the account; any other rejected window (e.g. the model-scoped
+# seven_day_overage_included) leaves other models usable, so it does not refuse a launch.
+ACCOUNT_WINDOWS = ("five_hour", "seven_day")
 
 
 def last_rate_limit(log):
@@ -868,9 +873,18 @@ def rate_limited(run_dir, config):
         info = last_rate_limit(log)
         if info is None:
             continue
-        reset = info.get("resetsAt")
-        if info["status"] == "rejected" and isinstance(reset, (int, float)) and reset > time.time():
-            print(local_time(reset) + " (" + str(info.get("rateLimitType") or "limit") + ")")
+        windows = info.get("unifiedWindows")
+        if isinstance(windows, dict):
+            candidates = [(w, windows[w]) for w in ACCOUNT_WINDOWS if isinstance(windows.get(w), dict)]
+        else:
+            candidates = [(info.get("rateLimitType"), info)] if info.get("rateLimitType") in ACCOUNT_WINDOWS else []
+        rejected = [
+            (window["resetsAt"], name) for name, window in candidates
+            if window.get("status") == "rejected" and isinstance(window.get("resetsAt"), (int, float)) and window["resetsAt"] > time.time()
+        ]
+        if rejected:
+            reset, name = max(rejected)
+            print(local_time(reset) + " (" + name + ")")
         return
 
 

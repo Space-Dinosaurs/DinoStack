@@ -1800,16 +1800,16 @@ check "start and resume reject an empty dollar ceiling" eq "$(died_with "$rc" "$
 out="$(lane start --max-budget-usd 0.0000004 ue "$PROMPT" 2>&1)"; rc=$?
 check "start rejects a ceiling below one microdollar" died_with "$rc" "$out" 'invalid dollar ceiling'
 
-# start and resume refuse while the newest lane rate-limit event for the account is rejected until later.
+# start and resume refuse while the newest lane rate-limit event rejects an account-wide window until later.
 printf '%s\n' 'harness=claude' "claude_bin=$STUB/claude" "executable=$STUB/claude" "config_dir=$(cd "$CLAUDE_CONFIG_DIR" && pwd -P)" > "$RUN/rl.meta"
 reset_at=$(( $(date +%s) + 3600 ))
 jq -cn --argjson r "$reset_at" '{type: "rate_limit_event", rate_limit_info: {status: "rejected", resetsAt: $r, rateLimitType: "five_hour"}}' > "$RUN/rl.jsonl"
 out="$(lane start rl2 "$PROMPT" 2>&1)"; rc=$?
-check "start refuses while the newest rate-limit event is rejected" died_with "$rc" "$out" 'is rejected until'
+check "start refuses while the newest rate-limit event is rejected" died_with "$rc" "$out" 'window rejected until'
 check "the refusal prints the local reset time" contains "$out" "$(python3 -c 'import datetime, sys; print(datetime.datetime.fromtimestamp(int(sys.argv[1])).astimezone().strftime("%Y-%m-%d %H:%M"))' "$reset_at")"
 check "a refused start creates no lane" test ! -e "$RUN/rl2.meta"
 out="$(lane resume ub 'STUB-FINISH again' 2>&1)"; rc=$?
-check "resume refuses while the newest rate-limit event is rejected" died_with "$rc" "$out" 'is rejected until'
+check "resume refuses while the newest rate-limit event is rejected" died_with "$rc" "$out" 'window rejected until'
 jq -cn --argjson r "$(( $(date +%s) - 60 ))" '{type: "rate_limit_event", rate_limit_info: {status: "rejected", resetsAt: $r, rateLimitType: "five_hour"}}' > "$RUN/rl.jsonl"
 lane start rl2 "$PROMPT" > /dev/null 2>&1
 check "a past reset lets start through" test -e "$RUN/rl2.meta"
