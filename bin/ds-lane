@@ -661,7 +661,9 @@ rate_limit_gate() {
 budget_flag() { # budget_flag <default> [value]
   BUDGET="${2-$1}"
   [[ $# -lt 2 && -z "$BUDGET" ]] && return 0
-  [[ "$BUDGET" =~ ^[0-9]*[.]?[0-9]+$ && "$BUDGET" =~ [1-9] ]] || die "invalid dollar ceiling '$BUDGET' (a positive number)"
+  # At least $0.000001: the CLI is passed the remaining amount to six decimals.
+  [[ "$BUDGET" =~ ^[0-9]*[.]?[0-9]+$ ]] && [[ "$BUDGET" =~ ^0*[1-9] || "$BUDGET" =~ ^[0-9]*[.][0-9]{0,5}[1-9] ]] \
+    || die "invalid dollar ceiling '$BUDGET' (a number of at least 0.000001)"
   [[ "$HARNESS" == claude ]] || die "a dollar ceiling needs a Claude lane (unset DS_LANE_MAX_BUDGET_USD for a Codex lane)"
 }
 
@@ -783,10 +785,10 @@ $(cat "$prompt_file")"
 }
 
 cmd_resume() {
-  local usage="usage: ds-lane resume [--max-budget-usd <usd>] <name> [text-or-file]" raise="" over
+  local usage="usage: ds-lane resume [--max-budget-usd <usd>] <name> [text-or-file]" raise="" raised=0 over
   if [[ "${1:-}" == --max-budget-usd ]]; then
     [[ $# -ge 2 ]] || die "$usage"
-    raise="$2"
+    raise="$2" raised=1
     shift 2
   fi
   [[ $# -ge 1 && $# -le 2 ]] || die "$usage"
@@ -795,7 +797,7 @@ cmd_resume() {
   [[ -f "$RUN_DIR/$name.meta" ]] || die "no such lane: $name"
   is_live_lane "$name" && die "lane '$name' is still running; use 'ds-lane send $name <text>'"
   saved_runtime "$name"
-  if [[ -n "$raise" ]]; then budget_flag "" "$raise"; else BUDGET="$(meta_get "$name" max_budget_usd)"; fi
+  if (( raised )); then budget_flag "" "$raise"; else BUDGET="$(meta_get "$name" max_budget_usd)"; fi
   if [[ -n "$BUDGET" ]]; then
     # The CLI checks its ceiling only after a turn, so a resumed lane already over it would spend one more.
     over="$(python3 "$RUNTIME_HELPER" over-budget "$RUN_DIR/$name.meta" "$BUDGET")" || exit 1
@@ -813,7 +815,7 @@ cmd_resume() {
   # Earlier markers belong to the previous run; the log is appended to, not replaced.
   meta_set "$name" marker_offset "$(log_lines "$RUN_DIR/$name.jsonl")"
   meta_set "$name" resumes "$(( $(meta_get "$name" resumes | tr -dc '0-9' | sed 's/^$/0/') + 1 ))"
-  [[ -z "$raise" ]] || meta_set "$name" max_budget_usd "$BUDGET"
+  (( ! raised )) || meta_set "$name" max_budget_usd "$BUDGET"
   launch "$name" "$text" "$sid"
   launch_viewer "$name" "$tty"
   watch_hint "$name"

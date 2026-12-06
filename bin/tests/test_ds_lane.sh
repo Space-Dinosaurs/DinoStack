@@ -1794,6 +1794,11 @@ DS_LANE_MAX_BUDGET_USD=0.5 lane start ube "$PROMPT" > /dev/null 2>&1
 check "DS_LANE_MAX_BUDGET_USD sets the default ceiling" meta_is ube max_budget_usd 0.5
 lane close ube > /dev/null
 wait_until 10 proc_gone ube
+out="$(lane start --max-budget-usd "" ue "$PROMPT" 2>&1)"; rc=$?
+out2="$(lane resume --max-budget-usd "" ub 'STUB-FINISH again' 2>&1)"; rc2=$?
+check "start and resume reject an empty dollar ceiling" eq "$(died_with "$rc" "$out" 'invalid dollar ceiling' && echo s)$(died_with "$rc2" "$out2" 'invalid dollar ceiling' && echo r)" sr
+out="$(lane start --max-budget-usd 0.0000004 ue "$PROMPT" 2>&1)"; rc=$?
+check "start rejects a ceiling below one microdollar" died_with "$rc" "$out" 'invalid dollar ceiling'
 
 # start and resume refuse while the newest lane rate-limit event for the account is rejected until later.
 printf '%s\n' 'harness=claude' "claude_bin=$STUB/claude" "executable=$STUB/claude" "config_dir=$(cd "$CLAUDE_CONFIG_DIR" && pwd -P)" > "$RUN/rl.meta"
