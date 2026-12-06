@@ -88,7 +88,8 @@ for a in "$@"; do
     --permission-mode) mode="$a" ;;
     --resume) sid="$a" ;;
     --input-format|--output-format) [[ "$a" == stream-json ]] || exit 72 ;;
-    *) case "$a" in -p|--verbose|--input-format|--output-format|--permission-mode|--resume) ;; *) exit 73 ;; esac ;;
+    --max-budget-usd) ;;
+    *) case "$a" in -p|--verbose|--input-format|--output-format|--permission-mode|--resume|--max-budget-usd) ;; *) exit 73 ;; esac ;;
   esac
   prev="$a"
 done
@@ -1770,6 +1771,51 @@ jq -cn --arg t "$LIMIT_MSG" '{type: "result", subtype: "success", is_error: fals
 out="$(lane list usb)"
 check "a stopped lane with a non-fatal limit has no usage-limit prefix" eq "$(grep -cF '[usage-limit' <<<"$out")" 0
 check "a stopped lane with a non-fatal limit keeps status stopped" meta_is usb status stopped
+
+# An opt-in lane-total dollar ceiling: each run gets what is left of it, and it reports blocked.
+lane start --max-budget-usd 0.10 ub "$PROMPT" > /dev/null 2>&1
+wait_until 10 log_has ub '"type":"result"'
+check "start passes the dollar ceiling to the CLI" contains "$(tail -n1 "$LOG/claude-args")" '--max-budget-usd 0.100000'
+(DS_LANE_WAIT_POLL_S=1 lane wait --ceiling 30 ub > "$TMP/ub.wait" 2>&1; echo $? > "$TMP/ub.rc") &
+waiter=$!
+sleep 1.5
+jq -cn '{type: "result", subtype: "error_max_budget_usd", is_error: true, total_cost_usd: 0.1234, errors: ["Reached maximum budget ($0.10)"]}' >> "$RUN/ub.jsonl"
+wait "$waiter"
+check "wait lists a lane at its dollar ceiling blocked" eq "$(awk '$1 == "ub" { print $3 }' "$TMP/ub.wait")" blocked
+check "wait names the spend and the ceiling" contains "$(cat "$TMP/ub.wait")" '[budget $0.12/$0.10]'
+wait_until 10 proc_gone ub
+check "list keeps the budget prefix after exit" contains "$(lane list ub)" '[budget $0.12/$0.10]'
+out="$(lane resume ub 'STUB-FINISH more' 2>&1)"; rc=$?
+check "resume refuses a lane at its dollar ceiling" died_with "$rc" "$out" "lane 'ub' is at its dollar ceiling (budget \$0.12/\$0.10)"
+lane resume --max-budget-usd 1 ub 'STUB-FINISH more' > /dev/null 2>&1
+check "resume passes the raised ceiling minus the lane's spend" contains "$(tail -n1 "$LOG/claude-args")" '--max-budget-usd 0.876600 '
+wait_until 10 proc_gone ub
+DS_LANE_MAX_BUDGET_USD=0.5 lane start ube "$PROMPT" > /dev/null 2>&1
+check "DS_LANE_MAX_BUDGET_USD sets the default ceiling" meta_is ube max_budget_usd 0.5
+lane close ube > /dev/null
+wait_until 10 proc_gone ube
+out="$(lane start --max-budget-usd "" ue "$PROMPT" 2>&1)"; rc=$?
+out2="$(lane resume --max-budget-usd "" ub 'STUB-FINISH again' 2>&1)"; rc2=$?
+check "start and resume reject an empty dollar ceiling" eq "$(died_with "$rc" "$out" 'invalid dollar ceiling' && echo s)$(died_with "$rc2" "$out2" 'invalid dollar ceiling' && echo r)" sr
+out="$(lane start --max-budget-usd 0.0000004 ue "$PROMPT" 2>&1)"; rc=$?
+check "start rejects a ceiling below one microdollar" died_with "$rc" "$out" 'invalid dollar ceiling'
+
+# start and resume refuse while the newest lane rate-limit event for the account is rejected until later.
+printf '%s\n' 'harness=claude' "claude_bin=$STUB/claude" "executable=$STUB/claude" "config_dir=$(cd "$CLAUDE_CONFIG_DIR" && pwd -P)" > "$RUN/rl.meta"
+reset_at=$(( $(date +%s) + 3600 ))
+jq -cn --argjson r "$reset_at" '{type: "rate_limit_event", rate_limit_info: {status: "rejected", resetsAt: $r, rateLimitType: "five_hour"}}' > "$RUN/rl.jsonl"
+out="$(lane start rl2 "$PROMPT" 2>&1)"; rc=$?
+check "start refuses while the newest rate-limit event is rejected" died_with "$rc" "$out" 'is rejected until'
+check "the refusal prints the local reset time" contains "$out" "$(python3 -c 'import datetime, sys; print(datetime.datetime.fromtimestamp(int(sys.argv[1])).astimezone().strftime("%Y-%m-%d %H:%M"))' "$reset_at")"
+check "a refused start creates no lane" test ! -e "$RUN/rl2.meta"
+out="$(lane resume ub 'STUB-FINISH again' 2>&1)"; rc=$?
+check "resume refuses while the newest rate-limit event is rejected" died_with "$rc" "$out" 'is rejected until'
+jq -cn --argjson r "$(( $(date +%s) - 60 ))" '{type: "rate_limit_event", rate_limit_info: {status: "rejected", resetsAt: $r, rateLimitType: "five_hour"}}' > "$RUN/rl.jsonl"
+lane start rl2 "$PROMPT" > /dev/null 2>&1
+check "a past reset lets start through" test -e "$RUN/rl2.meta"
+lane close rl2 > /dev/null
+wait_until 10 proc_gone rl2
+rm -f "$RUN/rl.meta" "$RUN/rl.jsonl" "$RUN/rl.summary"
 
 printf '%s\n' 'harness=codex' 'claude_bin=/contradictory' > "$RUN/unknown.meta"
 before="$(run_snapshot)"
