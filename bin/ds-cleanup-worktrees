@@ -308,7 +308,7 @@ tip, BEFORE any removal - a create failure, a missing/empty bundle, or a
 failed check leaves the entry `SKIP_UNPROVEN`, reported, worktree
 untouched (same discipline as the telemetry-salvage guard above: a failed
 archive must never become a silent deletion of the only copy of unproven
-work); (3) the gitignored non-build files are archived and telemetry is
+work); (3) eligible Git-ignored files are archived and telemetry is
 salvaged (see "Ignored-file archive" and "Telemetry salvage" below - this
 loop runs the identical `_salvage_and_remove` sequence the plain REMOVE
 loop runs, never a second copy of it) and, only once both clear, the
@@ -331,8 +331,9 @@ responsibility, exactly like `.agentic/branch-archive/`.
 
 Ignored-file archive: before EVERY removal (`_salvage_and_remove`, shared by
 the plain REMOVE loop, the archive loop and `bin/ds-retire-carrier`), the
-worktree's gitignored files, minus `_IGNORED_ARCHIVE_SKIP_DIR_NAMES` (build
-output, dependency trees, caches), are written to
+worktree's gitignored files, minus built-in build/cache directories and
+unprotected paths in the primary checkout's `worktree_archive_exclude_paths`,
+are written to
 `~/.agentic/worktree-archive/<repo>/<dir>__<branch>__<sha12>.ignored.tgz`
 and read back; any failure skips that removal (`SKIP_PROTECTED_CONTENT`,
 offender `ignored-archive-failed: ...`). Not-protected gitignored content
@@ -1619,6 +1620,14 @@ def _worktree_list(repo: str) -> str:
 
 
 _STRICT_ALLOWLIST_CONFIG_KEY = "worktree_cleanup_strict_allowlist"
+_ARCHIVE_EXCLUDE_CONFIG_KEY = "worktree_archive_exclude_paths"
+
+
+def _primary_checkout_from_porcelain(porcelain: str) -> Optional[str]:
+    first_entry = porcelain.split("\n\n", 1)[0].splitlines()
+    if not first_entry or not first_entry[0].startswith("worktree ") or "bare" in first_entry:
+        return None
+    return first_entry[0][len("worktree "):]
 
 
 def _repo_strict_allowlist(repo: str) -> Tuple[str, ...]:
@@ -1631,12 +1640,12 @@ def _repo_strict_allowlist(repo: str) -> Tuple[str, ...]:
     segment prints a WARNING and yields () - fail closed to the built-in
     list, never a partial list."""
     try:
-        first_entry = _worktree_list(repo).split("\n\n", 1)[0].splitlines()
+        primary = _primary_checkout_from_porcelain(_worktree_list(repo))
     except RuntimeError:
         return ()
-    if not first_entry or not first_entry[0].startswith("worktree ") or "bare" in first_entry:
+    if primary is None:
         return ()
-    config_path = os.path.join(first_entry[0][len("worktree "):], ".agentic", "config.json")
+    config_path = os.path.join(primary, ".agentic", "config.json")
     if not os.path.isfile(config_path):
         return ()
     try:
@@ -1656,6 +1665,47 @@ def _repo_strict_allowlist(repo: str) -> Tuple[str, ...]:
               f"without '..', '.' or empty segments; using the built-in strict allowlist only", file=sys.stderr)
         return ()
     return tuple(patterns)
+
+
+def _archive_exclusions_from_primary(primary: Optional[str]) -> Tuple[str, ...]:
+    if primary is None:
+        return ()
+    config_dir = os.path.join(primary, ".agentic")
+    config_path = os.path.join(config_dir, "config.json")
+    try:
+        dir_fd = os.open(config_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            config_fd = os.open("config.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+            try:
+                if not stat.S_ISREG(os.fstat(config_fd).st_mode):
+                    raise ValueError("expected a regular file")
+                with os.fdopen(config_fd, encoding="utf-8", closefd=False) as handle:
+                    config = json.load(handle)
+            finally:
+                os.close(config_fd)
+        finally:
+            os.close(dir_fd)
+        if not isinstance(config, dict):
+            raise ValueError("expected a config object")
+        paths = config.get(_ARCHIVE_EXCLUDE_CONFIG_KEY, [])
+        if not isinstance(paths, list):
+            raise ValueError("expected a list of literal checkout-relative paths")
+        exclusions = []
+        for path in paths:
+            if not isinstance(path, str):
+                raise ValueError("expected literal checkout-relative paths")
+            normalized = path.removesuffix("/")
+            if ({"", ".", ".."} & set(normalized.split("/"))
+                    or any(char in normalized for char in "*?[]\0")):
+                raise ValueError("expected literal checkout-relative paths without glob or dot segments")
+            exclusions.append(normalized)
+    except FileNotFoundError:
+        return ()
+    except (OSError, ValueError, RecursionError) as exc:
+        print(f"WARNING: {_ARCHIVE_EXCLUDE_CONFIG_KEY} in {config_path} ignored ({exc}); "
+              "using the built-in archive exclusions only", file=sys.stderr)
+        return ()
+    return tuple(exclusions)
 
 
 def _matches_config_allowlist(parts: List[str], patterns: Tuple[str, ...]) -> bool:
@@ -2971,10 +3021,11 @@ def _head_sha(worktree_path: str) -> Optional[str]:
     return sha if proc.returncode == 0 and sha else None
 
 
-def _ignored_archive_members(worktree_path: str) -> Tuple[Optional[List[str]], str]:
-    """Relative paths of the worktree's gitignored regular files and
-    symlinks, minus `_IGNORED_ARCHIVE_SKIP_DIR_NAMES` at any depth. Returns
-    `(None, reason)` when the listing or a directory walk fails."""
+def _ignored_archive_members(
+    worktree_path: str, archive_exclusions: Tuple[str, ...] = (),
+) -> Tuple[Optional[List[str]], str]:
+    """Gitignored regular files and symlinks subject to archive exclusions.
+    Returns `(None, reason)` when the listing or a directory walk fails."""
     proc = _run(
         ["git", "-C", worktree_path, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"]
     )
@@ -2985,8 +3036,13 @@ def _ignored_archive_members(worktree_path: str) -> Tuple[Optional[List[str]], s
 
     def _keep(rel: str) -> None:
         mode = os.lstat(root / rel).st_mode
-        if stat.S_ISREG(mode) or stat.S_ISLNK(mode):
-            members.append(rel)
+        if not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
+            return
+        if any(rel == path or rel.startswith(path + "/") for path in archive_exclusions):
+            candidates = [rel, *(f"{parent}/" for parent in Path(rel).parents if parent.parts)]
+            if not any(_is_protected_ignored_path(path, worktree_path) for path in candidates):
+                return
+        members.append(rel)
 
     def _raise(exc: OSError) -> None:
         raise exc
@@ -3036,15 +3092,24 @@ def _ignored_archive_matches(archive: Path, worktree_path: str, members: List[st
     return True
 
 
-def _archive_ignored_files(repo: str, worktree_path: str, label: str, sha: str) -> Tuple[bool, str, Optional[str]]:
-    """Saves the worktree's gitignored non-build files to
+def _archive_ignored_files(
+    repo: str, worktree_path: str, label: str, sha: str,
+    archive_exclusions: Optional[Tuple[str, ...]] = None,
+) -> Tuple[bool, str, Optional[str]]:
+    """Saves the worktree's eligible gitignored files to
     `~/.agentic/worktree-archive/<repo>/<name>.ignored.tgz` before a
     removal. Returns `(ok, detail, tgz_path)`; `ok=False` means the caller
     must not remove the worktree. Nothing to save is `ok=True` with no path.
     The archive is re-read and every member checked before it counts. An
     existing archive of the same worktree and HEAD that still matches every
     member (`_ignored_archive_matches`) is reused rather than copied again."""
-    members, error = _ignored_archive_members(worktree_path)
+    if archive_exclusions is None:
+        try:
+            primary = _primary_checkout_from_porcelain(_worktree_list(repo))
+        except RuntimeError:
+            primary = None
+        archive_exclusions = _archive_exclusions_from_primary(primary)
+    members, error = _ignored_archive_members(worktree_path, archive_exclusions)
     if members is None:
         return False, error, None
     if not members:
@@ -3347,6 +3412,7 @@ def _salvage_and_remove(
     restore_note: Optional[str] = None,
     size_kb: Optional[int] = None,
     expected_head: Optional[str] = None,
+    archive_exclusions: Optional[Tuple[str, ...]] = None,
 ) -> Dict:
     """Round-6 requirement (Skeptic Major 1): the SINGLE salvage-then-remove
     sequence both the plain REMOVE loop and the `--archive-unproven`
@@ -3358,7 +3424,7 @@ def _salvage_and_remove(
     `git worktree remove` on a REMOVE/ARCHIVED_AND_REMOVED-bound entry
     except through here.
 
-    Before anything else it saves the worktree's gitignored non-build files
+    Before anything else it saves the worktree's eligible Git-ignored files
     (`_archive_ignored_files`); after a successful removal that left an
     archive (that tgz or the caller's `bundle`) it appends a MANIFEST.tsv row.
 
@@ -3428,7 +3494,7 @@ def _salvage_and_remove(
     """
     label = branch or "DETACHED"
     sha = _head_sha(worktree_path) or "unknown"
-    ignored_ok, ignored_detail, tgz = _archive_ignored_files(repo, worktree_path, label, sha)
+    ignored_ok, ignored_detail, tgz = _archive_ignored_files(repo, worktree_path, label, sha, archive_exclusions)
     if not ignored_ok:
         return {"ignored_archive_failed": True, "salvage_failed": False, "salvaged": False,
                 "removed": False, "already_unregistered": False, "detail": ignored_detail}
@@ -5028,6 +5094,9 @@ def _run_repo(
     removed = 0
     salvaged = 0
     salvage_would = 0
+    archive_exclusions = () if args.dry_run else _archive_exclusions_from_primary(
+        _primary_checkout_from_porcelain(porcelain)
+    )
     if not args.dry_run:
         for r in remove_results:
             path = r["path"]
@@ -5060,7 +5129,9 @@ def _run_repo(
             # loop below - see that function's docstring for why (round 5
             # shipped the archive loop bypassing salvage entirely by
             # calling `git worktree remove` directly).
-            outcome = _salvage_and_remove(repo, path, r.get("branch"), size_kb=size_kb)
+            outcome = _salvage_and_remove(
+                repo, path, r.get("branch"), size_kb=size_kb, archive_exclusions=archive_exclusions,
+            )
             if outcome["ignored_archive_failed"]:
                 print(
                     f"WARNING: ignored-file archive failed for {path} (branch={r.get('branch')}): "
@@ -5222,7 +5293,7 @@ def _run_repo(
                 size_kb = _measure_into(r) if args.measure_size else None
                 outcome = _salvage_and_remove(
                     repo, path, branch, bundle=bundle_path, restore_note=f"{prereq}; {restore}",
-                    size_kb=size_kb, expected_head=expected_head,
+                    size_kb=size_kb, expected_head=expected_head, archive_exclusions=archive_exclusions,
                 )
                 if outcome.get("head_moved"):
                     print(

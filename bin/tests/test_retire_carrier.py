@@ -22,6 +22,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -300,13 +301,23 @@ def test_detached_config_allowlisted_codegen_retires(fx: Fixture) -> None:
     det = fx.add("det-f3")
     (det / "pkg" / "src" / "generated").mkdir(parents=True)
     (det / "pkg" / "src" / "generated" / "a.ts").write_text("export {}\n")
+    (det / "run.log").write_text("retained\n")
+    config.write_text(json.dumps({"worktree_archive_exclude_paths": ["pkg/src/generated/"]}))
     proc = fx.run(str(det))
     assert proc.returncode == 3, proc.stdout + proc.stderr
     assert "pkg/src/generated/a.ts" in last(fx)["reason"]
-    config.write_text(json.dumps({"worktree_cleanup_strict_allowlist": ["*/src/generated"]}))
+    config.write_text(json.dumps({
+        "worktree_archive_exclude_paths": ["pkg/src/generated/"],
+        "worktree_cleanup_strict_allowlist": ["*/src/generated"],
+    }))
     proc = fx.run(str(det))
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert not det.exists()
+    archive_dir = Path(os.environ["HOME"]) / ".agentic" / "worktree-archive" / fx.repo.name
+    (tgz,) = archive_dir.glob("*.ignored.tgz")
+    with tarfile.open(tgz) as tar:
+        assert tar.getnames() == ["run.log"]
+        assert tar.extractfile("run.log").read() == b"retained\n"
 
     env = fx.add("det-f3-env")
     (env / ".env.local").write_text("SECRET=1\n")
