@@ -3,6 +3,20 @@
 
 # Changelog
 
+## 2026-12-06
+
+### Features
+
+- **#1131** [classify limit deaths by error kind, refuse on rejected rate limit, opt-in dollar ceiling](https://github.com/Space-Dinosaurs/DinoStack/pull/1131) - tyson-solara6
+
+### Fixes
+
+- **#1132** [refuse launch only on a rejected account-wide limit window](https://github.com/Space-Dinosaurs/DinoStack/pull/1132) - tyson-solara6
+
+### Uncategorized
+
+- **#1133** [Allow per-project worktree archive exclusions](https://github.com/Space-Dinosaurs/DinoStack/pull/1133) - tyson-solara6
+
 ## 2026-12-05
 
 ### Fixes
@@ -2481,21 +2495,10 @@
 
 ## 2026-04-28
 
-### Features
-
-- **#10** [auto-inject session context and memory via @-imports](https://github.com/Space-Dinosaurs/DinoStack/pull/10) - tyson-solara6
-- **#8** [add context-mode guidance to code-standards](https://github.com/Space-Dinosaurs/DinoStack/pull/8) - tyson-solara6
-
 ### Fixes
 
 - **#12** [preserve Claude CLI auth in Tier 2 HOME redirect](https://github.com/Space-Dinosaurs/DinoStack/pull/12) - tyson-solara6
-- **#9** [ensure rules files always load via @ imports (Claude Code) and add missing module-manifest to Codex](https://github.com/Space-Dinosaurs/DinoStack/pull/9) - tyson-solara6
 
 ### Maintenance
 
 - **#13** [update MEMORY.md after Tier 2 auth fix](https://github.com/Space-Dinosaurs/DinoStack/pull/13) - tyson-solara6
-- **#11** [move compression-state.json from .claude/ to .agentic/](https://github.com/Space-Dinosaurs/DinoStack/pull/11) - tyson-solara6
-
-### Uncategorized
-
-- **#7** [tighten confidence calibration, enforce structure, and mandate location citations](https://github.com/Space-Dinosaurs/DinoStack/pull/7) - tyson-solara6
