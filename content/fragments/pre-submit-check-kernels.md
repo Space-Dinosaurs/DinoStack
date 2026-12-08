@@ -18,7 +18,7 @@ id is a short pointer to `content/references/subagent-protocol.md` §11
 `investigator.md`, and `qa-engineer.md`. The `shell-portability` id is
 zsh-safe quoting guidance, shared by `architect.md`, `engineer.md`,
 `investigator.md`, `qa-engineer.md`, and `skeptic.md`. The
-`worker-shell` id is turn-economy waiting and harness-refusal guidance for
+`worker-shell` id is turn-economy waiting and parseable-command guidance for
 subagents that run long processes, shared by `engineer.md` and
 `qa-engineer.md`. The `resource-teardown` id is the close-what-you-opened
 rule for browser sessions, pages, background processes, and temp dirs,
@@ -70,7 +70,7 @@ Your shell may be zsh: quote any argument that starts with `=` (`echo '==='`) or
 <!-- /FRAGMENT -->
 
 <!-- FRAGMENT:worker-shell -->
-As a subagent, ending your turn ends your run, and every separate no-op or `sleep` call costs a turn. To wait for a process you started, check it in one bounded loop inside a single Bash call that stays within that call's time limit (`for i in $(seq 1 6); do <check> && break; sleep 15; done`), and repeat the call if it is still not done, instead of one call per check. If your harness refuses Bash commands it cannot prove keep git inside your isolation worktree, run one plain command per call, with literal arguments, from your worktree; the usual causes of a refusal are a shell variable or `$(...)` inside a git command (write the value out), `eval` or `bash -c`, `cd` or `git -C` into the primary checkout, a `PATH=...:$PATH` prefix (call the tool by its absolute path), and heredocs (write files with Write or Edit when you have them). When refused, follow the refusal's own instruction instead of retrying a variant.
+As a subagent, ending your turn ends your run, and every separate no-op or `sleep` call costs a turn. To wait for a process you started, check it in one bounded loop inside a single Bash call that stays within that call's time limit (`for i in $(seq 1 6); do <check> && break; sleep 15; done`), and repeat the call if it is still not done, instead of one call per check. Your harness can stop on any Bash command it cannot parse and prove safe, prompting the operator even in a permissive mode, so keep each call to plain commands with literal or simple-variable arguments. Put multi-step logic, `$(...)` nested in another command's arguments (as in a `sed` expression), `${var//pattern/repl}` edits, and long JS or other quoted payloads in a script file in your temp dir (written with Write when you have it) and run it with one plain command (`bash <path>`, `node <path>`). For git, your harness must also prove the command stays inside your isolation worktree, so run one git command per call, with literal arguments, from your worktree; the usual causes of a refusal are a shell variable or `$(...)` inside a git command (write the value out), `eval` or `bash -c`, `cd` or `git -C` into the primary checkout, a `PATH=...:$PATH` prefix (call the tool by its absolute path), and heredocs (write files with Write or Edit when you have them). A permission prompt or refusal in an unattended run is a defect in your command: follow the refusal's own instruction or reshape the command as above, never retry a variant.
 <!-- /FRAGMENT -->
 
 <!-- FRAGMENT:resource-teardown -->
