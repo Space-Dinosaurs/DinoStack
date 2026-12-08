@@ -279,7 +279,7 @@ Any one of these signals is sufficient. There is no majority vote - a single mat
 </div>
 
 <div class="callout">
-<strong>No re-deliberation.</strong> Once a task matches an Elevated signal, classify it and spawn. Generalized: a decision stands until NEW evidence arrives, and a reversal must name the new information - re-reading the same source is not new information.
+<strong>Decision stability.</strong> Once a task matches an Elevated signal, classify it and spawn. Generalized: a decision stands until NEW evidence arrives, and a reversal must name the new information - re-reading the same source is not new information.
 </div>
 
 ---
@@ -368,7 +368,7 @@ Applying adversarial review.
 ```
 
 <div class="callout">
-Classify once, act once. A conductor that self-negotiates around the spawn threshold is violating the protocol regardless of whether the output happens to be correct.
+Risk is assessed by the signal, not by an estimate of difficulty. Once a task meets an Elevated signal, classify it and spawn; an edit that feels straightforward or looks simple does not reopen it.
 </div>
 
 ---
