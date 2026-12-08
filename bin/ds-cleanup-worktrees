@@ -569,10 +569,9 @@ Public API (CLI):
                           discovered-and-deduped set (see `--max-repos` below), `false`
                           otherwise - `rows` never carries an entry for a truncated-away repo,
                           so a consumer must check this key before treating `rows`' length as
-                          the true discovered count. Never written to `.agentic/hud/*` - that store is
-                          per-worker orchestration telemetry with a
-                          different consumer and lifecycle than an
-                          operator-invoked report.
+                          the true discovered count. Never written to `.agentic/hud/*` - a
+                          retired per-worker status directory that
+                          nothing writes or reads.
   --base <ref>           Base ref to prove ancestor-of-base evidence
                           against. Default: None - when omitted, resolved
                           automatically via `resolve_base_branch` (which

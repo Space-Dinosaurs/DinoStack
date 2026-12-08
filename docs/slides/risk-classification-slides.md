@@ -368,7 +368,7 @@ Applying adversarial review.
 ```
 
 <div class="callout">
-Classify once, act once. A conductor that self-negotiates around the spawn threshold is violating the protocol regardless of whether the output happens to be correct.
+Risk is assessed by the signal, not by an estimate of difficulty. Once a task meets an Elevated signal, classify it and spawn; an edit that feels straightforward or looks simple does not reopen it.
 </div>
 
 ---
