@@ -3,6 +3,16 @@
 
 # Changelog
 
+## 2026-12-08
+
+### Fixes
+
+- **#1135** [extend worker-shell guidance to any command the harness cannot parse](https://github.com/Space-Dinosaurs/DinoStack/pull/1135) - tyson-solara6
+
+### Maintenance
+
+- **#1134** [remove instruction text that carries no behavior](https://github.com/Space-Dinosaurs/DinoStack/pull/1134) - tyson-solara6
+
 ## 2026-12-06
 
 ### Features
@@ -2492,13 +2502,3 @@
 ### Maintenance
 
 - **#14** [re-baseline 8 command-mode components after Tier 2 auth fix](https://github.com/Space-Dinosaurs/DinoStack/pull/14) - tyson-solara6
-
-## 2026-04-28
-
-### Fixes
-
-- **#12** [preserve Claude CLI auth in Tier 2 HOME redirect](https://github.com/Space-Dinosaurs/DinoStack/pull/12) - tyson-solara6
-
-### Maintenance
-
-- **#13** [update MEMORY.md after Tier 2 auth fix](https://github.com/Space-Dinosaurs/DinoStack/pull/13) - tyson-solara6
