@@ -45,6 +45,7 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[2]
 GENERATOR = Path("scripts/codex-skills.py")
 PROMPT_GENERATOR = Path(".codex/lib/prompt-wrappers.py")
+DESKTOP_PROMPTS = Path(".codex/lib/desktop-prompts.py")
 SKILL_NAMES = {"dinostack-codex", "dinostack-codex-brief", "dinostack-codex-wrap", "dinostack-codex-implement-ticket"}
 ROOT_MARKER = ".dinostack-generated-root.json"
 
@@ -122,6 +123,16 @@ def load_prompt_generator(repo: Path) -> typing.Any:
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
+    return module
+
+
+def load_desktop_prompt_installer(repo: Path) -> typing.Any:
+    spec = importlib.util.spec_from_file_location("desktop_prompts_test", repo / DESKTOP_PROMPTS)
+    if spec is None or spec.loader is None:
+        raise AssertionError("failed to load desktop prompt installer")
+    module = importlib.util.module_from_spec(spec)
+    with mock.patch.dict(sys.modules, {"prompt-wrappers": load_prompt_generator(repo)}):
+        spec.loader.exec_module(module)
     return module
 
 
@@ -1166,7 +1177,11 @@ class CodexSkillGenerationTests(unittest.TestCase):
         self.assertEqual(str(agents_degraded), os.readlink(agents_dst))
         self.assertTrue(agents_degraded.is_file())
         self.assertFalse(agents_degraded.is_relative_to(self.repo))
-        self.assertIn("Embedded methodology", agents_degraded.read_text(encoding="utf-8"))
+        degraded_text = agents_degraded.read_text(encoding="utf-8")
+        self.assertIn("Embedded methodology", degraded_text)
+        self.assertRegex(degraded_text, r"read the entry\s+from the validated checkout at `\$AE_REPO_DIR/")
+        self.assertLess(degraded_text.index("before activation, keeps help read-only"),
+                        degraded_text.index("For other requests"))
 
         # Behaviour 2: runtime_bindings() accepts the degraded target.
         bindings_result = execute(
@@ -1941,6 +1956,7 @@ class CodexSkillGenerationTests(unittest.TestCase):
         cases = (
             ("config-final", "config-final"),
             ("config-ancestor", "config-ancestor"),
+            ("prompts-final", "prompts-final"),
             ("skills-final", "skills-final"),
             ("skills-ancestor", "skills-ancestor"),
         )
@@ -1965,6 +1981,9 @@ class CodexSkillGenerationTests(unittest.TestCase):
                 elif mode == "config-ancestor":
                     (home / "profiles").symlink_to(outside, target_is_directory=True)
                     arguments.append(f"--config-dir={home / 'profiles/codex'}")
+                elif mode == "prompts-final":
+                    (home / ".codex").mkdir()
+                    (home / ".codex/prompts").symlink_to(outside, target_is_directory=True)
                 elif mode == "skills-final":
                     (home / ".agents").mkdir()
                     (home / ".agents/skills").symlink_to(
@@ -2501,6 +2520,242 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             self.assertTrue((link / "SKILL.md").is_file())
         execute(["bash", str(self.repo / ".codex/uninstall.sh")], cwd=self.repo, env=env)
         self.assertEqual(set(), {entry.name for entry in skill_home.iterdir()})
+
+    def test_desktop_prompts_install_and_uninstall_in_selected_profile(self) -> None:
+        home = Path(self.temporary.name) / "desktop-home"
+        config = home / "Work Profile"
+        prompts = config / "prompts"
+        prompts.mkdir(parents=True)
+        default_prompts = home / ".codex/prompts"
+        default_prompts.mkdir(parents=True)
+        default_link = default_prompts / "ds-old.md"
+        default_link.symlink_to(home / "dinostack/.codex/prompts/ds-old.md")
+        onboarding = prompts / "ds-init-project.md"
+        onboarding.symlink_to(os.path.relpath(self.repo / ".codex/prompts" / onboarding.name, prompts))
+        owned_legacy = prompts / "init-project.md"
+        owned_legacy.symlink_to(self.repo / ".codex/prompts" / owned_legacy.name)
+        personal = prompts / "personal.md"
+        personal.symlink_to(self.repo / ".codex/prompts" / personal.name)
+        backed_up = prompts / "ds-ticket-triage.md"
+        backed_up.symlink_to(self.repo / ".codex/prompts" / backed_up.name)
+        old_backup = prompts / f"{backed_up.name}.backup-20261101000000"
+        old_backup.write_bytes(b"Older user prompt\n")
+        os.utime(old_backup, (1700000000, 1700000000))
+        new_backup = prompts / f"{backed_up.name}.backup-20261102000000"
+        user_bytes = b"Latest user prompt \x00\xff\n"
+        new_backup.write_bytes(user_bytes)
+        os.utime(new_backup, (1700000001, 1700000001))
+        foreign_legacy = prompts / "ds-identity.md"
+        foreign_legacy.symlink_to(home / "dinostack/.codex/prompts" / foreign_legacy.name)
+        foreign_backup = prompts / f"{foreign_legacy.name}.backup-20261103000000"
+        foreign_backup.write_bytes(b"Foreign checkout backup\n")
+
+        user_prompt = prompts / "ds-config.md"
+        user_prompt.write_text("Operator prompt\n", encoding="utf-8")
+        user_prompt.chmod(0o600)
+        foreign_link = prompts / "ds-disable.md"
+        foreign_link.symlink_to(user_prompt)
+        hardlink = prompts / "ds-status.md"
+        os.link(user_prompt, hardlink)
+
+        env = {key: value for key, value in os.environ.items()
+               if key not in {"AGENTIC_CONFIG_DIR", "CODEX_HOME"}}
+        env.update(HOME=str(home))
+        install = ["bash", str(self.repo / ".codex/install.sh"), "--no-identity"]
+        execute(install, cwd=self.repo, env=env)
+        profile_env = {**env, "CODEX_HOME": str(config)}
+        uninstall = [sys.executable, str(self.repo / DESKTOP_PROMPTS), "uninstall",
+                     "--repo", str(self.repo), "--config-dir", str(config)]
+        install_result = execute(install, cwd=self.repo, env=profile_env)
+        self.assertIn("Updated desktop prompt: ds-init-project.md", install_result.stdout)
+        self.assertIn("The picker ignores symlinks.", install_result.stdout)
+        self.assertIn("`$dinostack-codex workflow ds-identity`", install_result.stdout)
+        self.assertTrue(backed_up.is_symlink())
+        self.assertIn("`$dinostack-codex workflow ds-ticket-triage`", install_result.stdout)
+        text = onboarding.read_text(encoding="utf-8")
+        self.assertFalse(onboarding.is_symlink())
+        self.assertIn("description: Run DinoStack workflow ds-init-project", text)
+        self.assertIn("DinoStack desktop custom prompt", text)
+        self.assertIn("`$dinostack-codex`", text)
+        self.assertIn("exact workflow name `ds-init-project`", text)
+        self.assertIn("following this prompt as workflow arguments", text)
+        self.assertNotIn("$ARGUMENTS", text)
+        self.assertNotIn("argument-hint:", text)
+        self.assertFalse((prompts / "ds-wrap-deferred.md").exists())
+        self.assertNotEqual(onboarding.read_bytes(), (default_prompts / onboarding.name).read_bytes())
+        self.assertTrue(default_link.is_symlink())
+
+        cost_prompt = prompts / "ds-cost.md"
+        expected_cost = cost_prompt.read_bytes()
+        old_lines = expected_cost.splitlines(keepends=True)
+        old_lines[-1] = b"Older DinoStack desktop prompt.\n"
+        old_payload = b"".join(old_lines[:2] + old_lines[3:])
+        fields = (os.fsencode(self.repo.resolve()), os.fsencode(prompts.resolve()), b"ds-cost", old_payload)
+        old_hash = hashlib.sha256(b"\0".join(fields)).hexdigest()
+        old_lines[2] = f"dinostack-owner: {old_hash}\n".encode()
+        cost_prompt.write_bytes(b"".join(old_lines))
+
+        help_prompt = prompts / "ds-help.md"
+        self.assertIn("exact workflow name `ds-help`", help_prompt.read_text(encoding="utf-8"))
+        help_prompt.write_text(help_prompt.read_text() + "Operator edit\n", encoding="utf-8")
+        before = onboarding.stat()
+        result = execute(install, cwd=self.repo, env=profile_env)
+        self.assertEqual(before.st_ino, onboarding.stat().st_ino)
+        self.assertIn("Preserved existing desktop prompt: ds-help.md", result.stdout)
+        self.assertEqual(expected_cost, cost_prompt.read_bytes())
+        self.assertIn("Updated desktop prompt: ds-cost.md", result.stdout)
+
+        secondary = home / "Secondary Profile/prompts"
+        secondary.mkdir(parents=True)
+        copied = secondary / onboarding.name
+        shutil.copyfile(onboarding, copied)
+        copied.chmod(0o600)
+        execute(
+            [sys.executable, str(self.repo / DESKTOP_PROMPTS), "uninstall",
+             "--repo", str(self.repo), "--config-dir", str(secondary.parent)],
+            cwd=self.repo, env=env,
+        )
+        self.assertEqual(text, copied.read_text(encoding="utf-8"))
+
+        bind = [sys.executable, str(self.repo / "bin/ds-codex-dispatch"),
+                "runtime-bindings", str(self.repo.resolve())]
+        before_binding = execute(bind, cwd=self.repo, env=env).stdout
+        mixed = execute(bind, cwd=self.repo, env={**env, "AGENTIC_CONFIG_DIR": str(config)}).stdout
+        self.assertEqual(str(default_prompts.parent.resolve()), json.loads(before_binding)["AE_CODEX_CONFIG_DIR"])
+        self.assertEqual(str(config.resolve()), json.loads(mixed)["AE_CODEX_CONFIG_DIR"])
+        status_prompt = (default_prompts / "ds-status.md").read_text(encoding="utf-8")
+        self.assertIn("exact workflow name `ds-status`", status_prompt)
+        default_paths = (default_prompts.parent, home / ".agents/skills", home / ".claude")
+        before_defaults = {path: identity_fingerprint(path) for path in default_paths}
+        self.assertTrue((default_prompts.parent / "hooks.json").is_symlink())
+        self.assertTrue((home / ".agents/skills/dinostack-codex").is_symlink())
+        result = execute(uninstall, cwd=self.repo, env=profile_env)
+        self.assertEqual(before_binding, execute(bind, cwd=self.repo, env=env).stdout)
+        self.assertEqual(before_defaults, {path: identity_fingerprint(path) for path in default_paths})
+        self.assertIn("Restored prompt backup: ds-ticket-triage.md", result.stdout)
+        self.assertEqual(
+            {user_prompt.name, foreign_link.name, hardlink.name, help_prompt.name, foreign_legacy.name,
+             personal.name, backed_up.name, old_backup.name, foreign_backup.name},
+            {entry.name for entry in prompts.iterdir()},
+        )
+        self.assertFalse(backed_up.is_symlink())
+        self.assertEqual(user_bytes, backed_up.read_bytes())
+        self.assertEqual(b"Older user prompt\n", old_backup.read_bytes())
+        self.assertEqual(b"Foreign checkout backup\n", foreign_backup.read_bytes())
+        self.assertTrue(personal.is_symlink())
+        self.assertTrue(default_link.is_symlink())
+        self.assertTrue(foreign_link.is_symlink())
+        self.assertTrue(foreign_legacy.is_symlink())
+        self.assertFalse(os.path.lexists(owned_legacy))
+        self.assertEqual(user_prompt.stat().st_ino, hardlink.stat().st_ino)
+        self.assertEqual("Operator prompt\n", user_prompt.read_text(encoding="utf-8"))
+        self.assertTrue(help_prompt.read_text(encoding="utf-8").endswith("Operator edit\n"))
+
+    def test_desktop_uninstall_restores_concurrent_prompt_replacement(self) -> None:
+        desktop = load_desktop_prompt_installer(self.repo)
+        generator = desktop.source
+        config = Path(self.temporary.name).resolve() / "race-profile"
+        prompts = config / "prompts"
+        prompts.mkdir(parents=True)
+        leaf = prompts / "ds-init-project.md"
+        leaf.write_bytes(desktop.wrapper(self.repo.resolve(), prompts, leaf.stem))
+        leaf.chmod(0o600)
+        parked_by_operator = config / "earlier-copy.md"
+        rename = generator._rename_noreplace_between
+
+        def replace_before_move(src_fd: int, src: str, dst_fd: int, dst: str) -> None:
+            if src == leaf.name:
+                leaf.rename(parked_by_operator)
+                leaf.write_text("Concurrent operator prompt\n", encoding="utf-8")
+                leaf.chmod(0o600)
+            rename(src_fd, src, dst_fd, dst)
+
+        with mock.patch.object(generator, "_rename_noreplace_between", side_effect=replace_before_move):
+            with self.assertRaisesRegex(generator.PromptError, "changed during update"):
+                desktop.sync(self.repo.resolve(), str(config), install=False)
+        self.assertEqual("Concurrent operator prompt\n", leaf.read_text(encoding="utf-8"))
+        self.assertTrue(parked_by_operator.is_file())
+        self.assertEqual({leaf.name}, {entry.name for entry in prompts.iterdir()})
+
+    def test_desktop_interrupted_migration_restores_previous_entry_and_retries(self) -> None:
+        desktop = load_desktop_prompt_installer(self.repo)
+        config = Path(self.temporary.name).resolve() / "interrupt-profile"
+        prompts = config / "prompts"
+        prompts.mkdir(parents=True)
+        leaf = prompts / "ds-init-project.md"
+        original_target = self.repo.resolve() / ".codex/prompts" / leaf.name
+        leaf.symlink_to(original_target)
+        rename = desktop.source._rename_noreplace_between
+
+        def interrupt_publication(src_fd: int, src: str, dst_fd: int, dst: str) -> None:
+            if src == "replacement" and dst == leaf.name:
+                raise KeyboardInterrupt
+            rename(src_fd, src, dst_fd, dst)
+
+        with mock.patch.object(desktop.source, "_rename_noreplace_between", side_effect=interrupt_publication):
+            with self.assertRaises(KeyboardInterrupt):
+                desktop.sync(self.repo.resolve(), str(config), install=True)
+        self.assertEqual(str(original_target), os.readlink(leaf))
+        self.assertFalse(any(path.is_dir() for path in prompts.iterdir()))
+
+        foreign_target = config / "operator-owned.md"
+        foreign_target.write_bytes(b"Concurrent user data\n")
+
+        def interrupt_after_foreign_moves(src_fd: int, src: str, dst_fd: int, dst: str) -> None:
+            if src == leaf.name and dst == "original":
+                leaf.unlink()
+                leaf.symlink_to(foreign_target)
+                rename(src_fd, src, dst_fd, dst)
+                raise KeyboardInterrupt
+            rename(src_fd, src, dst_fd, dst)
+
+        with mock.patch.object(desktop.source, "_rename_noreplace_between", side_effect=interrupt_after_foreign_moves):
+            with self.assertRaises(KeyboardInterrupt):
+                desktop.sync(self.repo.resolve(), str(config), install=True)
+        self.assertEqual(str(foreign_target), os.readlink(leaf))
+        self.assertEqual(b"Concurrent user data\n", foreign_target.read_bytes())
+        self.assertFalse(any(path.is_dir() for path in prompts.iterdir()))
+
+        leaf.unlink()
+        leaf.symlink_to(original_target)
+        desktop.sync(self.repo.resolve(), str(config), install=True)
+        self.assertFalse(leaf.is_symlink())
+        self.assertIn("exact workflow name `ds-init-project`", leaf.read_text(encoding="utf-8"))
+        desktop.sync(self.repo.resolve(), str(config), install=False)
+        self.assertEqual([], list(prompts.iterdir()))
+
+    def test_native_core_has_read_only_help_and_profile_bound_dispatch(self) -> None:
+        core = (self.repo / ".codex/skills/dinostack-codex/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("`$dinostack-codex workflow ds-init-project`", core)
+        self.assertIn("show the available names and\nCodex invocation syntax and exit", core)
+        self.assertIn("runtime bindings above first", core)
+        self.assertIn("For a desktop custom prompt, resolve the physical Codex home", core)
+        for name in ("brief", "implement-ticket", "wrap"):
+            self.assertIn(f"`ds-{name}` to", core)
+            self.assertIn(f"`$dinostack-codex-{name}`", core)
+        stub = (self.repo / ".codex/AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("first for any explicit desktop custom prompt or native", stub)
+        self.assertLess(stub.index("before activation, keeps help read-only"), stub.index("For other requests"))
+        self.assertLess(core.index("validate the runtime bindings above first"),
+                        core.index("report the profile mismatch and stop"))
+        self.assertLess(core.index("report the profile mismatch and stop"),
+                        core.index("run their normal activation preflight"))
+        self.assertLess(core.index("`ds-status`, or `ds-disable --global`"),
+                        core.index("run their normal activation preflight"))
+        self.assertIn('"$AE_REPO_DIR/bin/ds-codex-dispatch" command <name>', core)
+        init = execute(
+            [str(self.repo / "bin/ds-codex-dispatch"), "command", "ds-init-project"], cwd=self.repo
+        ).stdout
+        self.assertIn("read global activation settings\nfrom `$AE_ACTIVATION_CONFIG`", init)
+        self.assertIn("the project lacks an opt-in marker, let Step 0a ask", init)
+        self.assertIn("By default in Codex, skip Claude-only project setup", init)
+        self.assertLess(init.index("In Codex, follow the Codex entry"), init.index("Activation preflight"))
+        self.assertIn(".claude/settings.json` - check only if Claude Code setup was selected", init)
+        self.assertNotIn(".claude/settings.json` - always check", init)
+        summary = init.split("### 12. Summary", 1)[1]
+        self.assertIn("In Codex, report the validated `$AE_ACTIVATION_CONFIG`", summary)
+        self.assertIn("Skip the `ds-status` helper", summary)
+        self.assertIn("In other harnesses, reuse the binary", summary)
 
     def test_ci_precommit_and_public_docs_cover_native_skill_surface(self) -> None:
         workflow = (self.repo / ".github/workflows/codex-skill-sync.yml").read_text(encoding="utf-8")

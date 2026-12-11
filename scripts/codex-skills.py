@@ -1548,6 +1548,48 @@ def transform(
     return rendered
 
 
+CODEX_WORKFLOW_ENTRY = """## Run a DinoStack workflow in Codex
+
+Select the `dinostack-codex` skill from the `$` picker. Send
+`$dinostack-codex workflow` to list workflows, or append an exact workflow name
+and any arguments, for example `$dinostack-codex workflow ds-init-project`.
+A DinoStack desktop custom prompt can select a workflow through this same entry.
+
+For these explicit requests, validate the runtime bindings above first. Read the
+public workflow inventory with
+`python3 "$AE_REPO_DIR/.codex/lib/prompt-wrappers.py" inventory --repo "$AE_REPO_DIR"`.
+For a list request, `ds-help`, or an unknown name, show the available names and
+Codex invocation syntax and exit without running activation or another workflow.
+Do not infer a workflow from its arguments.
+
+For a desktop custom prompt, resolve the physical Codex home from `CODEX_HOME`
+or, if unset or empty, from the validated user's `~/.codex`. If it differs from
+`AE_CODEX_CONFIG_DIR`, report the profile mismatch and stop before executing the
+workflow. Use matching desktop and DinoStack config paths. Native skill
+invocations use the validated runtime binding.
+
+Before running activation, check the workflow against the validated bindings
+and available tools. When the bound activation config differs from the shared
+`~/.claude/agentic-engineering.json`, stop if the request is `ds-config`,
+`ds-status`, or `ds-disable --global`. Those helpers use the shared config.
+`ds-cost` and `ds-failure-audit` report Claude Code telemetry. If the workflow
+needs an unavailable capability or its helper targets a different harness or
+profile, report the specific blocker before activation or writes.
+
+Route `ds-brief` to `$dinostack-codex-brief`, `ds-implement-ticket` to
+`$dinostack-codex-implement-ticket`, and `ds-wrap` to `$dinostack-codex-wrap`.
+For other listed names, run
+`"$AE_REPO_DIR/bin/ds-codex-dispatch" command <name>` from `$AE_PROJECT_DIR` to
+read the selected workflow. Treat the remaining input as workflow arguments,
+never as shell input. For `ds-init-project`, follow its Codex entry instructions
+and onboarding dialogue before any scaffolding. For other workflows that
+require activation, run their normal activation preflight before executing
+the workflow. Resolve activation and writes to active global settings against
+`AE_ACTIVATION_CONFIG`, and use the Codex tool mappings above.
+
+"""
+
+
 def frontmatter(repo: Path, name: str) -> str:
     path = repo / ".codex/skill-frontmatter" / f"{name}.yml"
     text = read_text(path)
@@ -1831,7 +1873,10 @@ def render_tree(
         by_source["assembled:METHODOLOGY.md"],
         repo,
     )
-    (core / "SKILL.md").write_text(frontmatter(repo, "dinostack-codex") + preamble("dinostack-codex") + core_body, encoding="utf-8")
+    (core / "SKILL.md").write_text(
+        frontmatter(repo, "dinostack-codex") + preamble("dinostack-codex") + CODEX_WORKFLOW_ENTRY + core_body,
+        encoding="utf-8",
+    )
     (core / "METHODOLOGY.md").write_text(methodology, encoding="utf-8")
     (core / "RESOURCE-MAP.json").write_bytes(canonical_json(resource_map("dinostack-codex")))
     (core / ".dinostack-skill.json").write_bytes(canonical_json(marker("dinostack-codex")))
