@@ -72,7 +72,11 @@ Upstream deps: Python 3 stdlib only (json, os, sys, pathlib, importlib.util).
                "worktree_read_guard_exemptions" key (a list of strings,
                each a path prefix relative to the primary root; matching
                is a normalized-path prefix test). Absent/malformed config
-               is treated as an empty exemption list. Also a soft-
+               is treated as an empty exemption list. On the deny path
+               only, reads repo_dir from
+               ~/.agentic/agentic-engineering-config.json (fallback
+               ~/DinoStack) to locate the installed methodology tree.
+               Also a soft-
                dependency on the sibling hooks/lib/enforcement_log.py
                fire-logging helper (dynamic import, fails open to a no-op)
                and on hooks/lib/git_worktree.py's is_git_worktree()
@@ -131,6 +135,10 @@ Failure modes: FAIL-OPEN IS THE WHOLE POINT. Every failure mode below
     - target resolves inside caller_root (the agent's own worktree):
       fail-open (ALLOW) - this is exactly what isolation intends.
     - target matches a configured exemption prefix: fail-open (ALLOW).
+    - target resolves inside the installed DinoStack methodology tree
+      (`<repo_dir>/content` or `<repo_dir>/.claude/skills/dinostack`)
+      when that install is a proper subdirectory of primary_root and does
+      not contain caller_root: ALLOW (see _install_methodology_roots).
     - Any other unexpected exception anywhere in the body: caught by the
       outer try/except, fail-open.
                The single deny path requires ALL of: no kill-switch, valid
@@ -139,8 +147,9 @@ Failure modes: FAIL-OPEN IS THE WHOLE POINT. Every failure mode below
                resolvable caller_root that is a proper subdirectory of
                primary_root AND a genuine linked git worktree per
                is_git_worktree() (genuine worktree isolation), a target
-               inside primary_root but NOT inside caller_root, and no
-               matching exemption.
+               inside primary_root but NOT inside caller_root, no
+               matching exemption, and not inside the installed
+               methodology tree.
 
 Performance: < 2 ms per call (in-memory JSON parse, a handful of path
              operations, one optional small JSON config read, one small
@@ -276,6 +285,59 @@ def _is_exempt(rel_target: str, exemptions: list) -> bool:
     return False
 
 
+def _install_methodology_roots(primary_root: str, caller_root: str) -> list:
+    """Realpaths of the installed DinoStack methodology tree that a
+    worktree-isolated agent may Read even though they sit inside
+    primary_root: `<repo_dir>/content` and
+    `<repo_dir>/.claude/skills/dinostack`, the targets that
+    `~/.claude/skills/dinostack/...` pointers in agent definitions resolve
+    to. repo_dir is `repo_dir` from
+    ~/.agentic/agentic-engineering-config.json when `<repo_dir>/.git`
+    exists, else ~/DinoStack when `~/DinoStack/.git` exists. This is
+    narrower than scripts/lib/repo-dir.sh's resolve_repo_dir, which
+    accepts any path inside a git repo.
+
+    Catches: an install nested inside the consumer's checkout (bootstrap.sh
+    clones to `$(pwd)/DinoStack` by default) makes every methodology
+    reference realpath into primary_root, so the guard denied reads the
+    agent has no worktree copy of. Retires when no agent definition points
+    at the installed tree.
+
+    Returns [] (no allowance) when the install lies outside primary_root
+    (already allowed), contains caller_root, or cannot be resolved. The
+    caller_root test covers the install being primary_root itself
+    (developing DinoStack, where the worktree carries its own copy) and a
+    worktree placed under a nested install, whose own files must not be
+    read from the install's primary copy.
+    """
+    home = os.path.expanduser("~")
+    repo_dir = ""
+    try:
+        with open(
+            os.path.join(home, ".agentic", "agentic-engineering-config.json"),
+            "r",
+            encoding="utf-8",
+        ) as f:
+            config = json.load(f)
+        if isinstance(config, dict) and isinstance(config.get("repo_dir"), str):
+            repo_dir = config["repo_dir"].strip()
+    except Exception:
+        repo_dir = ""
+    if not (repo_dir and os.path.exists(os.path.join(repo_dir, ".git"))):
+        repo_dir = os.path.join(home, "DinoStack")
+        if not os.path.exists(os.path.join(repo_dir, ".git")):
+            return []
+    install_root = os.path.realpath(repo_dir)
+    if _relpath_or_none(install_root, primary_root) is None:
+        return []
+    if _relpath_or_none(caller_root, install_root) is not None:
+        return []
+    return [
+        os.path.join(install_root, "content"),
+        os.path.join(install_root, ".claude", "skills", "dinostack"),
+    ]
+
+
 def _resolve_target(file_path: str, cwd: str) -> str:
     """Join a relative file_path against cwd (when cwd is provided), then
     realpath-normalize. May raise (e.g. embedded null byte) - callers must
@@ -395,6 +457,10 @@ def main() -> None:
         exemptions = _load_exemptions(primary_root)
         if _is_exempt(rel_target, exemptions):
             sys.exit(0)
+
+        for root in _install_methodology_roots(primary_root, caller_root):
+            if _relpath_or_none(target, root) is not None:
+                sys.exit(0)
 
         # Violation: target is inside primary_root, outside caller_root,
         # and caller_root is a genuine worktree-isolated subdirectory of
