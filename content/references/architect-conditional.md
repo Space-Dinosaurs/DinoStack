@@ -99,7 +99,7 @@ Additional `qa_criteria` example entries:
 
 ## Variants
 
-Read when spawned as `architect:grill`.
+Read when spawned as `architect:grill` or when your brief opens with "Variant: grill mode".
 
 **`architect:grill`** is an opt-in deep-questioning variant for wide design-concept gaps - novel architecture, high blast-radius decisions, or vague problem framing where the standard Open Questions section feels insufficient.
 
