@@ -728,6 +728,23 @@ check_deny(
     extra_env={"HOME": _NI_HOME},
     must_contain=("Worktree-read guard",),
 )
+_NI_INNER_WORKTREE = os.path.join(_NI_INSTALL, ".claude", "worktrees", "agent-2")
+os.makedirs(_NI_INNER_WORKTREE, exist_ok=True)
+with open(os.path.join(_NI_INNER_WORKTREE, ".git"), "w", encoding="utf-8") as f:
+    f.write("gitdir: " + os.path.join(_NI_PRIMARY, ".git", "worktrees", "agent-2") + "\n")
+check_deny(
+    "worktree under the nested install: install content/ read still DENY",
+    make_payload(
+        "Read",
+        os.path.join(_NI_INSTALL, "content", "references", "ref.md"),
+        agent_id="wk-1",
+        agent_type="engineer",
+        cwd=_NI_INNER_WORKTREE,
+    ),
+    primary_root=_NI_PRIMARY,
+    extra_env={"HOME": _NI_HOME},
+    must_contain=("Worktree-read guard",),
+)
 _SELF_PRIMARY, _SELF_WORKTREE = make_primary_and_worktree()
 _SELF_HOME, _ = make_nested_install(_SELF_PRIMARY, _SELF_PRIMARY)
 check_deny(

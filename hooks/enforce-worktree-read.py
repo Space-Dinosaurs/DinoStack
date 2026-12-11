@@ -291,10 +291,11 @@ def _install_methodology_roots(primary_root: str, caller_root: str) -> list:
     primary_root: `<repo_dir>/content` and
     `<repo_dir>/.claude/skills/dinostack`, the targets that
     `~/.claude/skills/dinostack/...` pointers in agent definitions resolve
-    to. repo_dir is resolved as scripts/lib/repo-dir.sh's
-    resolve_repo_dir does: `repo_dir` from
-    ~/.agentic/agentic-engineering-config.json when it names a git repo,
-    else ~/DinoStack.
+    to. repo_dir is `repo_dir` from
+    ~/.agentic/agentic-engineering-config.json when `<repo_dir>/.git`
+    exists, else ~/DinoStack when `~/DinoStack/.git` exists. This is
+    narrower than scripts/lib/repo-dir.sh's resolve_repo_dir, which
+    accepts any path inside a git repo.
 
     Catches: an install nested inside the consumer's checkout (bootstrap.sh
     clones to `$(pwd)/DinoStack` by default) makes every methodology
@@ -302,10 +303,12 @@ def _install_methodology_roots(primary_root: str, caller_root: str) -> list:
     agent has no worktree copy of. Retires when no agent definition points
     at the installed tree.
 
-    Returns [] (no allowance) when the install IS primary_root (developing
-    DinoStack itself, where the worktree carries its own copy), lies
-    outside primary_root (already allowed), contains caller_root, or
-    cannot be resolved.
+    Returns [] (no allowance) when the install lies outside primary_root
+    (already allowed), contains caller_root, or cannot be resolved. The
+    caller_root test covers the install being primary_root itself
+    (developing DinoStack, where the worktree carries its own copy) and a
+    worktree placed under a nested install, whose own files must not be
+    read from the install's primary copy.
     """
     home = os.path.expanduser("~")
     repo_dir = ""
@@ -325,8 +328,7 @@ def _install_methodology_roots(primary_root: str, caller_root: str) -> list:
         if not os.path.exists(os.path.join(repo_dir, ".git")):
             return []
     install_root = os.path.realpath(repo_dir)
-    rel_install = _relpath_or_none(install_root, primary_root)
-    if rel_install is None or rel_install == os.curdir:
+    if _relpath_or_none(install_root, primary_root) is None:
         return []
     if _relpath_or_none(caller_root, install_root) is not None:
         return []
