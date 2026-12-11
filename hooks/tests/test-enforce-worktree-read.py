@@ -661,6 +661,90 @@ check_deny(
 )
 
 # ---------------------------------------------------------------------------
+# Installed DinoStack methodology tree nested inside the primary checkout
+# (bootstrap.sh's default `$(pwd)/DinoStack`): a Read through the installed
+# skill dir realpaths into primary_root and must ALLOW; every other
+# primary-checkout read stays denied.
+# ---------------------------------------------------------------------------
+print("-- installed methodology tree nested in the primary checkout --")
+
+
+def make_nested_install(primary: str, install: str) -> tuple[str, str]:
+    """Fake HOME whose agentic config names `install` as repo_dir and whose
+    ~/.claude/skills/dinostack/references symlinks into it."""
+    os.makedirs(os.path.join(install, ".git"), exist_ok=True)
+    refs = os.path.join(install, "content", "references")
+    os.makedirs(refs, exist_ok=True)
+    with open(os.path.join(refs, "ref.md"), "w", encoding="utf-8") as f:
+        f.write("reference\n")
+    with open(os.path.join(install, "README.md"), "w", encoding="utf-8") as f:
+        f.write("readme\n")
+    home = os.path.realpath(tempfile.mkdtemp(prefix="test-wtread-home-"))
+    os.makedirs(os.path.join(home, ".agentic"), exist_ok=True)
+    with open(
+        os.path.join(home, ".agentic", "agentic-engineering-config.json"),
+        "w",
+        encoding="utf-8",
+    ) as f:
+        json.dump({"repo_dir": install}, f)
+    skill = os.path.join(home, ".claude", "skills", "dinostack")
+    os.makedirs(skill, exist_ok=True)
+    os.symlink(refs, os.path.join(skill, "references"))
+    return home, os.path.join(skill, "references", "ref.md")
+
+
+_NI_PRIMARY, _NI_WORKTREE = make_primary_and_worktree()
+_NI_INSTALL = os.path.join(_NI_PRIMARY, "DinoStack")
+_NI_HOME, _NI_SKILL_REF = make_nested_install(_NI_PRIMARY, _NI_INSTALL)
+check_allow(
+    "Read via installed skill dir into nested install's content/ -> ALLOW",
+    make_payload("Read", _NI_SKILL_REF, agent_id="wk-1", agent_type="engineer", cwd=_NI_WORKTREE),
+    primary_root=_NI_PRIMARY,
+    extra_env={"HOME": _NI_HOME},
+)
+check_deny(
+    "nested install: non-install primary-checkout read still DENY",
+    make_payload(
+        "Read",
+        os.path.join(_NI_PRIMARY, "content", "foo.md"),
+        agent_id="wk-1",
+        agent_type="engineer",
+        cwd=_NI_WORKTREE,
+    ),
+    primary_root=_NI_PRIMARY,
+    extra_env={"HOME": _NI_HOME},
+    must_contain=("Worktree-read guard",),
+)
+check_deny(
+    "nested install: install file outside content/ and skill dir still DENY",
+    make_payload(
+        "Read",
+        os.path.join(_NI_INSTALL, "README.md"),
+        agent_id="wk-1",
+        agent_type="engineer",
+        cwd=_NI_WORKTREE,
+    ),
+    primary_root=_NI_PRIMARY,
+    extra_env={"HOME": _NI_HOME},
+    must_contain=("Worktree-read guard",),
+)
+_SELF_PRIMARY, _SELF_WORKTREE = make_primary_and_worktree()
+_SELF_HOME, _ = make_nested_install(_SELF_PRIMARY, _SELF_PRIMARY)
+check_deny(
+    "install IS the primary checkout: primary content/ read still DENY",
+    make_payload(
+        "Read",
+        os.path.join(_SELF_PRIMARY, "content", "foo.md"),
+        agent_id="wk-1",
+        agent_type="engineer",
+        cwd=_SELF_WORKTREE,
+    ),
+    primary_root=_SELF_PRIMARY,
+    extra_env={"HOME": _SELF_HOME},
+    must_contain=("Worktree-read guard",),
+)
+
+# ---------------------------------------------------------------------------
 # fire-log integration: a DENY action must append a well-formed line to
 # <cwd>/.agentic/.enforcement-fires.jsonl; a main-session ALLOW (agent_id
 # absent) must write nothing.
