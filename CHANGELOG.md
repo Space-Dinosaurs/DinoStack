@@ -3,6 +3,18 @@
 
 # Changelog
 
+## 2026-12-11
+
+### Fixes
+
+- **#1138** [allow worktree reads of a nested DinoStack install's methodology](https://github.com/Space-Dinosaurs/DinoStack/pull/1138) - tyson-solara6
+
+### Maintenance
+
+- **#1139** [trigger-load conditional skeptic procedure](https://github.com/Space-Dinosaurs/DinoStack/pull/1139) - tyson-solara6
+- **#1137** [trigger-load conditional engineer procedure](https://github.com/Space-Dinosaurs/DinoStack/pull/1137) - tyson-solara6
+- **#1136** [trigger-load conditional architect procedure](https://github.com/Space-Dinosaurs/DinoStack/pull/1136) - tyson-solara6
+
 ## 2026-12-08
 
 ### Fixes
@@ -2487,18 +2499,3 @@
 - **#28** [sync public docs and slides with tiered manifest enforcement](https://github.com/Space-Dinosaurs/DinoStack/pull/28) - tyson-solara6
 - **#27** [tiered Skeptic enforcement for module manifests](https://github.com/Space-Dinosaurs/DinoStack/pull/27) - tyson-solara6
 - **#18** [demote module-manifest enforcement to Suggestion](https://github.com/Space-Dinosaurs/DinoStack/pull/18) - tyson-solara6
-- **#17** [extract multi-dev coordination](https://github.com/Space-Dinosaurs/DinoStack/pull/17) - tyson-solara6
-
-## 2026-04-29
-
-### Features
-
-- **#16** [tighten Open Questions definition (auto-harness +0.085)](https://github.com/Space-Dinosaurs/DinoStack/pull/16) - tyson-solara6
-
-### Documentation
-
-- **#15** [scorer ceiling audit 2026-04-29](https://github.com/Space-Dinosaurs/DinoStack/pull/15) - tyson-solara6
-
-### Maintenance
-
-- **#14** [re-baseline 8 command-mode components after Tier 2 auth fix](https://github.com/Space-Dinosaurs/DinoStack/pull/14) - tyson-solara6
