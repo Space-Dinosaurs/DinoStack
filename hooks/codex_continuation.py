@@ -5,7 +5,7 @@ guard_observation expose configuration and current-session evidence.
 Upstream deps: Python stdlib, Git, memory_discovery's worktree and activation checks.
 Downstream consumers: Codex hooks, ds-continuation, ds-doctor.
 Failure modes: No block on uncertain scope, invalid state or write failure.
-Performance: One bounded read and one atomic replacement per event.
+Performance: Constant-size state reads, atomic replacement and bounded cleanup.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ import stat
 import sys
 import tempfile
 import time
+from itertools import islice
 from pathlib import Path
 
 from memory_discovery import CONFIG_LIMIT, ERRORS, _active, _file, worktree
@@ -100,6 +101,63 @@ def _save(path, state):
             os.replace(out.name, path)
         finally:
             Path(out.name).unlink(missing_ok=True)
+
+
+def _handoff(path, state):
+    # Only the hook may persist turn identity and the retry latch in the
+    # profile. Sandbox commands can exchange counts via the private tmp slot.
+    key = hashlib.sha256(
+        os.fsencode(path.resolve()) + b"\0" + state["turn"].encode() + str(state["started"]).encode()
+    ).hexdigest()
+    return Path("/tmp") / f"dinostack-continuation-{os.getuid()}" / (key + ".json")
+
+
+def _private_file(path):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError
+    return info
+
+
+def _counts(path, state, write=False):
+    slot = _handoff(path, state)
+    try:
+        with _lock(slot, create=write):
+            try:
+                _private_file(slot)
+            except FileNotFoundError:
+                if not write:
+                    return
+            if write:
+                _save(slot, {"key": slot.stem, "runnable": state["runnable"], "blocked": state["blocked"]})
+                return
+            counts = json.loads(_file(slot.parent, slot.name, 256))
+            if (
+                not isinstance(counts, dict)
+                or set(counts) != {"key", "runnable", "blocked"}
+                or counts["key"] != slot.stem
+                or any(type(counts[k]) is not int or not 0 <= counts[k] <= 1000 for k in ("runnable", "blocked"))
+            ):
+                raise ValueError
+            state.update(tracked=True, runnable=counts["runnable"], blocked=counts["blocked"])
+    except FileNotFoundError:
+        if write:
+            raise
+
+
+def _discard(path, state):
+    slot = _handoff(path, state)
+    with contextlib.suppress(OSError, ValueError), _lock(slot):
+        with contextlib.suppress(FileNotFoundError):
+            _private_file(slot)
+            slot.unlink()
+        # A previous hook may have exited between committing and removing counts.
+        with os.scandir(slot.parent) as entries:
+            for entry in islice(entries, 32):
+                if re.fullmatch(r"[a-f0-9]{64}\.json", entry.name):
+                    old = Path(entry.path)
+                    if time.time() - _private_file(old).st_mtime >= TTL:
+                        old.unlink()
 
 
 def _read(path):
@@ -258,13 +316,23 @@ def hook(action, event):
         if action == "submit":
             if state and state["turn"] == turn:
                 return {}
-            state = _submit(state, turn, event.get("prompt"))
+            previous = state
+            if previous and previous["active"]:
+                try:
+                    _counts(path, previous)
+                except ERRORS:
+                    previous = None
+            state = _submit(previous, turn, event.get("prompt"))
             _save(path, state)
+            if previous:
+                _discard(path, previous)
             if state["active"]:
                 return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": INSTRUCTION}}
             return {}
         if not state or state["turn"] != turn or state["observation"] != "submitted":
             return {}
+        if state["active"]:
+            _counts(path, state)
         block = (
             event.get("stop_hook_active") is False
             and state["active"]
@@ -272,6 +340,7 @@ def hook(action, event):
         )
         state["observation"] = "block_requested" if block else "stopped"
         _save(path, state)
+        _discard(path, state)
         return {"decision": "block", "reason": REASON} if block else {}
 
 
@@ -297,7 +366,9 @@ def cli():
                 if not state["active"]:
                     raise ValueError
                 state.update(tracked=True, runnable=getattr(args, "runnable", 0), blocked=getattr(args, "blocked", 0))
-                _save(path, state)
+                _counts(path, state, write=True)
+            elif state["active"]:
+                _counts(path, state)
             print(json.dumps({key: state[key] for key in ("active", "tracked", "runnable", "blocked", "observation")}))
             return 0
     except (*ERRORS, ImportError):

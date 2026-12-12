@@ -61,10 +61,19 @@ ds-continuation done
 Run these commands in the original session and worktree. They use
 `CODEX_THREAD_ID` or `CODEX_SESSION_ID`. Never invent an ID or increase
 permissions to write state. If tracking is unavailable, keep the remaining
-work in context. The guard stores counts and turn metadata in the selected
-profile's `dinostack-continuation/` directory. It ignores stale state after
-24 hours. It does not store the prompt or reply. The separate continuity
-writer may still record the last assistant message.
+work in context.
+
+The hooks keep the turn identity, retry limit and last recorded counts in
+the selected profile's `dinostack-continuation/` directory. In a workspace-write
+sandbox the CLI needs read access to this profile and write access to
+`/tmp/dinostack-continuation-<uid>/`, a private directory owned by the current
+user. It hands off only counts and a hash bound to the profile, worktree,
+session and turn. The hook consumes the handoff on Stop or the next prompt.
+It ignores state older than 24 hours and cleans up stale handoffs on a
+best-effort basis. A sandbox that denies temporary writes may return
+`unavailable`. Leave the sandbox intact. The guard does not store prompt or
+reply text. The separate continuity writer may still record the last
+assistant message.
 
 ## Limits and rollback
 

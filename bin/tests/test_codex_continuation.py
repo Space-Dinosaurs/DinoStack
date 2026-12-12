@@ -1,5 +1,6 @@
 """Run the Codex guard as separate processes with disposable private profiles."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -309,3 +310,87 @@ def test_fresh_submit_recovers_only_regular_state(project):
 def test_negated_pause_continues(project, negative):
     assert submit("Create a report then verify it. " + negative)
     assert stop("First step done.")["decision"] == "block"
+
+
+def slot_for(profile):
+    [path] = profile.glob("*.json")
+    state = json.loads(path.read_text())
+    key = hashlib.sha256(
+        os.fsencode(path.resolve()) + b"\0" + state["turn"].encode() + str(state["started"]).encode()
+    ).hexdigest()
+    return Path("/tmp") / f"dinostack-continuation-{os.getuid()}" / (key + ".json")
+
+
+def test_sandbox_handoff_never_changes_profile(project):
+    submit()
+    [path] = project.glob("*.json")
+    before = path.read_bytes()
+    slot = slot_for(project)
+    track(2, 1)
+    assert path.read_bytes() == before
+    assert slot.stat().st_mode & 0o077 == 0
+    assert slot.parent.stat().st_mode & 0o077 == 0
+    assert json.loads(slot.read_text()) == {"key": slot.stem, "runnable": 2, "blocked": 1}
+    assert cli("status")["blocked"] == 1
+    assert stop("Release blocked.")["decision"] == "block"
+    assert not slot.exists()
+    assert cli("status")["runnable"] == 2
+    latched = path.read_bytes()
+    cli("done")
+    assert path.read_bytes() == latched
+    assert cli("status")["runnable"] == 0
+    assert stop() == {}
+    submit("Continue.", turn_id="continued")
+    assert cli("status")["runnable"] == 0
+    assert not slot.exists()
+
+
+def test_cross_turn_handoff_and_cancel(project):
+    submit()
+    track()
+    old = slot_for(project)
+    data = old.read_bytes()
+    submit("Cancel.", turn_id="cancel")
+    assert not old.exists()
+    assert cli("status")["runnable"] == 0
+    submit("Continue.", turn_id="other")
+    track(0, 1)
+    new = slot_for(project)
+    assert old != new
+    try:
+        new.write_bytes(data)
+        assert stop("Waiting for approval.", turn_id="other") == {}
+    finally:
+        new.unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("damage", ["symlink", "hardlink", "permissions", "partial", "invalid", "expired"])
+def test_untrusted_count_handoff(project, damage):
+    submit()
+    track(1, 1)
+    slot = slot_for(project)
+    target = Path.cwd() / "other"
+    try:
+        if damage == "symlink":
+            slot.rename(target)
+            slot.symlink_to(target)
+        elif damage == "hardlink":
+            os.link(slot, target)
+        elif damage == "permissions":
+            slot.chmod(0o644)
+        elif damage == "partial":
+            slot.write_text("{")
+        elif damage == "invalid":
+            slot.write_text(json.dumps({"key": slot.stem, "runnable": True, "blocked": 1}))
+        else:
+            [path] = project.glob("*.json")
+            state = json.loads(path.read_text())
+            state["started"] -= 86500
+            path.write_text(json.dumps(state))
+        assert stop("Waiting for approval.") == {}
+        if damage in ("symlink", "hardlink", "permissions", "expired"):
+            before = slot.read_bytes()
+            result = subprocess.run([str(CLI), "done"], capture_output=True, timeout=8)
+            assert result.returncode == 1 and slot.read_bytes() == before
+    finally:
+        slot.unlink(missing_ok=True)
