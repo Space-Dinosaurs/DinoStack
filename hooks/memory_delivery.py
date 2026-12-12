@@ -41,12 +41,22 @@ def _block(adapter: str, created: bool) -> bytes:
 def _read(root: Path, adapter: str) -> tuple[Path, bytes, str]:
     if adapter not in ADAPTERS:
         raise ValueError
-    target = root / TARGETS.get(adapter, "AGENTS.md")
-    for parent in target.parents:
-        if parent == root:
-            break
-        if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
+    relative = Path(TARGETS.get(adapter, "AGENTS.md"))
+    target = root / relative
+    parent = root
+    for part in relative.parts[:-1]:
+        parent /= part
+        try:
+            info = parent.lstat()
+        except FileNotFoundError:
+            return target, b"", "absent"
+        if not stat.S_ISDIR(info.st_mode):
             raise ValueError
+        try:
+            (parent / ".git").lstat()
+        except FileNotFoundError:
+            continue
+        raise ValueError  # Nested worktree, submodule or unexpected Git marker.
     try:
         info = target.lstat()
     except FileNotFoundError:
@@ -133,11 +143,10 @@ def main() -> int:
                 if instruction:
                     print(instruction)
             return 0
-        enable = (
-            not count
-            and args.action != "remove"
-            and any(mode in ("lookup", "missing") for mode in discovery_status(root, adapter).values())
-        )
+        modes = set() if args.action == "remove" else set(discovery_status(root, adapter).values())
+        if "invalid" in modes:
+            parser.error("invalid memory configuration, leaving project instructions unchanged")
+        enable = not count and bool(modes & {"lookup", "missing"})
         change = "none" if enable == (state == "active") else ("add" if enable else "remove")
         applied = args.action in ("sync", "remove") and args.write and change != "none"
         if applied:

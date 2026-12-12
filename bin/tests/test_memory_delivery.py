@@ -90,7 +90,7 @@ def test_preserve_existing_and_other_adapters(delivery):
     assert invoke("lookup", "pi") == "search pi"
     invoke("remove", "pi")
     assert path.read_bytes() == original
-    for mode in ("off", "external", "conflict", "invalid"):
+    for mode in ("off", "external", "conflict"):
         assert invoke("sync", mode=mode)["change"] == "none"
 
 
@@ -166,3 +166,41 @@ def test_shared_rollback_preserves_file_existence(delivery):
         assert invoke("lookup", "pi") == "search pi"
         invoke("remove", "pi")
         assert path.exists() == existed
+
+
+@pytest.mark.parametrize("native", [0, 1])
+def test_invalid_config_never_removes_fallback(delivery, native):
+    root, invoke = delivery
+    path = root / "AGENTS.md"
+    invoke("sync")
+    original = path.read_bytes()
+    invoke("sync", mode="invalid", native=native, error=True)
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "adapter,boundary,target",
+    [
+        ("copilot", ".github", ".github/copilot-instructions.md"),
+        ("cursor", ".cursor", ".cursor/rules/dinostack-memory.mdc"),
+        ("cursor", ".cursor/rules", ".cursor/rules/dinostack-memory.mdc"),
+        ("kimi", ".kimi-code", ".kimi-code/AGENTS.md"),
+    ],
+)
+def test_nested_project_boundaries(delivery, adapter, boundary, target):
+    root, invoke = delivery
+    marker = root / boundary / ".git"
+    marker.mkdir(parents=True)
+    invoke("sync", adapter, error=True)
+    assert not (root / target).exists()
+    marker.rmdir()
+    invoke("sync", adapter)
+    original = (root / target).read_bytes()
+    marker.write_text("gitdir: elsewhere\n")
+    for action in ("lookup", "status", "sync", "remove"):
+        invoke(action, adapter, mode="off" if action == "sync" else "lookup", error=True)
+        assert (root / target).read_bytes() == original
+    marker.unlink()
+    marker.symlink_to("missing")
+    invoke("remove", adapter, error=True)
+    assert (root / target).read_bytes() == original
