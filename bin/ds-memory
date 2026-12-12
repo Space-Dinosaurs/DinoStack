@@ -11,6 +11,11 @@ Public API: ds-memory query [keyword] [--since YYYY-MM-DD]
                       [--topic topic] [--max-items N] [--max-chars N]
             ds-memory turns --last N   (N must be <= 200)
 
+            ds-memory search [--adapter NAME] [--offset N] "topic synonyms"
+            ds-memory read [--adapter NAME] [--offset N] HANDLE
+            Discovery via hooks/memory_discovery.py returns paginated JSON.
+            Missing or ambiguous ownership returns status unavailable.
+
 Retrieval caps: query output is bounded per source to at most 20 matched
                items and 8000 rendered characters by default. When a cap
                bites, a non-silent "... truncated:" marker line is appended
@@ -50,6 +55,7 @@ import re
 import sys
 from datetime import date, datetime
 from pathlib import Path
+
 
 def _load_repo_root():
     """Best-effort dynamic import of hooks/lib/repo_root.py (mirrors the
@@ -485,7 +491,6 @@ def cmd_query(args: argparse.Namespace) -> int:
     max_chars: int = args.max_chars
 
     outputs: list[str] = []
-    has_error = False
 
     sources = []
     if source is None or source == "events.jsonl":
@@ -507,7 +512,6 @@ def cmd_query(args: argparse.Namespace) -> int:
         )
         if err:
             print(err, file=sys.stderr)
-            has_error = True
         elif results:
             block, marker = _cap_source(
                 results, _format_events, max_items=max_items, max_chars=max_chars
@@ -518,7 +522,6 @@ def cmd_query(args: argparse.Namespace) -> int:
         results, err = _read_memory(MEMORY_PATHS, keyword=keyword, topic=topic)
         if err:
             print(err, file=sys.stderr)
-            has_error = True
         elif results:
             block, marker = _cap_source(
                 results, _format_memory, max_items=max_items, max_chars=max_chars
@@ -529,7 +532,6 @@ def cmd_query(args: argparse.Namespace) -> int:
         results, err = _read_context(CONTEXT_PATH, keyword=keyword, last=last)
         if err:
             print(err, file=sys.stderr)
-            has_error = True
         elif results:
             block, marker = _cap_source(
                 results, _format_context, max_items=max_items, max_chars=max_chars
@@ -615,7 +617,28 @@ def main(argv: list[str]) -> int:
         help=f"Number of recent turns to show (max {MAX_TURNS_CEILING})",
     )
 
+    for command, help_text in (("search", "Search opted-in project memory by topic"),
+                               ("read", "Read an indexed note by its search handle")):
+        discovery = subparsers.add_parser(command, help=help_text)
+        discovery.add_argument("value", metavar="TERMS" if command == "search" else "HANDLE")
+        discovery.add_argument("--adapter", help="Required with multiple lookup adapters")
+        discovery.add_argument("--offset", type=int, default=0, help="Previous next_offset")
+
     args = parser.parse_args(argv[1:])
+    if args.command in ("search", "read"):
+        import importlib.util
+        path = Path(__file__).resolve().parents[1] / "hooks" / "memory_discovery.py"
+        try:
+            spec = importlib.util.spec_from_file_location("memory_discovery", path)
+            if spec is None or spec.loader is None:
+                raise ImportError
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            result = module.lookup(args)
+        except (ImportError, OSError):
+            result = {"status": "unavailable", "next_offset": None}
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
     if args.command == "query":
         return cmd_query(args)
     if args.command == "turns":
