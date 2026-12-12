@@ -1,0 +1,396 @@
+"""Run the Codex guard as separate processes with disposable private profiles."""
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+HOOK = ROOT / "hooks/codex_continuation.py"
+CLI = ROOT / "bin/ds-continuation"
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    for name in list(os.environ):
+        if name.startswith(("CODEX_", "GIT_")) or name in ("AGENTIC_CONFIG_DIR", "AE_ABDICATION_GUARD_DISABLE"):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_THREAD_ID", "test-session")
+    (tmp_path / ".codex").mkdir(mode=0o700)
+    repo = tmp_path / "project"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    subprocess.run(["git", "init", "-q"], check=True)
+    Path(".agentic").mkdir()
+    Path(".agentic/config.json").write_text('{"abdication_guard_enabled":true}')
+    return tmp_path / ".codex" / "dinostack-continuation"
+
+
+def event(action, **kwargs):
+    data = dict(
+        session_id="test-session",
+        turn_id="test-turn",
+        cwd=os.getcwd(),
+        hook_event_name="Stop" if action == "stop" else "UserPromptSubmit",
+    )
+    data.update(kwargs)
+    proc = subprocess.run(
+        [sys.executable, str(HOOK), action],
+        text=True,
+        capture_output=True,
+        timeout=8,
+        input=json.dumps(data),
+        check=True,
+    )
+    assert proc.stderr == ""
+    return json.loads(proc.stdout)
+
+
+def submit(prompt="Commit locally, then run private-checks and open a PR.", **kwargs):
+    return event("submit", prompt=prompt, **kwargs)
+
+
+def stop(message="Committed locally.", active=False, **kwargs):
+    return event("stop", last_assistant_message=message, stop_hook_active=active, **kwargs)
+
+
+def cli(*args):
+    proc = subprocess.run([str(CLI), *args], text=True, capture_output=True, timeout=8, check=True)
+    return json.loads(proc.stdout)
+
+
+def track(runnable=1, blocked=0):
+    return cli("set", "--runnable", str(runnable), "--blocked", str(blocked))
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Committed locally.",
+        "Committed `abcdef123`.",
+        "Tests pending.",
+        "I’m working on it.",
+        "I can continue if you want.",
+        "Side task complete.",
+        "Tooling updated.",
+        "Status: committed locally.",
+        "Still working.",
+        "I'll run the tests next.",
+    ],
+)
+def test_evidence_without_cli(project, message):
+    assert submit()["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
+    assert stop(message)["decision"] == "block"
+    assert cli("status")["observation"] == "block_requested"
+    assert stop() == {}
+    assert submit() == {}
+    assert stop() == {}
+
+
+@pytest.mark.parametrize(
+    "prompt,message",
+    [
+        ("What's the status?", "Committed locally."),
+        ("Please commit locally.", "Committed locally."),
+        ("Fix the issue and commit locally.", "Committed locally."),
+        ("Please update the tooling and stop after that.", "Tooling updated."),
+        ("Pause and wait for me.", "Working on it."),
+        ("Please review and test.", "I'm blocked on credentials. Tests pending."),
+        ("Run tests and push.", "Tests passed. Pushed the commit."),
+        ("Run tests and push.", "All steps complete. I'll check optional extras later."),
+        ("Run tests and push.", "I need your approval. I'll push next."),
+        ("Run tests and push.", None),
+    ],
+)
+def test_no_false_block(project, prompt, message):
+    submit(prompt)
+    assert stop(message) == {}
+
+
+def test_independent_work_and_side_task(project):
+    submit()
+    track(1, 1)
+    assert stop("Release blocked on approval.")["decision"] == "block"
+    submit("Before continuing, update the tool.", turn_id="side")
+    assert cli("status")["runnable"] == 1
+    assert stop("Tooling update finished.", turn_id="side")["decision"] == "block"
+    track(0, 1)
+    submit("Approved, proceed.", turn_id="approved")
+    assert cli("status")["blocked"] == 1
+    track(1, 0)
+    assert stop("Approval received.", turn_id="approved")["decision"] == "block"
+    cli("done")
+    submit("Continue.", turn_id="last")
+    assert stop(turn_id="last") == {}
+
+
+def test_pause_status_and_cancel(project):
+    submit()
+    track()
+    for text in ["Pause.", "Just tell me the status.", "What is the status?"]:
+        assert submit(text, turn_id=text) == {}
+        assert stop(turn_id=text) == {}
+    submit("Resume.", turn_id="resumed")
+    assert cli("status")["runnable"] == 1
+    assert submit("Cancel that.", turn_id="cancel") == {}
+    submit("Go ahead.", turn_id="other")
+    assert cli("status")["runnable"] == 0
+    assert stop(turn_id="other") == {}
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Quota exhausted.",
+        "Out of credits.",
+        "Please approve additional spend.",
+        "Budget reached. Tests pending.",
+        "It would cost $5.",
+        "Paused as requested.",
+    ],
+)
+def test_cost_or_pause_overrides_counts(project, message):
+    submit()
+    track(1, 1)
+    assert stop(message) == {}
+
+
+def test_scope_and_privacy(project, tmp_path, monkeypatch):
+    assert stop() == {}
+    assert submit(agent_id="child") == {}
+    assert submit(turn_id=None) == {}
+    assert submit()
+    for kwargs in (dict(session_id="other"), dict(turn_id="other"), dict(agent_id="child"), dict(cwd="/")):
+        assert stop(**kwargs) == {}
+    sibling = tmp_path / "sibling"
+    subprocess.run(["git", "init", "-q", str(sibling)], check=True)
+    (sibling / ".agentic").mkdir()
+    (sibling / ".agentic/config.json").write_text(Path(".agentic/config.json").read_text())
+    assert stop(cwd=str(sibling)) == {}
+    monkeypatch.setenv("AGENTIC_CONFIG_DIR", str(tmp_path))
+    assert stop() == {}
+    monkeypatch.delenv("AGENTIC_CONFIG_DIR")
+    assert stop("private-output, tests pending.")["decision"] == "block"
+    [state] = project.glob("*.json")
+    for secret in ["test-turn", "test-session", "private-checks", "private-output", str(tmp_path)]:
+        assert secret not in state.name + state.read_text()
+    assert state.stat().st_mode & 0o077 == 0
+
+
+def test_concurrent_and_retry_limits(project):
+    submit()
+    with ThreadPoolExecutor(4) as pool:
+        replies = list(pool.map(lambda _: stop(), range(4)))
+    assert sum(reply.get("decision") == "block" for reply in replies) == 1
+    submit(turn_id="retry")
+    assert stop(active=True, turn_id="retry") == {}
+    assert stop(turn_id="retry") == {}
+
+
+def test_invalid_state_and_expiry(project):
+    submit()
+    [state] = project.glob("*.json")
+    data = json.loads(state.read_text())
+    data["started"] -= 86500
+    state.write_text(json.dumps(data))
+    assert stop() == {}
+    state.write_text("{")
+    assert stop() == {}
+    state.unlink()
+    state.symlink_to(Path.cwd() / ".agentic/config.json")
+    assert submit() == {}
+    assert stop() == {}
+
+
+def test_activation(project, tmp_path, monkeypatch):
+    config = Path(".agentic/config.json")
+    for raw in ("{}", "null", "{", '{"abdication_guard_enabled":1}', '{"abdication_guard_enabled":"true"}'):
+        config.write_text(raw)
+        assert submit() == {}
+    config.write_text('{"abdication_guard_enabled":true}')
+    monkeypatch.setenv("AE_ABDICATION_GUARD_DISABLE", "1")
+    assert submit() == {}
+    monkeypatch.delenv("AE_ABDICATION_GUARD_DISABLE")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    (tmp_path / ".codex/agentic-engineering.json").write_text('{"mode":"opt-in"}')
+    assert submit() == {}
+    assert not project.exists()
+    Path("AGENTS.md").write_text("agentic-engineering: opt-in\n")
+    assert submit()
+    Path("AGENTS.md").write_text("agentic-engineering: opt-out\n")
+    assert stop() == {}
+
+
+def test_explicit_completion_or_missing_approval_overrules_stale_counts(project):
+    submit()
+    track()
+    assert stop("Done.") == {}
+    submit(turn_id="second")
+    track()
+    assert stop("Please approve before I can continue.", turn_id="second") == {}
+
+
+def test_only_blocked_steps_and_done(project):
+    submit()
+    track(0, 2)
+    assert stop("Still working.") == {}
+    submit(turn_id="second")
+    cli("done")
+    assert stop("Tests pending.", turn_id="second") == {}
+
+
+@pytest.mark.parametrize("prior_counts", [False, True])
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Create a report, then wait for approval before continuing.",
+        "Fix it and then stop.",
+        "Fix it and wait for permission.",
+        "Please update the tool, then stop here.",
+    ],
+)
+def test_explicit_wait_or_stop_trumps_prior_counts(project, prompt, prior_counts):
+    if prior_counts:
+        submit()
+        track(1, 1)
+    assert submit(prompt, turn_id="new") == {}
+    assert stop("First step done.", turn_id="new") == {}
+
+
+@pytest.mark.parametrize("counts", [None, (1, 0), (1, 1)])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "I’ll run the tests when you approve.",
+        "I'll run the tests once I have your approval.",
+        "No tests pending.",
+        "No work left.",
+        "There are no remaining tasks.",
+        "No tests are still pending.",
+    ],
+)
+def test_explicit_gate_or_negative_progress(project, counts, reply):
+    submit()
+    if counts:
+        track(*counts)
+    assert stop(reply) == {}
+
+
+def test_remaining_positive_evidence(project):
+    submit()
+    assert stop("No tests pending. Verification pending.")["decision"] == "block"
+    submit(turn_id="independent")
+    track(1, 1)
+    assert stop("Release blocked on approval. Independent tests pending.", turn_id="independent")["decision"] == "block"
+
+
+def test_fresh_submit_recovers_only_regular_state(project):
+    submit()
+    [state] = project.glob("*.json")
+    state.write_text("{")
+    assert stop() == {}
+    assert state.read_text() == "{"
+    assert submit(turn_id="fresh")
+    assert stop(turn_id="fresh")["decision"] == "block"
+    state.unlink()
+    target = project / "target"
+    target.write_text("{")
+    state.symlink_to(target)
+    assert submit(turn_id="other") == {}
+    assert state.is_symlink() and target.read_text() == "{"
+
+
+@pytest.mark.parametrize("negative", ["Do not stop.", "Don’t stop.", "Don't stop here.", "Never pause."])
+def test_negated_pause_continues(project, negative):
+    assert submit("Create a report then verify it. " + negative)
+    assert stop("First step done.")["decision"] == "block"
+
+
+def slot_for(profile):
+    [path] = profile.glob("*.json")
+    state = json.loads(path.read_text())
+    key = hashlib.sha256(
+        os.fsencode(path.resolve()) + b"\0" + state["turn"].encode() + str(state["started"]).encode()
+    ).hexdigest()
+    return Path("/tmp") / f"dinostack-continuation-{os.getuid()}" / (key + ".json")
+
+
+def test_sandbox_handoff_never_changes_profile(project):
+    submit()
+    [path] = project.glob("*.json")
+    before = path.read_bytes()
+    slot = slot_for(project)
+    track(2, 1)
+    assert path.read_bytes() == before
+    assert slot.stat().st_mode & 0o077 == 0
+    assert slot.parent.stat().st_mode & 0o077 == 0
+    assert json.loads(slot.read_text()) == {"key": slot.stem, "runnable": 2, "blocked": 1}
+    assert cli("status")["blocked"] == 1
+    assert stop("Release blocked.")["decision"] == "block"
+    assert not slot.exists()
+    assert cli("status")["runnable"] == 2
+    latched = path.read_bytes()
+    cli("done")
+    assert path.read_bytes() == latched
+    assert cli("status")["runnable"] == 0
+    assert stop() == {}
+    submit("Continue.", turn_id="continued")
+    assert cli("status")["runnable"] == 0
+    assert not slot.exists()
+
+
+def test_cross_turn_handoff_and_cancel(project):
+    submit()
+    track()
+    old = slot_for(project)
+    data = old.read_bytes()
+    submit("Cancel.", turn_id="cancel")
+    assert not old.exists()
+    assert cli("status")["runnable"] == 0
+    submit("Continue.", turn_id="other")
+    track(0, 1)
+    new = slot_for(project)
+    assert old != new
+    try:
+        new.write_bytes(data)
+        assert stop("Waiting for approval.", turn_id="other") == {}
+    finally:
+        new.unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("damage", ["symlink", "hardlink", "permissions", "partial", "invalid", "expired"])
+def test_untrusted_count_handoff(project, damage):
+    submit()
+    track(1, 1)
+    slot = slot_for(project)
+    target = Path.cwd() / "other"
+    try:
+        if damage == "symlink":
+            slot.rename(target)
+            slot.symlink_to(target)
+        elif damage == "hardlink":
+            os.link(slot, target)
+        elif damage == "permissions":
+            slot.chmod(0o644)
+        elif damage == "partial":
+            slot.write_text("{")
+        elif damage == "invalid":
+            slot.write_text(json.dumps({"key": slot.stem, "runnable": True, "blocked": 1}))
+        else:
+            [path] = project.glob("*.json")
+            state = json.loads(path.read_text())
+            state["started"] -= 86500
+            path.write_text(json.dumps(state))
+        assert stop("Waiting for approval.") == {}
+        if damage in ("symlink", "hardlink", "permissions", "expired"):
+            before = slot.read_bytes()
+            result = subprocess.run([str(CLI), "done"], capture_output=True, timeout=8)
+            assert result.returncode == 1 and slot.read_bytes() == before
+    finally:
+        slot.unlink(missing_ok=True)

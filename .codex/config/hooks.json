@@ -18,6 +18,15 @@
             "statusMessage": "Checking skill auto-load"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$(dirname \"$(dirname \"$(realpath \"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}/hooks.json\")\")\")/hooks/continuation-submit.sh\"",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "Stop": [
@@ -28,6 +37,15 @@
             "command": "node \"$(dirname \"$(dirname \"$(realpath \"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}/hooks.json\")\")\")/hooks/stop-context-codex.js\"",
             "timeout": 10,
             "statusMessage": "Saving session context"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$(dirname \"$(dirname \"$(realpath \"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}/hooks.json\")\")\")/hooks/continuation-stop.sh\"",
+            "timeout": 5
           }
         ]
       }
