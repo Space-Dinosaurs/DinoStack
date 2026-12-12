@@ -31,6 +31,18 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$(dirname \"$(dirname \"$(realpath \"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}/hooks.json\")\")\")/hooks/memory-discovery.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }

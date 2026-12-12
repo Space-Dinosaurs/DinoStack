@@ -798,6 +798,35 @@ upsert_hook(
     "BeforeAgent skill-auto-load-check hook",
 )
 
+# SessionStart is separate from BeforeAgent to avoid a pointer on every turn.
+import shlex
+startup_list = hooks.setdefault("SessionStart", [])
+startup = next((b for b in startup_list if b.get("matcher") == "startup"), None)
+if startup is None:
+    startup = {"matcher": "startup", "hooks": []}
+    startup_list.append(startup)
+# Collapse stale copies across matcher blocks, preserving unrelated handlers.
+discovery_marker = "DINOSTACK_MEMORY_DISCOVERY=gemini "
+for block in list(startup_list):
+    handlers = block.get("hooks", [])
+    kept = [h for h in handlers if discovery_marker not in h.get("command", "")]
+    if len(handlers) != len(kept):
+        if kept or block is startup:
+            block["hooks"] = kept
+        else:
+            startup_list.remove(block)
+discovery_path = shlex.quote(f"{repo_dir}/hooks/memory_discovery.py")
+discovery_cmd = (
+    f"test -f {discovery_path} && DINOSTACK_MEMORY_DISCOVERY=gemini "
+    f"python3 {discovery_path} session-start gemini || exit 0"
+)
+upsert_hook(
+    startup.setdefault("hooks", []),
+    discovery_marker,
+    {"name": "dinostack-memory-discovery", "type": "command", "command": discovery_cmd},
+    "SessionStart project memory discovery",
+)
+
 # ---- SessionEnd hook (context save) ------------------------------------------
 STOP_CMD = f'node "{hooks_dir}/stop-context-gemini.js"'
 

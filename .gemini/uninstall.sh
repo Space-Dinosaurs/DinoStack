@@ -205,6 +205,19 @@ if not ba_list:
     hooks.pop("BeforeAgent", None)
     changed = True
 
+for block in list(hooks.get("SessionStart", [])):
+    entries = block.get("hooks", [])
+    kept = [e for e in entries if "DINOSTACK_MEMORY_DISCOVERY=gemini " not in e.get("command", "")]
+    if len(kept) != len(entries):
+        changed = True
+        if kept:
+            block["hooks"] = kept
+        else:
+            hooks["SessionStart"].remove(block)
+        print("  - Removed SessionStart project memory discovery")
+if hooks.get("SessionStart") == []:
+    del hooks["SessionStart"]
+
 # ---- Remove SessionEnd stop-context entries installed by this adapter ------
 se_list = hooks.get("SessionEnd", [])
 for block in se_list:

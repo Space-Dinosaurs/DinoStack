@@ -14,6 +14,8 @@ Purpose: Inspect global dinostack install health and (with --fix)
          It does NOT extend to install.sh's `--config-dir=<dir>` flag, which
          outranks both env vars and leaves no trace for ds-doctor to read - see
          _config_dir()'s KNOWN LIMIT paragraph.
+         Reports per-adapter memory discovery routing for the current
+         worktree without modifying project settings or testing hook trust.
          Checks that managed symlinks under <config_dir> resolve
          into the canonical repo_dir, that ~/.local/bin/ wrappers exist for
          each bin/{agentic-,ds-}* script (BIN_TOOL_PREFIXES), that ~/.local/bin
@@ -479,6 +481,7 @@ MANAGED_HOOK_BASENAMES: frozenset[str] = frozenset([
     "enforce-worktree-read.py",
     "enforce-worktree-write.py",
     "conductor-overreach-nudge.js",
+    "memory_discovery.py",
     "post-tool-use-capture-nudge.js",
     "reap-agent-browsers.py",
     "session-end-wrap.js",
@@ -957,7 +960,8 @@ def _hook_replacement(cmd: str, repo_dir: Path) -> str | None:
     result = cmd
     changed = False
     for basename in MANAGED_HOOK_BASENAMES:
-        if basename not in cmd:
+        # Discovery uses shell-quoted paths. Only its installer can rewrite them safely.
+        if basename == "memory_discovery.py" or basename not in cmd:
             continue
         for token in cmd.split():
             if basename not in token:
@@ -2618,6 +2622,22 @@ def check_cross_harness(doc: "Doctor") -> None:
 # ---------------------------------------------------------------------------
 
 
+def check_memory_discovery(doc: Doctor) -> None:
+    hooks = Path(__file__).resolve().parent.parent / "hooks"
+    if not (hooks / "memory_doctor.py").is_file():
+        doc.skip("memory_discovery", "unavailable", "missing diagnostic module")
+        return
+    sys.path.insert(0, str(hooks))
+    try:
+        from memory_doctor import check_project
+
+        check_project(doc, Path.cwd())
+    except (ImportError, OSError):
+        doc.warn("memory_discovery", "missing or inaccessible discovery components")
+    finally:
+        sys.path.pop(0)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         prog="ds-doctor",
@@ -2694,6 +2714,7 @@ def main() -> int:
 
     # (f2) DS-54 hooks-snapshot staleness
     check_hooks_snapshot_staleness(doc)
+    check_memory_discovery(doc)
 
     # (f3) installed dinostack output style currency (DS-171 round 4)
     check_output_style_staleness(doc)

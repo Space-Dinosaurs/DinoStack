@@ -68,6 +68,14 @@ that is installer/migration-managed (used by `/ds-migrate-project` as the
 source-of-truth stamp for "has this project been migrated to vN") - do not edit
 it manually.
 
+### Project memory discovery
+
+The optional [`memory_discovery` object](memory-discovery.md) selects an owner
+per harness for root `MEMORY.md` and an independent `.agentic/memory/MEMORY.md`
+index. Add it manually. The default is no new delivery. Each source supports
+`lookup`, `external` or `off`. Existing root imports and custom hooks keep
+their own settings.
+
 ### Behavioral toggles
 
 | Key | Default | Valid | Effect |

@@ -2409,7 +2409,12 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             (profile / "hooks.json").unlink()
             (profile / "hooks.json").symlink_to(snapshot_root / "config/hooks.json")
             snapshot = snapshot_root / "hooks"
-            for script in ["risk-reminder.sh", "skill-auto-load-check.sh", "stop-context-codex.js"]:
+            for script in [
+                "risk-reminder.sh",
+                "skill-auto-load-check.sh",
+                "stop-context-codex.js",
+                "memory-discovery.sh",
+            ]:
                 body = (f'console.log("{index}:{script}");\n' if script.endswith(".js")
                         else f'printf "%s\\n" "{index}:{script}"\n')
                 (snapshot / script).write_text(body)

@@ -6,7 +6,8 @@
  *          shard + rollup) once per session when the user invokes
  *          `/ds-wrap` (`command.executed`), and emits a skill-load instruction
  *          on `session.created` when `skill_auto_load: true` is set in
- *          `~/.config/opencode/agentic-engineering.json`.
+ *          `~/.config/opencode/agentic-engineering.json`. Adds the optional
+ *          memory lookup pointer to the main session's system prompt.
  *
  * Public API: SessionContextPlugin — exported plugin function for OpenCode.
  *
@@ -869,6 +870,43 @@ ${toolsLine}
   }
 
   return {
+    // session.created can race the first request. Resolve ownership against
+    // the actual request and keep the pointer out of the stored conversation.
+    "experimental.chat.system.transform": async (
+      { sessionID }: { sessionID?: string },
+      output: { system: string[] },
+    ) => {
+      if (!sessionID || !directory || !path.isAbsolute(directory)) return;
+      try {
+        const { data: info } = await client.session.get({ path: { id: sessionID } });
+        if (!info || info.id !== sessionID || info.parentID != null ||
+            !info.directory || !path.isAbsolute(info.directory) ||
+            realpathSync(info.directory) !== realpathSync(directory)) return;
+
+        // The installed plugin is a symlink. Never execute a resolver found
+        // relative to the user's project directory.
+        const resolver = path.resolve(
+          path.dirname(realpathSync(import.meta.path)), "../../hooks/memory_discovery.py",
+        );
+        const event = {
+          hook_event_name: "SessionStart", source: "startup",
+          cwd: directory, session_id: sessionID,
+        };
+        const result = Bun.spawnSync({
+          cmd: ["python3", "-B", resolver, "session-start", "opencode"],
+          stdin: Buffer.from(JSON.stringify(event)),
+          stderr: "ignore", timeout: 2000,
+        });
+        if (result.exitCode !== 0) return;
+        const instruction = result.stdout.toString().trim();
+        if (instruction && !output.system.includes(instruction)) {
+          output.system.push(instruction);
+        }
+      } catch {
+        await log("warn", "Memory discovery unavailable");
+      }
+    },
+
     "tool.execute.after": async ({
       tool,
       args,

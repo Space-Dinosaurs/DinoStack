@@ -101,6 +101,61 @@ _cleanup() {
 }
 trap _cleanup EXIT INT TERM
 
+# Exercise the installed command and copied engine against a synthetic project.
+check_memory_discovery() {
+  local adapter="$1" home="$2"
+  if env -u AGENTIC_CONFIG_DIR -u CODEX_HOME HOME="$home" python3 - "$adapter" <<'PY'
+import json, os, subprocess, sys
+from pathlib import Path
+
+adapter = sys.argv[1]
+home = Path.home()
+assert os.access(home / ".local/bin/ds-memory", os.X_OK)
+config = home / ("." + adapter) / ("hooks.json" if adapter == "codex" else "settings.json")
+groups = json.loads(config.read_text())["hooks"]["SessionStart"]
+needle = "memory-discovery.sh" if adapter == "codex" else "DINOSTACK_MEMORY_DISCOVERY="
+[(matcher, cmd)] = [(b["matcher"], h["command"]) for b in groups for h in b["hooks"]
+                    if needle in h.get("command", "")]
+assert matcher == ("*" if adapter == "claude" else "startup")
+[engine] = (home / ".agentic/hooks-snapshot").glob("*/hooks/memory_discovery.py")
+assert engine.is_file() and not engine.is_symlink() and home.resolve() in engine.resolve().parents
+project = home / "project"
+subprocess.run(["git", "init", "-q", project], check=True)
+(project / ".agentic/memory").mkdir(parents=True)
+(project / ".agentic/memory/MEMORY.md").write_text("PRIVATE_CANARY")
+event = {"hook_event_name": "SessionStart", "source": "startup", "cwd": str(project)}
+
+def invoke():
+    return subprocess.check_output(["bash", "-c", cmd], text=True, input=json.dumps(event), cwd=project)
+
+assert invoke() == ""
+(project / ".agentic/config.json").write_text(json.dumps({
+    "memory_discovery": {"version": 1, adapter: {"notes": "lookup"}}
+}))
+context = json.loads(invoke())["hookSpecificOutput"]["additionalContext"]
+assert f"ds-memory search --adapter {adapter}" in context and "PRIVATE_CANARY" not in context
+engine.unlink()
+assert invoke() == ""
+PY
+  then
+    _pass "$adapter: one guarded memory discovery hook forwards stdin and adapter to snapshot"
+  else
+    _fail "$adapter: memory discovery snapshot routing"
+  fi
+}
+
+check_memory_removal() {
+  local adapter="$1" home="$2" settings="$2/.$1/settings.json"
+  if env -u AGENTIC_CONFIG_DIR -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u PI_CODING_AGENT_DIR \
+    HOME="$home" bash "$REPO_DIR/.$adapter/uninstall.sh" < /dev/null > "$home/.uninstall_out" 2>&1 &&
+    ! grep -q "DINOSTACK_MEMORY_DISCOVERY=" "$settings" &&
+    grep -q "/opt/custom/memory_discovery.py" "$settings"; then
+    _pass "$adapter: uninstall removes owned discovery command and keeps custom hook"
+  else
+    _fail "$adapter: memory discovery uninstall"
+  fi
+}
+
 _run_install() {
   local install_sh="$1"
   local fake_home="$2"
@@ -165,6 +220,9 @@ cat > "$HOME_CLAUDE/.claude/settings.json" <<EOF
   "hooks": {
     "SessionStart": [
       {"matcher": "*", "hooks": [
+        {"type": "command", "command": "python3 /opt/custom/memory_discovery.py"},
+        {"type": "command", "command": "DINOSTACK_MEMORY_DISCOVERY=claude python3 /old/helper.py"},
+        {"type": "command", "command": "DINOSTACK_MEMORY_DISCOVERY=claude python3 /stale/helper.py"},
         {"type": "command", "command": "bash $REPO_DIR/hooks/session-start-wrap.sh", "timeout": 5}
       ]}
     ],
@@ -231,6 +289,9 @@ if [[ "$SETTINGS_CLAUDE_1" == "$SETTINGS_CLAUDE_2" ]]; then
 else
   _fail "claude: settings.json changed on re-run (not idempotent)"
 fi
+
+check_memory_discovery claude "$HOME_CLAUDE"
+check_memory_removal claude "$HOME_CLAUDE"
 
 HOME_CLAUDE_UNINSTALL="$TMP_ROOT/home-claude-uninstall"
 mkdir -p "$HOME_CLAUDE_UNINSTALL/.claude"
@@ -310,6 +371,10 @@ mkdir -p "$HOME_GEMINI/.gemini"
 cat > "$HOME_GEMINI/.gemini/settings.json" <<EOF
 {
   "hooks": {
+    "SessionStart": [
+      {"matcher": "startup", "hooks": [{"type": "command", "command": "python3 /opt/custom/memory_discovery.py"}]},
+      {"matcher": "*", "hooks": [{"type": "command", "command": "DINOSTACK_MEMORY_DISCOVERY=gemini python3 /old/helper.py"}]}
+    ],
     "BeforeAgent": [
       {"matcher": "*", "hooks": [
         {"name": "risk-reminder", "type": "command", "command": "bash \"$REPO_DIR/.gemini/hooks/risk-reminder.sh\""},
@@ -380,6 +445,9 @@ else
   _fail "gemini: settings.json changed on re-run (not idempotent)"
 fi
 
+check_memory_discovery gemini "$HOME_GEMINI"
+check_memory_removal gemini "$HOME_GEMINI"
+
 # =============================================================
 # 3. Codex
 # =============================================================
@@ -424,6 +492,8 @@ if [[ "$LINK_CODEX_1" == "$LINK_CODEX_2" ]]; then
 else
   _fail "codex: hooks.json symlink target changed on re-run (not idempotent)"
 fi
+
+check_memory_discovery codex "$HOME_CODEX"
 
 if env -u AGENTIC_CONFIG_DIR -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u PI_CODING_AGENT_DIR \
   HOME="$HOME_CODEX" bash "$REPO_DIR/.codex/uninstall.sh" > "$HOME_CODEX/.uninstall_out" 2>&1; then
