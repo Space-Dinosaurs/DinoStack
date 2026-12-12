@@ -23,6 +23,9 @@ def delivery(tmp_path):
     )
     (tools / "hooks/memory_discovery.py").write_text(
         "import os\n"
+        "from pathlib import Path\n"
+        "ERRORS = (OSError,ValueError)\n"
+        "def worktree(cwd): return Path(cwd) if Path(cwd, '.git').is_dir() else Path(cwd).parent\n"
         "ADAPTERS = 'claude codex kimi gemini opencode cursor copilot hermes omp openclaw pi generic'.split()\n"
         "def discovery_status(root, adapter): return {'root':'off','notes':os.environ['TEST_MODE']}\n"
         "def pointer(root, adapter): return 'search '+adapter if os.environ['TEST_MODE']=='lookup' else ''\n"
@@ -69,6 +72,7 @@ def test_managed_fallback(delivery, adapter, target):
     assert invoke("sync", adapter)["change"] == "none"
     assert invoke("lookup", adapter) == f"search {adapter}"
     assert invoke("lookup", adapter, native=1) == ""
+    assert invoke("status", adapter, native=1)["native_registrations"] == 1
     assert invoke("lookup", adapter, mode="off") == ""
     assert invoke("sync", adapter, native=1)["change"] == "remove"
     assert not path.exists()

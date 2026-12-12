@@ -13,7 +13,7 @@ import stat
 import tempfile
 from pathlib import Path
 
-from memory_discovery import ADAPTERS, discovery_status, pointer
+from memory_discovery import ADAPTERS, ERRORS, discovery_status, pointer, worktree
 
 TARGETS = {
     "claude": "CLAUDE.md",
@@ -111,7 +111,10 @@ def main() -> int:
     args = parser.parse_args()
     root = Path.cwd()
     adapter = args.adapter
-    if (root / ".git").is_symlink() or not ((root / ".git").is_dir() or (root / ".git").is_file()):
+    try:
+        if worktree(str(root)) != root:
+            parser.error("run from the project Git worktree root")
+    except ERRORS:
         parser.error("run from the project Git worktree root")
     try:
         target, previous, state = _read(root, adapter)
@@ -145,6 +148,7 @@ def main() -> int:
                     "adapter": adapter,
                     "target": str(target.relative_to(root)),
                     "fallback": fallback_status(root, adapter),
+                    "native_registrations": count if args.action != "remove" else None,
                     "change": change,
                     "applied": applied,
                 }
