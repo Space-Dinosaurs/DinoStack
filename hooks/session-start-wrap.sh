@@ -37,10 +37,8 @@
 #          Both worktree nudges (g, h) and the sweeps (i, i2) are skipped when the
 #          payload's `source` is `compact`, so compaction does not repeat
 #          them; a missing or unreadable `source` keeps them.
-#          It is the first of the two SessionStart registrations install.sh
-#          makes (the second is hooks/session-start-memory.py); the
-#          version-check script is no longer wired directly - it is invoked
-#          from here.
+#          Claude registers this alongside session-start-memory.py and
+#          memory_discovery.py. Only this wrapper runs the version check.
 # Public API: bash hooks/session-start-wrap.sh
 #             (reads the SessionStart JSON payload on stdin, extracts `cwd`
 #              and `source`;

@@ -1176,11 +1176,11 @@ upsert_hook(
 )
 
 # ---- SessionStart hooks (version notice + deferred-wrap, root MEMORY.md) ----
-# Two SessionStart registrations share the "*" block: session-start-wrap.sh
+# Three SessionStart registrations share the "*" block: session-start-wrap.sh
 # composes the version-check notice with the self-healing .claude-host
 # sentinel and the guarded daemon launch, and session-start-memory.py
 # (registered after it, below) delivers root MEMORY.md to the main session
-# only. Find-or-create; re-running install must NOT duplicate either.
+# only. The independent discovery pointer is gated by project config.
 SESSION_START_CMD = f"bash {hooks_root}/hooks/session-start-wrap.sh"
 
 session_start_list = hooks.setdefault("SessionStart", [])
@@ -1218,6 +1218,30 @@ upsert_hook(
     "session-start-memory.py",
     {"type": "command", "command": SESSION_START_MEMORY_CMD, "timeout": 5},
     "SessionStart main-session MEMORY.md hook",
+)
+
+# A unique marker distinguishes our command from custom memory hooks.
+import shlex
+# Collapse stale copies across matcher blocks, preserving unrelated handlers.
+discovery_marker = "DINOSTACK_MEMORY_DISCOVERY=claude "
+for block in list(session_start_list):
+    handlers = block.get("hooks", [])
+    kept = [h for h in handlers if discovery_marker not in h.get("command", "")]
+    if len(handlers) != len(kept):
+        if kept or block is session_start_star:
+            block["hooks"] = kept
+        else:
+            session_start_list.remove(block)
+discovery_path = shlex.quote(f"{hooks_root}/hooks/memory_discovery.py")
+discovery_cmd = (
+    f"test -f {discovery_path} && DINOSTACK_MEMORY_DISCOVERY=claude "
+    f"python3 {discovery_path} session-start claude || exit 0"
+)
+upsert_hook(
+    session_start_star["hooks"],
+    discovery_marker,
+    {"type": "command", "command": discovery_cmd, "timeout": 5},
+    "SessionStart project memory discovery",
 )
 
 # ---- PreToolUse background-spawn + orchestrator-singularity + tier hooks ----
