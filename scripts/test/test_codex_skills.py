@@ -2408,12 +2408,38 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             shutil.copytree(installed_root, snapshot_root, symlinks=False)
             (profile / "hooks.json").unlink()
             (profile / "hooks.json").symlink_to(snapshot_root / "config/hooks.json")
+            # Exercise the actual wrappers before stubbing each command for the
+            # separate profile-selection assertions below.
+            engine = snapshot_root.parent / "hooks/codex_continuation.py"
+            engine.parent.mkdir()
+            for event, action in (("UserPromptSubmit", "submit"), ("Stop", "stop")):
+                commands = [hook["command"] for block in hook_config["hooks"][event]
+                            for hook in block["hooks"] if f"continuation-{action}.sh" in hook["command"]]
+                self.assertEqual(len(commands), 1)
+                payload = {"hook_event_name": event}
+                echo_stub = 'import json, sys; print(json.dumps([sys.argv[1], json.load(sys.stdin)]))'
+                for stub, expected in (
+                    (None, {}),
+                    ('print("partial"); raise SystemExit(1)', {}),
+                    (echo_stub, [action, payload]),
+                ):
+                    if stub is not None:
+                        engine.write_text(stub)
+                    result = subprocess.run(["bash", "-c", commands[0]], cwd=self.repo, env=install_env,
+                                            input=json.dumps(payload),
+                                            capture_output=True, text=True, timeout=5)
+                    self.assertEqual(0, result.returncode)
+                    self.assertEqual("", result.stderr)
+                    self.assertEqual(expected, json.loads(result.stdout))
+                    engine.unlink(missing_ok=True)
             snapshot = snapshot_root / "hooks"
             for script in [
                 "risk-reminder.sh",
                 "skill-auto-load-check.sh",
                 "stop-context-codex.js",
                 "memory-discovery.sh",
+                "continuation-submit.sh",
+                "continuation-stop.sh",
             ]:
                 body = (f'console.log("{index}:{script}");\n' if script.endswith(".js")
                         else f'printf "%s\\n" "{index}:{script}"\n')
