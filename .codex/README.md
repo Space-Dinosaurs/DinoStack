@@ -198,6 +198,14 @@ approval_policy = "never"
 Use stricter settings for untrusted repositories or prompts. See
 [`docs/codex-permissions.md`](../docs/codex-permissions.md) for details.
 
+## Continuing authorized work
+
+The [Codex continuation guard](../docs/codex-continuation.md) can request one
+additional pass when a turn ends with runnable work. It uses the project's
+`abdication_guard_enabled` opt-in. Check hook registration, snapshot freshness
+and current-session evidence with `ds-doctor`. The existing Stop context writer
+remains independent.
+
 ## Headless conductor lanes
 
 `ds-lane` launches the invoking harness: Codex native `CODEX_THREAD_ID` selects

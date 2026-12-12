@@ -16,6 +16,8 @@ Purpose: Inspect global dinostack install health and (with --fix)
          _config_dir()'s KNOWN LIMIT paragraph.
          Reports per-adapter memory discovery routing for the current
          worktree without modifying project settings or testing hook trust.
+         Reports Codex continuation registration, snapshot freshness and
+         current session hook observations without modifying trust.
          Checks that managed symlinks under <config_dir> resolve
          into the canonical repo_dir, that ~/.local/bin/ wrappers exist for
          each bin/{agentic-,ds-}* script (BIN_TOOL_PREFIXES), that ~/.local/bin
@@ -2622,6 +2624,22 @@ def check_cross_harness(doc: "Doctor") -> None:
 # ---------------------------------------------------------------------------
 
 
+def check_codex_continuation(doc: Doctor) -> None:
+    hooks = Path(__file__).resolve().parent.parent / "hooks"
+    if not (hooks / "codex_guard_doctor.py").is_file():
+        doc.skip("codex_continuation", "unavailable", "missing diagnostic module")
+        return
+    sys.path.insert(0, str(hooks))
+    try:
+        from codex_guard_doctor import check_project
+
+        check_project(doc, Path.cwd())
+    except (ImportError, OSError, ValueError):
+        doc.warn("codex_continuation", "missing or inaccessible guard components")
+    finally:
+        sys.path.pop(0)
+
+
 def check_memory_discovery(doc: Doctor) -> None:
     hooks = Path(__file__).resolve().parent.parent / "hooks"
     if not (hooks / "memory_doctor.py").is_file():
@@ -2715,6 +2733,7 @@ def main() -> int:
     # (f2) DS-54 hooks-snapshot staleness
     check_hooks_snapshot_staleness(doc)
     check_memory_discovery(doc)
+    check_codex_continuation(doc)
 
     # (f3) installed dinostack output style currency (DS-171 round 4)
     check_output_style_staleness(doc)
