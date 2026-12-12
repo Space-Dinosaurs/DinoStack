@@ -191,3 +191,31 @@ def test_nested_checkout_and_other_project(repo, monkeypatch):
     (nested / ".agentic/config.json").unlink()
     assert not hook(repo, cwd=str(nested))
     assert cli(nested, "search", "alpha")["status"] == "unavailable"
+
+
+def test_only_complete_marker_lines_can_override_opt_out(repo):
+    marker = repo / "AGENTS.md"
+    marker.write_bytes(b"agentic-engineering:\r\nopt-in\r\n- agentic-engineering: opt-out\r\n")
+    assert not hook(repo)
+    assert cli(repo, "search", "alpha")["status"] == "unavailable"
+    marker.write_bytes(b"- AGENTIC-ENGINEERING:\topt-in\r\nagentic-engineering: opt-out\r\n")
+    assert hook(repo)
+
+
+@pytest.mark.parametrize("boundary", [".agentic", ".agentic/memory", ".agentic/memory/team"])
+def test_nested_repository_blocks_config_index_and_note_reads(repo, boundary):
+    notes = repo / ".agentic/memory"
+    (notes / "team").mkdir()
+    (notes / "team/private.md").write_text("nested canary")
+    (notes / "MEMORY.md").write_text("[Alpha](team/private.md)")
+    handle = cli(repo, "search", "alpha")["results"][0]["handles"][0]
+    assert cli(repo, "read", handle)["text"] == "nested canary"
+    dotgit = repo / boundary / ".git"
+    for create in (dotgit.mkdir, dotgit.touch):
+        create()
+        assert cli(repo, "read", handle)["status"] == "unavailable"
+        if not boundary.endswith("team"):
+            assert cli(repo, "search", "alpha")["status"] == "unavailable"
+            assert "ds-memory search" not in hook(repo)
+        if dotgit.is_dir():
+            dotgit.rmdir()

@@ -42,7 +42,7 @@ CONFIG_LIMIT = 1024 * 1024
 DATA_LIMIT = 8 * 1024 * 1024
 PAGE = 4000
 ERRORS = (OSError, ValueError, TypeError, RecursionError, subprocess.SubprocessError)
-MARKER = re.compile(r"^\s*(?:-\s+)?agentic-engineering:\s*(opt-in|opt-out)\s*$", re.I | re.M)
+MARKER = re.compile(r"^\s*(?:-\s+)?agentic-engineering:\s*(opt-in|opt-out)\s*$", re.I)
 
 
 def worktree(cwd):
@@ -124,9 +124,10 @@ def _settings(root):
 def _active(root, adapter):
     # Snapshot hooks cannot import bin/ds-status. Mirror its first-marker rule
     # without following imports outside this worktree.
-    marker = MARKER.search(_optional(root, "AGENTS.md"))
-    if marker:
-        return marker.group(1).lower() == "opt-in"
+    for line in _optional(root, "AGENTS.md").splitlines():
+        marker = MARKER.fullmatch(line)
+        if marker:
+            return marker.group(1).lower() == "opt-in"
     directory = Path.home() / ".claude"
     if adapter == "codex":
         directory = Path(os.getenv("AGENTIC_CONFIG_DIR") or os.getenv("CODEX_HOME") or directory)
