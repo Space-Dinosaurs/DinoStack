@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""Purpose: Report runnable and blocked counts for the current Codex directive.
+Public API: set --runnable N --blocked M, done, status.
+Upstream deps: hooks/codex_continuation.py and the active Codex session.
+Downstream consumers: Codex main sessions.
+Failure modes: Exit 1 if private state is unavailable, 2 on invalid arguments.
+Performance: One bounded local state transaction.
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks"))
+from codex_continuation import cli  # noqa: E402
+
+raise SystemExit(cli())
