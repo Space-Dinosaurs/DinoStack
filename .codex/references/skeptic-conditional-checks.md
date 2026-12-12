@@ -1,0 +1,1 @@
+../../content/references/skeptic-conditional-checks.md
