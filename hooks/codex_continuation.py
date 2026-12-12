@@ -135,7 +135,8 @@ COST = re.compile(
     r"\b(?:budget|quota|costs?|credits?|billing|payment|spend(?:ing)?|rate limit|usage limit|paid)\b|\$\d"
 )
 PAUSE = re.compile(
-    r"\b(?:pause|cancel|hold off|wait for (?:me|my)|stop (?:now|here|after|once|working)|"
+    r"\b(?:pause|cancel|hold off|wait (?:for|until) (?:me|my|you|approval|permission|confirmation|authorization)|"
+    r"stop(?=[.!?,;]|$)|stop (?:now|here|after|once|working)|"
     r"do not (?:continue|proceed)|don't (?:continue|proceed)|status (?:only|update)|"
     r"just (?:report|tell|explain)|no (?:changes|further work)|stop there|do not act|opt out)\b|^(?:stop|wait|status)[.!? ]*$"
 )
@@ -154,6 +155,14 @@ BLOCKER = re.compile(
     r"waiting (?:for|on)|permission denied|credentials?|approval required|awaiting approval|please (?:approve|confirm)|"
     r"need (?:your |an? )?(?:approval|permission|input|access|decision|confirmation)|"
     r"requires? (?:your |an? )?(?:approval|permission|payment|access|confirmation))\b"
+)
+CONDITIONAL_APPROVAL = re.compile(
+    r"\b(?:when|once|after|if|until) (?:you (?:approve|confirm|authorize|give permission)|"
+    r"(?:i (?:get|have|receive) )?(?:your )?(?:approval|permission|confirmation|authorization))\b"
+)
+NEGATIVE_PROGRESS = re.compile(
+    r"\bno (?:more |further )?(?:work|tests?|verification|steps?|tasks?|implementation) "
+    r"(?:(?:is|are) )?(?:still )?(?:pending|remain(?:s|ing)?|left|unfinished)\b"
 )
 COMPLETE = re.compile(
     r"\b(?:all (?:requested )?(?:work|steps|tasks) (?:are |is )?(?:done|complete|completed)|"
@@ -180,10 +189,12 @@ def _submit(previous, turn, prompt):
         raise ValueError
     text = prompt.strip().casefold().replace("’", "'")
     resume = RESUME.search(text) or SIDE.search(text)
+    boundaries = re.sub(r"\b(?:do not|don't|never) (?:stop|pause|cancel)\b", "", text)
     active = bool(
-        (resume or REQUEST.search(text)) and not (PAUSE.search(text) or CANCEL.search(text) or COST.search(text))
+        (resume or REQUEST.search(text))
+        and not (PAUSE.search(boundaries) or CANCEL.search(boundaries) or COST.search(text))
     )
-    carry = bool(previous and not CANCEL.search(text) and (resume or not active))
+    carry = bool(previous and not CANCEL.search(boundaries) and (resume or not active))
     state = dict(
         turn=turn,
         started=int(time.time()),
@@ -205,6 +216,11 @@ def _unfinished(state, message):
     if not isinstance(message, str) or not message.strip() or len(message) > 8192:
         return False
     text = message.strip().casefold().replace("’", "'").replace("`", "")
+    if CONDITIONAL_APPROVAL.search(text):
+        return False
+    text, negatives = NEGATIVE_PROGRESS.subn("", text)
+    if negatives and not PENDING.search(text):
+        return False
     if COMPLETE.search(text) or COST.search(text) or re.search(r"\b(?:paused|cancelled|canceled|aborted)\b", text):
         return False
     if state["tracked"]:
@@ -232,7 +248,13 @@ def hook(action, event):
         return {}
     path = _path(root, event["session_id"])
     with _lock(path, create=action == "submit"):
-        state = _read(path)
+        try:
+            state = _read(path)
+        except (ValueError, RecursionError):
+            info = path.lstat()
+            if action != "submit" or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+                raise
+            state = None
         if action == "submit":
             if state and state["turn"] == turn:
                 return {}

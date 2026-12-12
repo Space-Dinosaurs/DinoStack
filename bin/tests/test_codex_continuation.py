@@ -242,3 +242,70 @@ def test_only_blocked_steps_and_done(project):
     submit(turn_id="second")
     cli("done")
     assert stop("Tests pending.", turn_id="second") == {}
+
+
+@pytest.mark.parametrize("prior_counts", [False, True])
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Create a report, then wait for approval before continuing.",
+        "Fix it and then stop.",
+        "Fix it and wait for permission.",
+        "Please update the tool, then stop here.",
+    ],
+)
+def test_explicit_wait_or_stop_trumps_prior_counts(project, prompt, prior_counts):
+    if prior_counts:
+        submit()
+        track(1, 1)
+    assert submit(prompt, turn_id="new") == {}
+    assert stop("First step done.", turn_id="new") == {}
+
+
+@pytest.mark.parametrize("counts", [None, (1, 0), (1, 1)])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "I’ll run the tests when you approve.",
+        "I'll run the tests once I have your approval.",
+        "No tests pending.",
+        "No work left.",
+        "There are no remaining tasks.",
+        "No tests are still pending.",
+    ],
+)
+def test_explicit_gate_or_negative_progress(project, counts, reply):
+    submit()
+    if counts:
+        track(*counts)
+    assert stop(reply) == {}
+
+
+def test_remaining_positive_evidence(project):
+    submit()
+    assert stop("No tests pending. Verification pending.")["decision"] == "block"
+    submit(turn_id="independent")
+    track(1, 1)
+    assert stop("Release blocked on approval. Independent tests pending.", turn_id="independent")["decision"] == "block"
+
+
+def test_fresh_submit_recovers_only_regular_state(project):
+    submit()
+    [state] = project.glob("*.json")
+    state.write_text("{")
+    assert stop() == {}
+    assert state.read_text() == "{"
+    assert submit(turn_id="fresh")
+    assert stop(turn_id="fresh")["decision"] == "block"
+    state.unlink()
+    target = project / "target"
+    target.write_text("{")
+    state.symlink_to(target)
+    assert submit(turn_id="other") == {}
+    assert state.is_symlink() and target.read_text() == "{"
+
+
+@pytest.mark.parametrize("negative", ["Do not stop.", "Don’t stop.", "Don't stop here.", "Never pause."])
+def test_negated_pause_continues(project, negative):
+    assert submit("Create a report then verify it. " + negative)
+    assert stop("First step done.")["decision"] == "block"
