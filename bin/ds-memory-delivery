@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Purpose: manage opt-in project memory discovery instructions.
+Public API: status|sync|remove|lookup --adapter NAME [--write].
+Upstream deps: hooks/memory_delivery.py and shared memory discovery.
+Downstream consumers: project operators and instruction-only harnesses.
+Failure modes: unsafe or ambiguous delivery exits 2 without writing.
+Performance: bounded project instruction read, writes only on explicit request.
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks"))
+from memory_delivery import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main())
