@@ -36,6 +36,7 @@ with tempfile.TemporaryDirectory(prefix="codex path's ") as temp:
                PATH=str(tools) + os.pathsep + os.environ["PATH"])
 
     def probe(expected):
+        guards = set()
         seen = {key: set() for key in scripts}
         for event, groups in events.items():
             for group in groups:
@@ -48,10 +49,20 @@ with tempfile.TemporaryDirectory(prefix="codex path's ") as temp:
                         assert script.parent == expected and script.is_file() and os.access(script, os.X_OK), script
                         assert script.name not in seen[event]
                         seen[event].add(script.name)
+                        interpreter = "node" if script.suffix == ".js" else "bash"
+                        command = hook["command"]
+                        if script.name == "skill-auto-load-check.sh":
+                            # Only the shared skill check is a relative symlink.
+                            command = command.replace(
+                                '{ [ "$(realpath "$s")" = "$s" ] || [ "$(realpath "$s")" = "$r/hooks/skill-auto-load-check.sh" ]; }',
+                                '[ "$(realpath "$s")" = "$s" ]',
+                            )
+                        guards.add(command.replace(script.name, "SCRIPT").replace(f"exec {interpreter}", "exec RUN"))
                     else:
                         assert not result.stdout and ".codex/install.sh" in result.stderr, result
         if expected:
             assert seen == scripts, seen
+            assert len(guards) == 1, "Codex hook resolution guards diverged"
 
     link.symlink_to(config)
     probe(repo / ".codex/hooks")

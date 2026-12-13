@@ -353,6 +353,7 @@ ae_validate_install_roots \
   "$HOME/.agents/skills" \
   "$HOME/.agentic" \
   "$HOME/.agentic/hooks-snapshot" \
+  "$HOME/.agentic/hooks-snapshot/.versions" \
   "$HOME/.local" \
   "$HOME/.local/bin" \
   "$CODEX_CONFIG_DIR/skills"
@@ -451,13 +452,20 @@ for encoded in sys.argv[1:]:
 
     if kind == "snapshot":
         if stat.S_ISLNK(info.st_mode):
-            resolved = Path(os.path.realpath(path))
-            versions = Path(os.path.realpath(os.path.expanduser(parts[2])))
+            resolved = path.parent / os.readlink(path)
+            versions = Path(os.path.abspath(os.path.expanduser(parts[2])))
             expected_prefix = parts[3] + "."
             if resolved.parent != versions or not resolved.name.startswith(expected_prefix):
                 fail(path, f"snapshot link escapes immutable generations ({resolved})")
             try:
-                target_info = os.stat(path)
+                target_info = resolved.lstat()
+            except FileNotFoundError:
+                # The snapshot publisher replaces the pointer without following it.
+                nonce = resolved.name[len(expected_prefix):]
+                if len(nonce) != 24 or any(c not in "0123456789abcdef" for c in nonce):
+                    fail(path, "unrecognized missing snapshot generation")
+                print(f"  ! Repairing missing snapshot generation for {path}")
+                continue
             except OSError as exc:
                 fail(path, f"cannot inspect snapshot generation ({exc})")
             if not stat.S_ISDIR(target_info.st_mode):
