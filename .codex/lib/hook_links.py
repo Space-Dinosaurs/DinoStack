@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import os
-from pathlib import Path
 import sys
 import tempfile
-
+from pathlib import Path
 
 # The last unguarded six-command config can still be present in copied profiles.
 LEGACY_SHA256 = "e4ecd8e025b478582c663b06f7b2e106d0036250058a4cfa3f9243de17af9378"
