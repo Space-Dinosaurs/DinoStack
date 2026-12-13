@@ -2624,6 +2624,24 @@ def check_cross_harness(doc: "Doctor") -> None:
 # ---------------------------------------------------------------------------
 
 
+def check_codex_hook_link(doc: Doctor) -> None:
+    lib = Path(__file__).resolve().parents[1] / ".codex/lib"
+    if not (lib / "hook_links.py").is_file():
+        return
+    sys.path.insert(0, str(lib))
+    try:
+        from hook_links import classify
+
+        profile = Path(os.getenv("AGENTIC_CONFIG_DIR") or os.getenv("CODEX_HOME") or Path.home() / ".codex")
+        state = classify(profile / "hooks.json", doc.repo_dir)
+        if state in {"broken", "flattened"}:
+            doc.warn("codex_hooks", f"{state} hooks.json link - rerun .codex/install.sh for the selected profile")
+    except (ImportError, OSError, RuntimeError):
+        doc.warn("codex_hooks", "cannot inspect selected profile hooks.json")
+    finally:
+        sys.path.pop(0)
+
+
 def check_codex_continuation(doc: Doctor) -> None:
     hooks = Path(__file__).resolve().parent.parent / "hooks"
     if not (hooks / "codex_guard_doctor.py").is_file():
@@ -2733,6 +2751,7 @@ def main() -> int:
     # (f2) DS-54 hooks-snapshot staleness
     check_hooks_snapshot_staleness(doc)
     check_memory_discovery(doc)
+    check_codex_hook_link(doc)
     check_codex_continuation(doc)
 
     # (f3) installed dinostack output style currency (DS-171 round 4)

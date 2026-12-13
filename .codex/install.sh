@@ -136,18 +136,7 @@ NAMED_AGENTS_DST="$CODEX_CONFIG_DIR/agents"
 CONFIG_FILE="$CODEX_CONFIG_DIR/config.toml"
 HOOKS_FLAG_MARKER="$CODEX_CONFIG_DIR/.agentic-eng-added-codex-hooks-flag"
 HOOKS_DST="$CODEX_CONFIG_DIR/hooks.json"
-HOOKS_SNAPSHOT_EXPECTED_DIR="$(python3 - "$REPO_DIR" "$HOME" <<'PYEOF'
-import hashlib
-import os
-import sys
-
-repo = os.path.realpath(sys.argv[1])
-home = os.path.abspath(os.path.expanduser(sys.argv[2]))
-base = os.path.basename(repo.rstrip("/")) or "repo"
-key = f"{base}-{hashlib.sha256(repo.encode('utf-8')).hexdigest()[:12]}"
-print(os.path.join(home, ".agentic", "hooks-snapshot", key))
-PYEOF
-)"
+HOOKS_SNAPSHOT_EXPECTED_DIR="$(python3 "$REPO_DIR/.codex/lib/hook_links.py" snapshot-dir "$REPO_DIR")"
 
 # Validate every user-controlled install root and its user-owned ancestry before
 # the first mkdir, cleanup, config write, build, or link operation. This is a
@@ -364,6 +353,7 @@ ae_validate_install_roots \
   "$HOME/.agents/skills" \
   "$HOME/.agentic" \
   "$HOME/.agentic/hooks-snapshot" \
+  "$HOME/.agentic/hooks-snapshot/.versions" \
   "$HOME/.local" \
   "$HOME/.local/bin" \
   "$CODEX_CONFIG_DIR/skills"
@@ -462,13 +452,20 @@ for encoded in sys.argv[1:]:
 
     if kind == "snapshot":
         if stat.S_ISLNK(info.st_mode):
-            resolved = Path(os.path.realpath(path))
-            versions = Path(os.path.realpath(os.path.expanduser(parts[2])))
+            resolved = path.parent / os.readlink(path)
+            versions = Path(os.path.abspath(os.path.expanduser(parts[2])))
             expected_prefix = parts[3] + "."
             if resolved.parent != versions or not resolved.name.startswith(expected_prefix):
                 fail(path, f"snapshot link escapes immutable generations ({resolved})")
             try:
-                target_info = os.stat(path)
+                target_info = resolved.lstat()
+            except FileNotFoundError:
+                # The snapshot publisher replaces the pointer without following it.
+                nonce = resolved.name[len(expected_prefix):]
+                if len(nonce) != 24 or any(c not in "0123456789abcdef" for c in nonce):
+                    fail(path, "unrecognized missing snapshot generation")
+                print(f"  ! Repairing missing snapshot generation for {path}")
+                continue
             except OSError as exc:
                 fail(path, f"cannot inspect snapshot generation ({exc})")
             if not stat.S_ISDIR(target_info.st_mode):
@@ -971,63 +968,8 @@ fi
 export AE_HOOKS_SNAPSHOT_DIR
 AE_HOOKS_ROOT="${AE_HOOKS_SNAPSHOT_DIR:-$REPO_DIR}"
 
-# DS-54: HOOKS_SRC is rooted at the hooks snapshot when one was successfully
-# synced, else the checkout (identical to the pre-DS-54 value). The embedded
-# command strings inside .codex/config/hooks.json derive
-# their own hook-script root at runtime via
-# dirname(dirname(realpath(<selected-config>/hooks.json))), which resolves to the
-# snapshot automatically once HOOKS_DST is re-pointed below.
 HOOKS_SRC="$AE_HOOKS_ROOT/.codex/config/hooks.json"
-# Both LEGACY_HOOKS_SRC candidates are checkout paths: the original
-# pre-migration ~/.codex/hooks.json target, and (DS-54) the checkout's own
-# .codex/config/hooks.json, which is now legacy too since the correct target
-# moved to the snapshot.
-LEGACY_HOOKS_SRC="$REPO_DIR/.codex/hooks.json"
-LEGACY_HOOKS_SRC2="$REPO_DIR/.codex/config/hooks.json"
-canonicalize_path() {
-  python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"
-}
-
-# ---------------------------------------------------------------------------
-# Symlink ~/.codex/hooks.json to the non-auto-discovered source file in
-# .codex/config/. Keeping the canonical source out of .codex/hooks.json avoids
-# double registration when developing dinostack inside this repo.
-# ---------------------------------------------------------------------------
-
-echo "Linking hooks.json..."
-
-if [[ -L "$HOOKS_DST" ]]; then
-  current_target="$(readlink "$HOOKS_DST")"
-  current_target_canonical="$(canonicalize_path "$current_target")"
-  hooks_src_canonical="$(canonicalize_path "$HOOKS_SRC")"
-  legacy_hooks_src_canonical="$(canonicalize_path "$LEGACY_HOOKS_SRC")"
-  legacy_hooks_src2_canonical="$(canonicalize_path "$LEGACY_HOOKS_SRC2")"
-  if [[ "$current_target_canonical" == "$hooks_src_canonical" ]]; then
-    echo "  = ~/.codex/hooks.json (already linked)"
-  elif [[ "$current_target_canonical" == "$legacy_hooks_src_canonical" || "$current_target_canonical" == "$legacy_hooks_src2_canonical" ]]; then
-    rm "$HOOKS_DST"
-    ln -s "$HOOKS_SRC" "$HOOKS_DST"
-    echo "  + ~/.codex/hooks.json migrated from legacy source to $HOOKS_SRC"
-  else
-    echo "  ! ~/.codex/hooks.json (symlink points elsewhere: $current_target - skipping)"
-  fi
-elif [[ -e "$HOOKS_DST" ]]; then
-  BACKUP="$HOOKS_DST.backup-$(date +%Y%m%d%H%M%S)"
-  echo ""
-  echo "  !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
-  echo "  WARNING: ~/.codex/hooks.json already exists and is NOT a symlink."
-  echo "  Backing it up to: $BACKUP"
-  echo "  The existing file will be REPLACED with the dinostack symlink."
-  echo "  To restore: cp \"$BACKUP\" \"$HOOKS_DST\""
-  echo "  !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
-  echo ""
-  mv "$HOOKS_DST" "$BACKUP"
-  ln -s "$HOOKS_SRC" "$HOOKS_DST"
-  echo "  + ~/.codex/hooks.json linked (backup saved to $BACKUP)"
-else
-  ln -s "$HOOKS_SRC" "$HOOKS_DST"
-  echo "  + ~/.codex/hooks.json linked to $HOOKS_SRC"
-fi
+python3 "$REPO_DIR/.codex/lib/hook_links.py" "$HOOKS_DST" "$REPO_DIR" "$HOOKS_SRC"
 
 # ---------------------------------------------------------------------------
 # Enable codex_hooks feature flag in ~/.codex/config.toml
@@ -1040,7 +982,9 @@ echo "Checking codex_hooks feature flag in config.toml..."
 
 ADDED_CODEX_HOOKS_FLAG=0
 
-if [[ -f "$CONFIG_FILE" ]]; then
+if [[ ! -L "$HOOKS_DST" || ! "$HOOKS_DST" -ef "$HOOKS_SRC" ]]; then
+  echo "  = Keeping custom hook feature settings unchanged"
+elif [[ -f "$CONFIG_FILE" ]]; then
   [[ -L "$CONFIG_FILE" ]] && {
     echo "  ! refusing to write through symlink: $CONFIG_FILE" >&2
     exit 1
@@ -1171,9 +1115,11 @@ echo "    Contains: Named agent TOML files (engineer, architect, debugger, inves
 echo "              qa-engineer, security-auditor, orchestration-planner, skeptic,"
 echo "              adr-drift-detector, adr-generator)"
 echo ""
-echo "  ~/.codex/hooks.json  -> $HOOKS_SRC"
-echo "    Contains: SessionStart (memory), UserPromptSubmit (risk, skill and continuation), and Stop (context and continuation)"
-echo "    Requires: [features] codex_hooks = true in ~/.codex/config.toml (added automatically)"
+if [[ -L "$HOOKS_DST" && "$HOOKS_DST" -ef "$HOOKS_SRC" ]]; then
+  echo "  $HOOKS_DST  -> $HOOKS_SRC"
+  echo "    Contains: SessionStart (memory), UserPromptSubmit (risk, skill and continuation), and Stop (context and continuation)"
+  echo "    Review changed commands in Codex /hooks before trusting them."
+fi
 echo ""
 echo "What is available in the repo:"
 echo "  .codex/AGENTS.md       - Trigger-load stub; source for the global ~/.codex/AGENTS.md symlink"

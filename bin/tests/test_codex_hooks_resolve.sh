@@ -1,154 +1,101 @@
 #!/usr/bin/env bash
-# Purpose: Regression guard for DS-57. .codex/config/hooks.json wires each
-#          hook command to self-locate at runtime via
-#          dirname(dirname(realpath(<selected-config>/hooks.json)))/hooks/<script>
-#          - a script that is committed nowhere gets silently dropped (the
-#          hook fires, the resolved path does not exist, nothing errors).
-#          This test asserts every "command" entry in the checkout's
-#          .codex/config/hooks.json resolves to an existing, executable
-#          file - the same failure mode DS-57 fixed for
-#          skill-auto-load-check.sh.
-#
-# Public API: ./bin/tests/test_codex_hooks_resolve.sh
-#             Exits 0 on all pass, 1 on any failure.
-#
-# Upstream deps: bash, python3, mktemp.
-#
-# Downstream consumers: developer running locally before commit; CI
-#                        (wired into .github/workflows/adapter-sync.yml).
-#
-# Failure modes: any command whose resolved script path does not exist (or
-#                is not executable) fails the test. A temporary fake HOME is
-#                used to stand in for ~/.codex/hooks.json -> the real HOME
-#                is never touched. Only the path-resolution expression
-#                inside each command is evaluated (via bash command
-#                substitution) - the interpreter is never actually invoked,
-#                so this test has no side effects even if a resolved script
-#                has some. On bash 3.2 (macOS default), the previous
-#                `mapfile -t COMMANDS < <(python3 -c "...")` form both failed
-#                (mapfile does not exist pre-4.0) and, once worked around,
-#                left COMMANDS unset when hooks.json had zero entries - an
-#                unguarded "${COMMANDS[@]}" expansion under `set -u` then
-#                raised "unbound variable" before this test's own empty-set
-#                diagnostic could print. Fixed by writing the extractor's
-#                output to a temp file and reading it back with a `while
-#                read` loop, and by guarding the loop expansion with
-#                ${COMMANDS[@]+"${COMMANDS[@]}"}.
-#
-# Performance: < 1 s wall time (pure shell + python3, no network).
+# Verify all lifecycle commands against isolated checkout and snapshot fixtures.
+set -eu
+python3 - "$(cd "$(dirname "$0")/../.." && pwd -P)" <<'PY'
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
 
-set -uo pipefail
-
-REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-HOOKS_JSON="$REPO_DIR/.codex/config/hooks.json"
-
-if [[ ! -f "$HOOKS_JSON" ]]; then
-  echo "FAIL: $HOOKS_JSON not found" >&2
-  exit 1
-fi
-
-PASS=0
-FAIL=0
-
-_fail() {
-  echo "FAIL: $1" >&2
-  FAIL=$((FAIL + 1))
+repo = Path(sys.argv[1])
+config = repo / ".codex/config/hooks.json"
+events = json.loads(config.read_text())["hooks"]
+scripts = {
+    "SessionStart": {"memory-discovery.sh"},
+    "UserPromptSubmit": {"risk-reminder.sh", "skill-auto-load-check.sh", "continuation-submit.sh"},
+    "Stop": {"stop-context-codex.js", "continuation-stop.sh"},
 }
 
-_pass() {
-  echo "PASS: $1"
-  PASS=$((PASS + 1))
-}
+with tempfile.TemporaryDirectory(prefix="codex path's ") as temp:
+    home = Path(temp).resolve()
+    profile = home / ".codex"
+    profile.mkdir()
+    (profile / "agents").symlink_to(repo / ".codex/agents")
+    link = profile / "hooks.json"
+    tools = home / "bin"
+    tools.mkdir()
+    for interpreter in ("bash", "node"):
+        stub = tools / interpreter
+        stub.write_text('#!/bin/sh\nprintf "%s\\n" "$1"\n')
+        stub.chmod(0o755)
+    env = dict(os.environ, HOME=str(home), AGENTIC_CONFIG_DIR="", CODEX_HOME="",
+               PATH=str(tools) + os.pathsep + os.environ["PATH"])
 
-TMP_ROOT="$(mktemp -d)"
-_cleanup() {
-  rm -rf "$TMP_ROOT"
-}
-trap _cleanup EXIT
+    def probe(expected):
+        guards = set()
+        seen = {key: set() for key in scripts}
+        for event, groups in events.items():
+            for group in groups:
+                for hook in group["hooks"]:
+                    result = subprocess.run(["/bin/sh", "-c", hook["command"]], env=env, cwd=home,
+                                            text=True, capture_output=True, check=True)
+                    if expected:
+                        script = Path(result.stdout.rstrip("\n"))
+                        assert not result.stderr, result.stderr
+                        assert script.parent == expected and script.is_file() and os.access(script, os.X_OK), script
+                        assert script.name not in seen[event]
+                        seen[event].add(script.name)
+                        interpreter = "node" if script.suffix == ".js" else "bash"
+                        command = hook["command"]
+                        if script.name == "skill-auto-load-check.sh":
+                            # Only the shared skill check is a relative symlink.
+                            command = command.replace(
+                                '{ [ "$(realpath "$s")" = "$s" ] || [ "$(realpath "$s")" = "$r/hooks/skill-auto-load-check.sh" ]; }',
+                                '[ "$(realpath "$s")" = "$s" ]',
+                            )
+                        guards.add(command.replace(script.name, "SCRIPT").replace(f"exec {interpreter}", "exec RUN"))
+                    else:
+                        assert not result.stdout and ".codex/install.sh" in result.stderr, result
+        if expected:
+            assert seen == scripts, seen
+            assert len(guards) == 1, "Codex hook resolution guards diverged"
 
-# Stand in for ~/.codex/hooks.json -> .codex/config/hooks.json, exactly as
-# .codex/install.sh wires it (a symlink), so realpath-based self-location in
-# each command resolves the same way it would for a real install.
-FAKE_HOME="$TMP_ROOT/home"
-mkdir -p "$FAKE_HOME/.codex"
-ln -s "$HOOKS_JSON" "$FAKE_HOME/.codex/hooks.json"
-
-# Extract every "command" string from hooks.json (order-independent walk).
-# The path is passed as sys.argv[1] rather than interpolated into the Python
-# source string, so a checkout path containing a quote or $ cannot break the
-# script. bash 3.2 (macOS default) lacks `mapfile`, so the output is written
-# to a temp file and read back with a `while read` loop instead - see
-# bin/tests/test_tasks_jsonl_fold.sh:60-68 for why a pipe-fed `while read`
-# (subshell discards state) is also avoided.
-_CMDS_TMP="$TMP_ROOT/commands.txt"
-python3 -c "
-import json, sys
-with open(sys.argv[1]) as f:
-    data = json.load(f)
-
-def walk(node):
-    if isinstance(node, dict):
-        cmd = node.get('command')
-        if isinstance(cmd, str):
-            print(cmd)
-        for v in node.values():
-            yield from walk(v)
-    elif isinstance(node, list):
-        for item in node:
-            yield from walk(item)
-    return
-    yield
-
-list(walk(data))
-" "$HOOKS_JSON" > "$_CMDS_TMP"
-
-COMMANDS=()
-while IFS= read -r line; do
-  COMMANDS+=("$line")
-done < "$_CMDS_TMP"
-
-if [[ ${#COMMANDS[@]} -eq 0 ]]; then
-  _fail "no 'command' entries found in $HOOKS_JSON - parser or fixture regressed"
-else
-  _pass "found ${#COMMANDS[@]} command entries in $HOOKS_JSON"
-fi
-
-for cmd in ${COMMANDS[@]+"${COMMANDS[@]}"}; do
-  # Each command has the shape:
-  #   <interpreter> "<path-expression-with-$(...)-substitutions>"
-  # Extract just the quoted path expression and evaluate it under FAKE_HOME
-  # (command-substitution-only - never invokes the interpreter itself).
-  if [[ "$cmd" =~ ^[a-zA-Z0-9_]+[[:space:]]+\"(.+)\"$ ]]; then
-    path_expr="${BASH_REMATCH[1]}"
-  else
-    _fail "command does not match '<interpreter> \"<path>\"' shape: $cmd"
-    continue
-  fi
-
-  resolved="$(AGENTIC_CONFIG_DIR="" CODEX_HOME="" HOME="$FAKE_HOME" bash -c "printf '%s' \"$path_expr\"" 2>/dev/null)"
-
-  if [[ -z "$resolved" ]]; then
-    _fail "command resolved to an empty path: $cmd"
-    continue
-  fi
-
-  if [[ ! -f "$resolved" ]]; then
-    _fail "command resolves to a missing script: $resolved (command: $cmd)"
-    continue
-  fi
-
-  if [[ ! -x "$resolved" ]]; then
-    _fail "command resolves to a non-executable script: $resolved (command: $cmd)"
-    continue
-  fi
-
-  _pass "command resolves to an existing, executable script: $resolved"
-done
-
-echo ""
-echo "Results: $PASS passed, $FAIL failed"
-
-if [[ $FAIL -gt 0 ]]; then
-  exit 1
-fi
-exit 0
+    link.symlink_to(config)
+    probe(repo / ".codex/hooks")
+    link.unlink()
+    shutil.copyfile(config, link)
+    (home / "hooks").symlink_to(repo / ".codex/hooks")
+    probe(None)
+    link.unlink()
+    link.symlink_to(home / "unrelated/.codex/config/hooks.json")
+    probe(None)
+    link.resolve().parent.mkdir(parents=True)
+    shutil.copyfile(config, link.resolve())
+    (home / "unrelated/.codex/hooks").symlink_to(repo / ".codex/hooks")
+    probe(None)
+    link.unlink()
+    probe(None)
+    base = home / ".agentic/hooks-snapshot"
+    key = f"{repo.name}-{hashlib.sha256(str(repo).encode()).hexdigest()[:12]}"
+    snapshot = base / ".versions" / (key + ".test")
+    (snapshot / ".codex/config").mkdir(parents=True)
+    shutil.copyfile(config, snapshot / ".codex/config/hooks.json")
+    shutil.copytree(repo / ".codex/hooks", snapshot / ".codex/hooks")
+    (base / key).symlink_to(snapshot)
+    link.symlink_to(base / key / ".codex/config/hooks.json")
+    meta = snapshot / ".snapshot-meta.json"
+    meta.write_text(json.dumps({"source_repo_dir": str(home)}))
+    probe(None)
+    meta.write_text(json.dumps({"source_repo_dir": str(repo)}))
+    probe(snapshot / ".codex/hooks")
+    wrong = snapshot.with_name("another-key.test")
+    snapshot.rename(wrong)
+    link.unlink()
+    link.symlink_to(wrong / ".codex/config/hooks.json")
+    probe(None)
+    print("PASS: six targets, checkout, snapshot, flattened copy, broken and unrelated links, wrong source and key")
+PY

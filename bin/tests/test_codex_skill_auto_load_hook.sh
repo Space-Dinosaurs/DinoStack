@@ -27,12 +27,14 @@ cleanup() { rm -rf "$TMP_ROOT"; }
 trap cleanup EXIT
 
 HOME_CODEX="$TMP_ROOT/home-codex"
-SNAPSHOT="$TMP_ROOT/snapshot"
+SNAPSHOT="$(HOME="$HOME_CODEX" python3 "$REPO_DIR/.codex/lib/hook_links.py" snapshot-dir "$REPO_DIR")"
 mkdir -p "$HOME_CODEX/.claude" "$HOME_CODEX/.codex" "$SNAPSHOT/.codex/config" "$SNAPSHOT/.codex/hooks"
 
 printf '{"skill_auto_load": true}\n' > "$HOME_CODEX/.claude/agentic-engineering.json"
 cp "$REPO_DIR/.codex/config/hooks.json" "$SNAPSHOT/.codex/config/hooks.json"
 cp "$REPO_DIR/.codex/hooks/skill-auto-load-check.sh" "$SNAPSHOT/.codex/hooks/skill-auto-load-check.sh"
+ln -s "$REPO_DIR/.codex/agents" "$HOME_CODEX/.codex/agents"
+python3 -c 'import json,os,sys; print(json.dumps({"source_repo_dir":os.path.realpath(sys.argv[1])}))' "$REPO_DIR" > "$SNAPSHOT/.snapshot-meta.json"
 ln -s "$SNAPSHOT/.codex/config/hooks.json" "$HOME_CODEX/.codex/hooks.json"
 
 skill_cmd="$(python3 - "$SNAPSHOT/.codex/config/hooks.json" <<'PYEOF'
@@ -48,12 +50,6 @@ for block in data["hooks"]["UserPromptSubmit"]:
 raise SystemExit("skill-auto-load-check command not found")
 PYEOF
 )"
-
-if [[ "$skill_cmd" =~ ^bash[[:space:]]+\".+skill-auto-load-check\.sh\"$ ]]; then
-  pass "codex hook command keeps '<interpreter> \"<path>\"' shape"
-else
-  fail "codex hook command does not keep '<interpreter> \"<path>\"' shape: $skill_cmd"
-fi
 
 CODEX_STDERR="$TMP_ROOT/codex-stderr.log"
 out="$(HOME="$HOME_CODEX" bash -c "$skill_cmd" 2>"$CODEX_STDERR")"

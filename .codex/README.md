@@ -93,6 +93,16 @@ selected activation config. Missing or malformed activation silently disables th
 `--config-dir` selects the installation destination only: launch Codex with `AGENTIC_CONFIG_DIR`
 or `CODEX_HOME` set to that directory to select it at runtime.
 
+Create each profile with the installer. When moving a profile, preserve symlinks.
+Copying the contents of `hooks.json` breaks the link to the selected snapshot and
+older commands can try to run files under the profile's parent directory.
+Run `ds-doctor` with the same profile environment to check for broken links and
+flattened copies. Re-run `bash .codex/install.sh` in that environment to repair
+managed links. The installer saves recognized copies as `hooks.json.flattened-*`
+and leaves custom files and existing backups in place. To undo a repair, remove
+only the new symlink and move the saved file back. Review changed commands in
+Codex `/hooks` before trusting them, then start a fresh session.
+
 To update:
 
 ```bash

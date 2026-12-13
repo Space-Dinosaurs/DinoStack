@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$(dirname \"$(dirname \"$(realpath \"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}/hooks.json\")\")\")/hooks/risk-reminder.sh\"",
+            "command": "p=\"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}\"; f=\"$p/hooks.json\"; if [ -L \"$f\" ] && [ -f \"$f\" ] && t=$(realpath \"$f\"); then r=${t%/.codex/config/hooks.json}; if [ \"$t\" != \"$r\" ] && [ -L \"$p/agents\" ] && { [ -f \"$r/.snapshot-meta.json\" ] && python3 -I -c 'import hashlib,json,sys; from pathlib import Path; d,a=map(Path,sys.argv[1:]); b=Path.home().resolve()/\".agentic/hooks-snapshot\"; r=a.resolve(strict=True).parents[1]; k=r.name+\"-\"+hashlib.sha256(str(r).encode()).hexdigest()[:12]; sys.exit(not ((d==b/k or d.parent==b/\".versions\" and d.name.startswith(k+\".\")) and json.loads((d/\".snapshot-meta.json\").read_text())[\"source_repo_dir\"]==str(r)))' \"$r\" \"$p/agents\" 2>/dev/null || { [ -x \"$r/bin/ds-codex-dispatch\" ] && [ \"$p/agents\" -ef \"$r/.codex/agents\" ]; }; }; then s=\"$r/.codex/hooks/risk-reminder.sh\"; [ -f \"$s\" ] && [ \"$(realpath \"$s\")\" = \"$s\" ] && exec bash \"$s\"; fi; fi; echo \"DinoStack: missing hook or invalid $f link. Re-run .codex/install.sh for this profile.\" >&2",
             "statusMessage": "Checking risk classification"
           }
         ]
@@ -14,7 +14,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$(dirname \"$(dirname \"$(realpath \"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}/hooks.json\")\")\")/hooks/skill-auto-load-check.sh\"",
+            "command": "p=\"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}\"; f=\"$p/hooks.json\"; if [ -L \"$f\" ] && [ -f \"$f\" ] && t=$(realpath \"$f\"); then r=${t%/.codex/config/hooks.json}; if [ \"$t\" != \"$r\" ] && [ -L \"$p/agents\" ] && { [ -f \"$r/.snapshot-meta.json\" ] && python3 -I -c 'import hashlib,json,sys; from pathlib import Path; d,a=map(Path,sys.argv[1:]); b=Path.home().resolve()/\".agentic/hooks-snapshot\"; r=a.resolve(strict=True).parents[1]; k=r.name+\"-\"+hashlib.sha256(str(r).encode()).hexdigest()[:12]; sys.exit(not ((d==b/k or d.parent==b/\".versions\" and d.name.startswith(k+\".\")) and json.loads((d/\".snapshot-meta.json\").read_text())[\"source_repo_dir\"]==str(r)))' \"$r\" \"$p/agents\" 2>/dev/null || { [ -x \"$r/bin/ds-codex-dispatch\" ] && [ \"$p/agents\" -ef \"$r/.codex/agents\" ]; }; }; then s=\"$r/.codex/hooks/skill-auto-load-check.sh\"; [ -f \"$s\" ] && { [ \"$(realpath \"$s\")\" = \"$s\" ] || [ \"$(realpath \"$s\")\" = \"$r/hooks/skill-auto-load-check.sh\" ]; } && exec bash \"$s\"; fi; fi; echo \"DinoStack: missing hook or invalid $f link. Re-run .codex/install.sh for this profile.\" >&2",
             "statusMessage": "Checking skill auto-load"
           }
         ]
@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$(dirname \"$(dirname \"$(realpath \"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}/hooks.json\")\")\")/hooks/continuation-submit.sh\"",
+            "command": "p=\"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}\"; f=\"$p/hooks.json\"; if [ -L \"$f\" ] && [ -f \"$f\" ] && t=$(realpath \"$f\"); then r=${t%/.codex/config/hooks.json}; if [ \"$t\" != \"$r\" ] && [ -L \"$p/agents\" ] && { [ -f \"$r/.snapshot-meta.json\" ] && python3 -I -c 'import hashlib,json,sys; from pathlib import Path; d,a=map(Path,sys.argv[1:]); b=Path.home().resolve()/\".agentic/hooks-snapshot\"; r=a.resolve(strict=True).parents[1]; k=r.name+\"-\"+hashlib.sha256(str(r).encode()).hexdigest()[:12]; sys.exit(not ((d==b/k or d.parent==b/\".versions\" and d.name.startswith(k+\".\")) and json.loads((d/\".snapshot-meta.json\").read_text())[\"source_repo_dir\"]==str(r)))' \"$r\" \"$p/agents\" 2>/dev/null || { [ -x \"$r/bin/ds-codex-dispatch\" ] && [ \"$p/agents\" -ef \"$r/.codex/agents\" ]; }; }; then s=\"$r/.codex/hooks/continuation-submit.sh\"; [ -f \"$s\" ] && [ \"$(realpath \"$s\")\" = \"$s\" ] && exec bash \"$s\"; fi; fi; echo \"DinoStack: missing hook or invalid $f link. Re-run .codex/install.sh for this profile.\" >&2",
             "timeout": 5
           }
         ]
@@ -34,7 +34,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(dirname \"$(dirname \"$(realpath \"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}/hooks.json\")\")\")/hooks/stop-context-codex.js\"",
+            "command": "p=\"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}\"; f=\"$p/hooks.json\"; if [ -L \"$f\" ] && [ -f \"$f\" ] && t=$(realpath \"$f\"); then r=${t%/.codex/config/hooks.json}; if [ \"$t\" != \"$r\" ] && [ -L \"$p/agents\" ] && { [ -f \"$r/.snapshot-meta.json\" ] && python3 -I -c 'import hashlib,json,sys; from pathlib import Path; d,a=map(Path,sys.argv[1:]); b=Path.home().resolve()/\".agentic/hooks-snapshot\"; r=a.resolve(strict=True).parents[1]; k=r.name+\"-\"+hashlib.sha256(str(r).encode()).hexdigest()[:12]; sys.exit(not ((d==b/k or d.parent==b/\".versions\" and d.name.startswith(k+\".\")) and json.loads((d/\".snapshot-meta.json\").read_text())[\"source_repo_dir\"]==str(r)))' \"$r\" \"$p/agents\" 2>/dev/null || { [ -x \"$r/bin/ds-codex-dispatch\" ] && [ \"$p/agents\" -ef \"$r/.codex/agents\" ]; }; }; then s=\"$r/.codex/hooks/stop-context-codex.js\"; [ -f \"$s\" ] && [ \"$(realpath \"$s\")\" = \"$s\" ] && exec node \"$s\"; fi; fi; echo \"DinoStack: missing hook or invalid $f link. Re-run .codex/install.sh for this profile.\" >&2",
             "timeout": 10,
             "statusMessage": "Saving session context"
           }
@@ -44,7 +44,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$(dirname \"$(dirname \"$(realpath \"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}/hooks.json\")\")\")/hooks/continuation-stop.sh\"",
+            "command": "p=\"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}\"; f=\"$p/hooks.json\"; if [ -L \"$f\" ] && [ -f \"$f\" ] && t=$(realpath \"$f\"); then r=${t%/.codex/config/hooks.json}; if [ \"$t\" != \"$r\" ] && [ -L \"$p/agents\" ] && { [ -f \"$r/.snapshot-meta.json\" ] && python3 -I -c 'import hashlib,json,sys; from pathlib import Path; d,a=map(Path,sys.argv[1:]); b=Path.home().resolve()/\".agentic/hooks-snapshot\"; r=a.resolve(strict=True).parents[1]; k=r.name+\"-\"+hashlib.sha256(str(r).encode()).hexdigest()[:12]; sys.exit(not ((d==b/k or d.parent==b/\".versions\" and d.name.startswith(k+\".\")) and json.loads((d/\".snapshot-meta.json\").read_text())[\"source_repo_dir\"]==str(r)))' \"$r\" \"$p/agents\" 2>/dev/null || { [ -x \"$r/bin/ds-codex-dispatch\" ] && [ \"$p/agents\" -ef \"$r/.codex/agents\" ]; }; }; then s=\"$r/.codex/hooks/continuation-stop.sh\"; [ -f \"$s\" ] && [ \"$(realpath \"$s\")\" = \"$s\" ] && exec bash \"$s\"; fi; fi; echo \"DinoStack: missing hook or invalid $f link. Re-run .codex/install.sh for this profile.\" >&2",
             "timeout": 5
           }
         ]
@@ -56,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$(dirname \"$(dirname \"$(realpath \"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}/hooks.json\")\")\")/hooks/memory-discovery.sh\"",
+            "command": "p=\"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}\"; f=\"$p/hooks.json\"; if [ -L \"$f\" ] && [ -f \"$f\" ] && t=$(realpath \"$f\"); then r=${t%/.codex/config/hooks.json}; if [ \"$t\" != \"$r\" ] && [ -L \"$p/agents\" ] && { [ -f \"$r/.snapshot-meta.json\" ] && python3 -I -c 'import hashlib,json,sys; from pathlib import Path; d,a=map(Path,sys.argv[1:]); b=Path.home().resolve()/\".agentic/hooks-snapshot\"; r=a.resolve(strict=True).parents[1]; k=r.name+\"-\"+hashlib.sha256(str(r).encode()).hexdigest()[:12]; sys.exit(not ((d==b/k or d.parent==b/\".versions\" and d.name.startswith(k+\".\")) and json.loads((d/\".snapshot-meta.json\").read_text())[\"source_repo_dir\"]==str(r)))' \"$r\" \"$p/agents\" 2>/dev/null || { [ -x \"$r/bin/ds-codex-dispatch\" ] && [ \"$p/agents\" -ef \"$r/.codex/agents\" ]; }; }; then s=\"$r/.codex/hooks/memory-discovery.sh\"; [ -f \"$s\" ] && [ \"$(realpath \"$s\")\" = \"$s\" ] && exec bash \"$s\"; fi; fi; echo \"DinoStack: missing hook or invalid $f link. Re-run .codex/install.sh for this profile.\" >&2",
             "timeout": 5
           }
         ]
