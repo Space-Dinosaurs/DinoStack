@@ -209,6 +209,9 @@ echo "Built AGENTS.md"
 #
 # Hook commands resolve .codex/hooks/ beside the selected config link.
 # The skill-auto-load check is shared with other adapters.
+# Create a tracked relative symlink at
+# .codex/hooks/skill-auto-load-check.sh targeting
+# ../../hooks/skill-auto-load-check.sh
 # ---------------------------------------------------------------------------
 
 mkdir -p "$HOOKS_DST"
