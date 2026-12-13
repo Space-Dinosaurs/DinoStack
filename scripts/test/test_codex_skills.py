@@ -2381,6 +2381,46 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                 self.assertEqual(tomllib.loads(original), tomllib.loads(config.read_text()))
                 self.assertFalse((config_dir / ".agentic-eng-added-codex-hooks-flag").exists())
 
+    def test_codex_hook_link_repair_and_custom_profile(self) -> None:
+        home = Path(self.temporary.name) / "home"
+        profile = home / "named profile"
+        profile.mkdir(parents=True)
+        env = dict(os.environ, HOME=str(home), AGENTIC_CONFIG_DIR=str(profile), CODEX_HOME=str(home / "unused"))
+        path = profile / "hooks.json"
+        config = (self.repo / ".codex/config/hooks.json").read_bytes()
+        backup = profile / "hooks.json.backup-existing"
+        backup.write_text("keep")
+
+        def install():
+            return execute(["bash", str(self.repo / ".codex/install.sh"),
+                            "--mode=opt-out", "--profile=default", "--no-identity"], cwd=self.repo, env=env)
+
+        path.write_bytes(config)
+        self.assertIn("Repairing flattened", install().stdout)
+        self.assertTrue(path.is_symlink())
+        self.assertIn("hooks-snapshot", path.resolve().parts)
+        target = os.readlink(path)
+        saved, = profile.glob("hooks.json.flattened-*")
+        self.assertEqual(saved.read_bytes(), config)
+        self.assertIn("already linked", install().stdout)
+        self.assertEqual(os.readlink(path), target)
+        path.unlink()
+        path.symlink_to(self.repo / ".codex/hooks.json")
+        self.assertFalse(path.exists())
+        self.assertIn("Repairing broken", install().stdout)
+        self.assertEqual(os.readlink(path), target)
+        path.unlink()
+        custom = '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"custom"}]}]}}'
+        path.write_text(custom)
+        (profile / "config.toml").write_text("[features]\n")
+        self.assertIn("Preserving custom", install().stdout)
+        self.assertEqual((profile / "config.toml").read_text(), "[features]\n")
+        self.assertFalse(path.is_symlink())
+        self.assertEqual(path.read_text(), custom)
+        self.assertEqual(backup.read_text(), "keep")
+        self.assertEqual(list(profile.glob("hooks.json.flattened-*")), [saved])
+        self.assertFalse((home / "unused").exists())
+
     def test_profile_hook_commands_execute_selected_snapshot(self) -> None:
         home = Path(self.temporary.name) / "home's space"
         home.mkdir()
@@ -2404,8 +2444,9 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             self.assertEqual("", result.stderr)
             self.assertIn(str(home / ".agents/skills/dinostack-codex/SKILL.md"), result.stdout)
             installed_root = (profile / "hooks.json").resolve().parent.parent
-            snapshot_root = home / f"execution snapshot {index}'s" / ".codex"
+            snapshot_root = installed_root.parent.with_name(f"{installed_root.parent.name}.fixture-{index}") / ".codex"
             shutil.copytree(installed_root, snapshot_root, symlinks=False)
+            shutil.copyfile(installed_root.parent / ".snapshot-meta.json", snapshot_root.parent / ".snapshot-meta.json")
             (profile / "hooks.json").unlink()
             (profile / "hooks.json").symlink_to(snapshot_root / "config/hooks.json")
             # Exercise the actual wrappers before stubbing each command for the
@@ -2446,6 +2487,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                 (snapshot / script).write_text(body)
         self.assertFalse((home / ".codex/hooks.json").exists())
         (home / ".codex").mkdir()
+        (home / ".codex/agents").symlink_to(self.repo / ".codex/agents")
         (home / ".codex/hooks.json").symlink_to((profiles[0] / "hooks.json").resolve())
         data = json.loads((profiles[0] / "hooks.json").read_text())
         commands = [hook["command"] for blocks in data["hooks"].values()

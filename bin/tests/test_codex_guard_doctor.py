@@ -141,3 +141,23 @@ def test_unusable_profile_does_not_look_ready(install, monkeypatch):
     assert "profile=unsafe" in finding("WARN")
     monkeypatch.setenv("AGENTIC_CONFIG_DIR", "relative")
     assert "wiring=unknown" in finding("WARN")
+
+
+def test_managed_hook_damage_advisory_is_independent_of_guard(install):
+    path = install.profile / "hooks.json"
+    path.unlink()
+    path.write_bytes((REPO / ".codex/config/hooks.json").read_bytes())
+
+    def inspect():
+        doc = doctor.Doctor(REPO, fix=True, json_mode=True)
+        doctor.check_codex_hook_link(doc)
+        return doc.findings
+
+    assert "flattened" in inspect()[0][1]
+    assert not path.is_symlink()
+    path.write_text('{"hooks":{}}')
+    assert not inspect()
+    path.unlink()
+    path.symlink_to(REPO / ".codex/hooks.json")
+    assert "broken" in inspect()[0][1]
+    assert path.is_symlink() and not path.exists()

@@ -207,18 +207,8 @@ echo "Built AGENTS.md"
 # ---------------------------------------------------------------------------
 # Build .codex/hooks/skill-auto-load-check.sh
 #
-# .codex/config/hooks.json wires a UserPromptSubmit hook whose command
-# self-locates at runtime via dirname(dirname(realpath(~/.codex/hooks.json)))
-# + "/hooks/<script>" - since ~/.codex/hooks.json symlinks to
-# .codex/config/hooks.json (or its hooks-snapshot copy), this resolves to
-# .codex/hooks/<script>, NOT the repo-root hooks/ directory. The other two
-# Codex hooks (risk-reminder.sh, stop-context-codex.js) are hand-authored
-# directly in .codex/hooks/ because they are Codex-specific. skill-auto-load
-# behavior is adapter-agnostic and its single source of truth is repo-root
-# hooks/skill-auto-load-check.sh. Create a tracked relative symlink at
-# .codex/hooks/skill-auto-load-check.sh targeting
-# ../../hooks/skill-auto-load-check.sh so the already-wired hooks.json
-# command resolves to a real script.
+# Hook commands resolve .codex/hooks/ beside the selected config link.
+# The skill-auto-load check is shared with other adapters.
 # ---------------------------------------------------------------------------
 
 mkdir -p "$HOOKS_DST"

@@ -30,7 +30,9 @@ def _config_dir(name: str, variable: str) -> Path:
 
 def _registered(command: str, adapter: str, settings: Path) -> bool:
     if adapter == "codex":
-        if not command.startswith('bash "$(dirname ') or not command.endswith('/hooks/memory-discovery.sh"'):
+        if not settings.is_symlink() or '/hooks/memory-discovery.sh"' not in command:
+            return False
+        if not (command.startswith('bash "$(dirname ') or 'exec bash "$s"' in command):
             return False
         base = settings.resolve().parent.parent
         return ((base / "hooks/memory-discovery.sh").is_file()
