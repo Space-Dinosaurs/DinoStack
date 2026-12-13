@@ -3,6 +3,13 @@
 
 # Changelog
 
+## 2026-12-12
+
+### Uncategorized
+
+- **#1141** [Guard against premature Codex stops on authorized multi-step work](https://github.com/Space-Dinosaurs/DinoStack/pull/1141) - tyson-solara6
+- **#1140** [Add opt-in project memory discovery across DinoStack harnesses](https://github.com/Space-Dinosaurs/DinoStack/pull/1140) - tyson-solara6
+
 ## 2026-12-11
 
 ### Fixes
@@ -2475,7 +2482,6 @@
 
 - **#23** [split agent-methodology.md into composable sections (Wave 1)](https://github.com/Space-Dinosaurs/DinoStack/pull/23) - tyson-solara6
 - **#20** [cut findings-flywheel promotion; keep regression-test obligation](https://github.com/Space-Dinosaurs/DinoStack/pull/20) - tyson-solara6
-- **#19** [remove tight-fix-path Skeptic skip](https://github.com/Space-Dinosaurs/DinoStack/pull/19) - tyson-solara6
 
 ### Features
 
@@ -2498,4 +2504,3 @@
 - **#30** [sync public docs with cost-observability changes](https://github.com/Space-Dinosaurs/DinoStack/pull/30) - tyson-solara6
 - **#28** [sync public docs and slides with tiered manifest enforcement](https://github.com/Space-Dinosaurs/DinoStack/pull/28) - tyson-solara6
 - **#27** [tiered Skeptic enforcement for module manifests](https://github.com/Space-Dinosaurs/DinoStack/pull/27) - tyson-solara6
-- **#18** [demote module-manifest enforcement to Suggestion](https://github.com/Space-Dinosaurs/DinoStack/pull/18) - tyson-solara6
