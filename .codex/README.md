@@ -126,10 +126,14 @@ Inactive projects skip these checks.
 - `PreToolUse` checks `apply_patch` paths. It blocks conductor edits to shippable files
   and restricts a bound implementation worker to its assigned checkout. Use absolute
   worktree paths because the child can inherit the conductor's working directory.
-  Read-only agents cannot patch files. The named capture roles retain their project
+  Read-only agents cannot patch files. A `qa-engineer` still needs a reserved checkout
+  to run tests but cannot patch it. The named capture roles retain their project
   contracts. `learning-extractor` updates learnings, `learnings-agent` captures learnings
   and memory, and `wrap-ticket` updates memory, decisions and recent focus under the
-  existing wrap lock.
+  existing wrap lock. A line such as `Decision log: notes/decisions.md` in the root
+  `AGENTS.md` selects a custom decision log. Otherwise the hook looks for
+  `decisions.md`, `docs/decisions.md` or `docs/adr/` in order, falling back to
+  a new root `decisions.md` when none exist.
 
 These checks prevent accidental shared-checkout edits, including a writer targeting
 the parent directory. Keep them until equivalent native controls cover launch prerequisites,

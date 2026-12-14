@@ -19,12 +19,14 @@ def patch(invoke, path, **actor):
                   command=f"*** Begin Patch\n*** Add File: {path}\n+test\n*** End Patch\n")
 
 
-@pytest.mark.parametrize("name", ["spawn_agent", "collaborationspawn_agent"])
-def test_host_worker_lifetime(staged, name):
+@pytest.mark.parametrize(("name", "role"), [
+    ("spawn_agent", "engineer"), ("collaborationspawn_agent", "engineer"), ("spawn_agent", "qa-engineer"),
+])
+def test_host_worker_lifetime(staged, name, role):
     invoke, project, env, _ = staged
-    reservation = worker.reserve(staged)
-    tool = dict(agent_type="engineer", message=reservation["message_prefix"] + "\nEdit in isolation")
-    child = dict(agent_id=CHILD, agent_type="engineer")
+    reservation = worker.reserve(staged, role)
+    tool = dict(agent_type=role, message=reservation["message_prefix"] + "\nUse assigned worktree")
+    child = dict(agent_id=CHILD, agent_type=role)
     own = Path(reservation["checkout"]) / "new.txt"
     response = dict(agent_id=CHILD)
     if name == "collaborationspawn_agent":
@@ -42,7 +44,7 @@ def test_host_worker_lifetime(staged, name):
     bound = invoke("PostToolUse", name, metadata=dict(tool_response=json.dumps(response)), **tool)
     assert bound.returncode == 0, bound.stderr
     result = patch(invoke, own, **child)
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == (2 if role == "qa-engineer" else 0), result.stderr
     assert patch(invoke, "new.txt", **child).returncode == 2
     assert patch(invoke, own.parent.parent / "other/new.txt", **child).returncode == 2
     subprocess.run([worker.DISPATCH, "release-worker", reservation["dispatch_id"]], cwd=project,
@@ -57,6 +59,10 @@ def test_tool_scope_and_inactive_silence(staged):
     assert patch(invoke, "main.py").returncode == 2
     assert patch(invoke, ".agentic/plan.md").returncode == 0
     assert invoke(metadata=dict(agent_id=CHILD), agent_type="architect", message="plan").returncode == 2
+    wrap = dict(agent_id=CHILD, agent_type="wrap-ticket")
+    (project / "AGENTS.md").write_text("Decisions are recorded in `notes/decisions.md`.\n")
+    assert patch(invoke, "notes/decisions.md", **wrap).returncode == 0
+    assert patch(invoke, "decisions.md", **wrap).returncode == 2
     (project / "AGENTS.md").write_text("agentic-engineering: opt-out\n")
     for result in (patch(invoke, "main.py"), invoke("PostToolUse"), invoke(metadata=dict(agent_id=CHILD))):
         assert (result.returncode, result.stdout, result.stderr) == (0, "", "")

@@ -76,7 +76,7 @@ def test_prompt_and_launch_follow_payload_activation(staged):
     assert not invoke("UserPromptSubmit").stdout
 
 
-def reserve(staged):
+def reserve(staged, role="engineer"):
     invoke, project, env, config = staged
     env.update(GIT_AUTHOR_NAME="Test", GIT_COMMITTER_NAME="Test",
                GIT_AUTHOR_EMAIL="test@example.com", GIT_COMMITTER_EMAIL="test@example.com")
@@ -86,13 +86,15 @@ def reserve(staged):
                  ["remote", "add", "origin", str(project)],
                  ["worktree", "add", "-b", "writer", str(checkout), "main"]):
         subprocess.run(["git", *args], cwd=project, env=env, check=True)
-    command = [DISPATCH, "prepare-worker", "--role", "engineer", "--task", "fixture",
-               "--risk", "Elevated", "--single-review", "--checkout", checkout]
-    strict = subprocess.run(command, cwd=project, env=env, capture_output=True, text=True)
-    assert strict.returncode and "default or relaxed" in strict.stderr
-    config.write_text('{"mode":"opt-out","profile":"default"}')
-    reservation = json.loads(subprocess.check_output(command, cwd=project, env=env))
-    return reservation
+    command = [DISPATCH, "prepare-worker", "--role", role, "--task", "fixture", "--checkout", checkout]
+    if role == "engineer":
+        command.extend(["--risk", "Elevated", "--single-review"])
+        strict = subprocess.run(command, cwd=project, env=env, capture_output=True, text=True)
+        assert strict.returncode and "default or relaxed" in strict.stderr
+        config.write_text('{"mode":"opt-out","profile":"default"}')
+    else:
+        command.extend(["--risk", "Low"])
+    return json.loads(subprocess.check_output(command, cwd=project, env=env))
 
 
 def test_staged_native_launch_claims_once(staged):
