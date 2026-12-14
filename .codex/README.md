@@ -111,7 +111,11 @@ Codex `/hooks` before trusting them, then start a fresh session.
 The trusted `PreToolUse` hook checks `spawn_agent` calls, including the Codex 0.177.4
 `collaborationspawn_agent` spelling. It prevents two declared writers from sharing a checkout
 and refuses unprepared launches in active projects. It passes through inactive projects and
-explicitly named read-only roles. Invalid activation or launch validation exits 2 to block.
+explicitly named read-only roles. Three project capture roles also run in the invoking
+project. `learning-extractor` updates learnings, `learnings-agent` captures learnings and
+memory, and `wrap-ticket` updates memory, decisions and recent focus under the existing
+wrap lock. Their role contracts limit those writes. They cannot substitute for an engineer.
+Invalid activation or launch validation exits 2 to block.
 The adapter uses the [worker reservation procedure](../docs/codex-worker.md) and the
 installed repository's dispatcher. Keep this guard until equivalent native launch checks
 cover planning and exclusive worktree ownership.

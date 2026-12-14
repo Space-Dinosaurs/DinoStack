@@ -669,7 +669,8 @@ class CodexSkillGenerationTests(unittest.TestCase):
         self.assertIn("`develop`, then local", generated)
         self.assertIn("`development`", generated)
         self.assertIn("Work only in the pre-created worktree", generated)
-        for token in ("prepare-worker --checkout", "message_prefix", "release-worker", "ds-status --codex"):
+        for token in ("prepare-worker --checkout", "--ticket-branch <branch>", "message_prefix",
+                      "release-worker", "ds-status --codex"):
             self.assertIn(token, generated)
         self.assertIn("$AE_REPO_DIR/bin/ds-codex-dispatch agent <role>", generated)
         self.assertIn("spawn_agent", generated)

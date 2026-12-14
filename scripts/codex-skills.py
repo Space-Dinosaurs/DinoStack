@@ -89,7 +89,10 @@ TOOL_MAP = {
     "AskUserQuestion": "one bounded direct question after default derivation",
 }
 CODEX_SPAWN_CONTRACT = """**Codex spawn contract.** Delegate with `spawn_agent` only. Before any spawn that needs an
-isolated checkout, run the following from the invoked project root (`$AE_PROJECT_DIR`):
+isolated checkout, run the following from the invoked project root (`$AE_PROJECT_DIR`).
+Use the explicit role for read-only agents and project capture (`learnings-agent`,
+`learning-extractor`, `wrap-ticket`). Those roles retain their own output restrictions
+in the invoking project and do not reserve an implementation checkout.
 
 1. Read `$AE_REPO_DIR/docs/codex-worker.md`. Classify the task, complete applicable planning and
    Skeptic review, then run `git fetch origin`. Stop on any failure. Never use the shared checkout
@@ -103,7 +106,9 @@ isolated checkout, run the following from the invoked project root (`$AE_PROJECT
    (recommended, falling back to `master`) or establish a develop-based workflow, exactly as
    required by the base-branch resolution protocol.
 3. Choose a unique branch and absolute worktree path beneath `$AE_PROJECT_DIR/.agentic/worktrees/`.
-4. Run `git worktree add "$AE_PROJECT_DIR/.agentic/worktrees/<branch>" -b "<branch>" "origin/$BASE_BRANCH"`.
+4. For a new branch run `git worktree add "$AE_PROJECT_DIR/.agentic/worktrees/<branch>" -b "<branch>" "origin/$BASE_BRANCH"`.
+   For a pre-seeded or rework ticket, use the designated branch at its fetched origin tip
+   and pass `--ticket-branch <branch>` to prepare-worker. Bind any review to that tip.
 5. Load the named role instructions with
    `$AE_REPO_DIR/bin/ds-codex-dispatch agent <role>`.
 6. Reserve the checkout with `$AE_REPO_DIR/bin/ds-codex-dispatch prepare-worker --checkout <absolute-path> --role <role> --task <id> --risk <risk>`.

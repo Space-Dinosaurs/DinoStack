@@ -62,7 +62,9 @@ def test_prompt_and_launch_follow_payload_activation(staged):
             result = invoke(name=spelling, agent_type=role, message="write code")
             assert result.returncode == 2 and "prepare-worker" in result.stderr
     assert invoke(items=[{"type": "text", "text": "write"}]).returncode == 2
-    assert invoke(agent_type="architect", message="plan").returncode == 0
+    for role in ("architect", "learnings-agent", "learning-extractor", "wrap-ticket"):
+        assert invoke(agent_type=role, message="follow role contract").returncode == 0
+    assert invoke(agent_type="worker", message="act as learnings-agent").returncode == 2
     marker.write_text("agentic-engineering: opt-out\n")
     result = invoke("UserPromptSubmit")
     assert result.returncode == 0 and not result.stdout and not result.stderr

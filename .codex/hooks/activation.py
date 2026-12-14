@@ -13,6 +13,7 @@ READ_ONLY = {
     "goal-condition-evaluator", "investigator", "orchestration-planner",
     "perf-analyst", "security-auditor", "skeptic",
 }
+PROJECT_CAPTURE = {"learnings-agent", "learning-extractor", "wrap-ticket"}
 
 
 def installation():
@@ -69,7 +70,8 @@ def main():
     if status["active"] is not True:
         raise ValueError("unresolved activation")
     if launch:
-        if event["tool_input"].get("agent_type") not in READ_ONLY:
+        role = event["tool_input"].get("agent_type")
+        if role not in READ_ONLY and role not in PROJECT_CAPTURE:
             subprocess.run([helpers / "ds-codex-dispatch", "claim-worker"], cwd=cwd, input=raw,
                            stdout=subprocess.DEVNULL, check=True, timeout=10)
     else:
