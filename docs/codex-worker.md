@@ -1,6 +1,7 @@
 # Preparing a Codex writer
 
-Use the installed DinoStack dispatcher from the conductor's project. Follow the
+The conductor runs these steps automatically in the invoking project. Use the
+installed DinoStack dispatcher from that project. Follow the
 Codex skill's planning and worktree steps first. If the project has no commit,
 origin or agreed remote base, stop and establish that baseline with the owner.
 Keep the primary checkout out of the writer pool.
@@ -52,9 +53,23 @@ Use the returned `message_prefix` verbatim as the start of the native
 `agent_type` explicitly to the prepared role. Retain the returned `dispatch_id`.
 The trusted PreToolUse hook calls `claim-worker` with the event on stdin. It
 rechecks the reservation, evidence, checkout and local tracking ref before
-allowing one launch. It does not fetch again. When the worker has stopped or
-the launch has conclusively failed, release the reservation from the same
-repository, including after an interrupted session.
+allowing one asynchronous launch. It does not fetch again.
+
+The PostToolUse hook calls `bind-worker` with the matching session and tool call.
+Codex v1 returns the child ID directly. For v2 the hook resolves the task path
+against the parent's recorded start event. A failed binding leaves the worker
+unable to patch. Stop the worker before releasing its checkout.
+
+Use `apply_patch` for source changes, with absolute paths in the assigned
+worktree. The patch hook checks the bound child identity, role and branch via
+`worker-checkout`. Every target, including both sides of a move, must be inside
+the reserved checkout. Avoid parent traversal, symlink aliases, hardlinked
+files and Git metadata. The conductor can still update local planning and
+instruction files, but cannot patch worker worktrees.
+
+When the worker has stopped or the launch has conclusively failed, release
+the reservation from the same repository, including after an interrupted
+session. Release immediately revokes the worker's patch access.
 
 ```sh
 "$AE_REPO_DIR/bin/ds-codex-dispatch" release-worker "$dispatch_id"
@@ -63,6 +78,7 @@ repository, including after an interrupted session.
 This prevents accidental concurrent dispatch to the same checkout through
 the supported path. Codex may start a worker in its parent's directory.
 Each worker must explicitly select its assigned checkout for every operation.
-The hook cannot sandbox writes, monitor other launch paths or protect against
-mislabelled roles, early release or disabled hooks. Keep the check until the
+These checks cover trusted launch and patch events. Shell commands, external
+tools and other filesystem writes remain outside their scope. They cannot
+protect against mislabelled roles, early release or disabled hooks. Keep the check until the
 host enforces equivalent prerequisite and exclusive-checkout guarantees.

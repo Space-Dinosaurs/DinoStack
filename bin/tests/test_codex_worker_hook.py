@@ -2,12 +2,11 @@
 
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
 import pytest
-
 
 REPO = Path(__file__).resolve().parents[2]
 DISPATCH = REPO / "bin/ds-codex-dispatch"
@@ -32,13 +31,16 @@ def staged(tmp_path):
     link = profile / "hooks.json"
     link.symlink_to(Path(snapshot) / ".codex/config/hooks.json")
     hooks = json.loads(link.read_text())["hooks"]
+    (home / "transcript.jsonl").touch()
     project = home / "project"
     project.mkdir()
     subprocess.run(["git", "init", "-b", "main"], cwd=project, env=env, check=True)
 
-    def invoke(event="PreToolUse", name="collaborationspawn_agent", **tool):
+    def invoke(event="PreToolUse", name="collaborationspawn_agent", metadata=None, **tool):
         payload = dict(cwd=str(project), hook_event_name=event, prompt="fix the bug",
-                       tool_name=name, tool_input=tool)
+                       tool_name=name, tool_input=tool, session_id="01a27553-71c5-7df0-99aa-8f9518657eec",
+                       transcript_path=str(home / "transcript.jsonl"), tool_use_id="c1")
+        payload.update(metadata or {})
         groups = [group for group in hooks[event] if re.search(group.get("matcher", ""), name)]
         command, = [hook["command"] for group in groups for hook in group["hooks"]
                     if "continuation-submit.sh" not in hook["command"]]
@@ -74,7 +76,7 @@ def test_prompt_and_launch_follow_payload_activation(staged):
     assert not invoke("UserPromptSubmit").stdout
 
 
-def test_staged_native_launch_claims_once(staged):
+def reserve(staged):
     invoke, project, env, config = staged
     env.update(GIT_AUTHOR_NAME="Test", GIT_COMMITTER_NAME="Test",
                GIT_AUTHOR_EMAIL="test@example.com", GIT_COMMITTER_EMAIL="test@example.com")
@@ -90,6 +92,12 @@ def test_staged_native_launch_claims_once(staged):
     assert strict.returncode and "default or relaxed" in strict.stderr
     config.write_text('{"mode":"opt-out","profile":"default"}')
     reservation = json.loads(subprocess.check_output(command, cwd=project, env=env))
+    return reservation
+
+
+def test_staged_native_launch_claims_once(staged):
+    invoke, project, env, _ = staged
+    reservation = reserve(staged)
     tool = dict(agent_type="engineer", message=reservation["message_prefix"] + "\nEdit in isolation")
     assert invoke(**tool, items=[]).returncode == 2
     result = invoke(**tool)

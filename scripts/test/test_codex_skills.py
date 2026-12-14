@@ -670,6 +670,7 @@ class CodexSkillGenerationTests(unittest.TestCase):
         self.assertIn("`development`", generated)
         self.assertIn("Work only in the pre-created worktree", generated)
         for token in ("prepare-worker --checkout", "--ticket-branch <branch>", "message_prefix",
+                      "Use `apply_patch` for source edits with absolute paths",
                       "release-worker", "ds-status --codex"):
             self.assertIn(token, generated)
         self.assertIn("$AE_REPO_DIR/bin/ds-codex-dispatch agent <role>", generated)

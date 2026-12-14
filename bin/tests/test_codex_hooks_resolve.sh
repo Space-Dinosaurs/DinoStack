@@ -16,6 +16,7 @@ config = repo / ".codex/config/hooks.json"
 events = json.loads(config.read_text())["hooks"]
 scripts = {
     "PreToolUse": {"worker-guard.sh"},
+    "PostToolUse": {"worker-guard.sh"},
     "SessionStart": {"memory-discovery.sh"},
     "UserPromptSubmit": {"risk-reminder.sh", "continuation-submit.sh"},
     "Stop": {"stop-context-codex.js", "continuation-stop.sh"},
@@ -44,7 +45,7 @@ with tempfile.TemporaryDirectory(prefix="codex path's ") as temp:
                 for hook in group["hooks"]:
                     result = subprocess.run(["/bin/sh", "-c", hook["command"]], env=env, cwd=home,
                                             text=True, capture_output=True)
-                    blocking = event == "PreToolUse"
+                    blocking = event in {"PreToolUse", "PostToolUse"}
                     assert result.returncode == (2 if blocking and not expected else 0), result
                     if expected:
                         script = Path(result.stdout.rstrip("\n"))
@@ -96,5 +97,5 @@ with tempfile.TemporaryDirectory(prefix="codex path's ") as temp:
     link.unlink()
     link.symlink_to(wrong / ".codex/config/hooks.json")
     probe(None)
-    print("PASS: six targets, checkout, snapshot, flattened copy, broken and unrelated links, wrong source and key")
+    print("PASS: seven registrations, checkout, snapshot, flattened copy, broken and unrelated links, wrong source and key")
 PY

@@ -106,24 +106,37 @@ and leaves custom files and existing backups in place. To undo a repair, remove
 only the new symlink and move the saved file back. Review changed commands in
 Codex `/hooks` before trusting them, then start a fresh session.
 
-### Worker launches
+### Worker launches and edits
 
-The trusted `PreToolUse` hook checks `spawn_agent` calls, including the Codex 0.177.4
-`collaborationspawn_agent` spelling. It prevents two declared writers from sharing a checkout
-and refuses unprepared launches in active projects. It passes through inactive projects and
-explicitly named read-only roles. Three project capture roles also run in the invoking
-project. `learning-extractor` updates learnings, `learnings-agent` captures learnings and
-memory, and `wrap-ticket` updates memory, decisions and recent focus under the existing
-wrap lock. Their role contracts limit those writes. They cannot substitute for an engineer.
-Invalid activation or launch validation exits 2 to block.
-The adapter uses the [worker reservation procedure](../docs/codex-worker.md) and the
-installed repository's dispatcher. Keep this guard until equivalent native launch checks
-cover planning and exclusive worktree ownership.
+In an active project the conductor handles planning, reservations and release automatically.
+The [worker procedure](../docs/codex-worker.md) describes the underlying commands.
+The trusted hooks use the selected installation's dispatcher and the versioned snapshot.
+Inactive projects skip these checks.
 
-The check only applies to matched calls with hooks enabled and trusted. It relies on declared
-roles and risk. Prompts, follow-up messages, direct shell writes and other launch paths lack
-this protection. A child inherits the parent's working directory. A reservation grants no
-filesystem confinement. Require explicit worktree paths throughout the worker's commands.
+- `PreToolUse` checks `spawn_agent`, including the Codex 0.177.4 spelling
+  `collaborationspawn_agent`. It rejects nested launches, checks explicit tier and Skeptic
+  constraints and requires a fresh reservation for implementation workers. Codex starts
+  agents asynchronously. A tier downgrade is enforceable only when `ds-models`
+  can read a Codex `tier-map.yml` with PyYAML and identify the requested model.
+  Skeptic round extensions require recorded main-session `UserMessage` events.
+  Ephemeral sessions lack that evidence.
+- `PostToolUse` binds the returned child identity to its reservation. A binding failure
+  leaves the child without patch access. It cannot undo a launch. Codex v2 needs
+  the parent transcript to identify the child from the returned task path.
+- `PreToolUse` checks `apply_patch` paths. It blocks conductor edits to shippable files
+  and restricts a bound implementation worker to its assigned checkout. Use absolute
+  worktree paths because the child can inherit the conductor's working directory.
+  Read-only agents cannot patch files. The named capture roles retain their project
+  contracts. `learning-extractor` updates learnings, `learnings-agent` captures learnings
+  and memory, and `wrap-ticket` updates memory, decisions and recent focus under the
+  existing wrap lock.
+
+These checks prevent accidental shared-checkout edits, including a writer targeting
+the parent directory. Keep them until equivalent native controls cover launch prerequisites,
+exclusive worktrees and patch paths. They require enabled, trusted hooks, matching events
+and correct role and risk declarations. A pre-tool refusal exits 2. Shell commands, scripts,
+other tools and unmediated filesystem writes remain outside the patch checks. There is no
+filesystem sandbox. Reserve the shell for inspection, builds and tests.
 
 To update:
 

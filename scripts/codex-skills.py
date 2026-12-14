@@ -116,9 +116,11 @@ in the invoking project and do not reserve an implementation checkout.
    for an eligible Elevated task. Do not spawn on refusal. Call `spawn_agent` with supported inputs
    (`agent_type`, `task_name`, `message`, and `fork_turns`). Set `agent_type` to the reserved role.
    Start `message` with the complete returned `message_prefix` (beginning `Work only in the pre-created worktree`),
-   then a newline, the loaded instructions and execution contract. Use explicit worktree paths in
-   every command. The trusted PreToolUse hook checks the launch. It cannot change the inherited
-   working directory or confine filesystem access. Never edit the conductor checkout.
+   then a newline, the loaded instructions and execution contract. The conductor handles the
+   reservation and review records automatically. The trusted hooks check the launch and bind
+   the child to its checkout. Use `apply_patch` for source edits with absolute paths inside that
+   checkout, including both ends of a move. Set the worktree explicitly for builds, tests and
+   inspection. Never edit the conductor checkout or start another worker from a worker.
 7. After the worker finishes or a launch fails without starting a worker, run
    `$AE_REPO_DIR/bin/ds-codex-dispatch release-worker <dispatch_id>`. Keep active reservations
    until the worker has stopped.

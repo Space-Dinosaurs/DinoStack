@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 LEGACY_SHA256 = {
+    "edd4288d39d067940aac7e2a0ecdac5bc865ecec8ce9e7018068706d65663df6",
     "e4ecd8e025b478582c663b06f7b2e106d0036250058a4cfa3f9243de17af9378",
     "725f3d7bd231d95c3cc86743c805c983b0851556ff10a11c2db66a719b404cca",
 }

@@ -1,12 +1,11 @@
-"""Share the validated Codex decision between prompt guidance and worker launches."""
+"""Share the validated Codex decision between prompt guidance, launches and patches."""
 
 import json
 import os
-from pathlib import Path
 import select
 import subprocess
 import sys
-
+from pathlib import Path
 
 READ_ONLY = {
     "adr-drift-detector", "architect", "debugger", "dependency-auditor",
@@ -35,7 +34,9 @@ def guidance(status, raw, cwd):
           f"active=yes profile={status['profile']}", flush=True)
     print("""BEFORE ANY ACTION: classify risk first.
 - Delegate shippable edits to an isolated engineer. Elevated work requires independent Skeptic review.
-- Complete required planning and review before prepare-worker. Stop on failure. Never share a writer checkout.
+- The conductor handles required planning, review and prepare-worker. Stop on failure. Never share a writer checkout.
+- Use apply_patch for edits with explicit paths inside the assigned checkout.
+- Reserve shell commands for building, testing and inspection.
 - Low-risk reads, diagnostics and synthesis may proceed directly. When in doubt, classify Elevated.""", flush=True)
     if status["skill_auto_load"]:
         script = Path(__file__).with_name("skill-auto-load-check.sh")
@@ -45,9 +46,34 @@ def guidance(status, raw, cwd):
                        env=dict(os.environ, AE_ADAPTER="codex"))
 
 
+def check_tool(event, raw, status, helpers):
+    # Isolated Python excludes the script directory. Load only this snapshot's sibling hooks.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    name = event["tool_name"]
+    phase = event["hook_event_name"]
+    if name == "apply_patch" and phase == "PreToolUse":
+        import write_guard
+        write_guard.check(event, status, helpers, READ_ONLY, PROJECT_CAPTURE)
+        return
+    if name not in ("spawn_agent", "collaborationspawn_agent", "Agent"):
+        raise ValueError("unsupported worker tool")
+    if phase == "PreToolUse":
+        import spawn_guard
+        spawn_guard.check(event, status, helpers)
+        operation = "claim-worker"
+    elif phase == "PostToolUse":
+        operation = "bind-worker"
+    else:
+        raise ValueError("unsupported worker event")
+    role = event["tool_input"].get("agent_type")
+    if role not in READ_ONLY and role not in PROJECT_CAPTURE:
+        subprocess.run([helpers / "ds-codex-dispatch", operation], cwd=event["cwd"], input=raw,
+                       stdout=subprocess.DEVNULL, check=True, timeout=10)
+
+
 def main():
-    launch = sys.argv[1] == "launch"
-    if launch:
+    tool = sys.argv[1] == "tool"
+    if tool:
         raw = sys.stdin.buffer.read()
         event = json.loads(raw)
         cwd = event["cwd"]
@@ -69,11 +95,8 @@ def main():
         return
     if status["active"] is not True:
         raise ValueError("unresolved activation")
-    if launch:
-        role = event["tool_input"].get("agent_type")
-        if role not in READ_ONLY and role not in PROJECT_CAPTURE:
-            subprocess.run([helpers / "ds-codex-dispatch", "claim-worker"], cwd=cwd, input=raw,
-                           stdout=subprocess.DEVNULL, check=True, timeout=10)
+    if tool:
+        check_tool(event, raw, status, helpers)
     else:
         guidance(status, raw, cwd)
 
@@ -83,4 +106,4 @@ if __name__ == "__main__":
         main()
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
         print(f"DinoStack {sys.argv[1]} check failed: {exc}", file=sys.stderr)
-        sys.exit(2 if sys.argv[1] == "launch" else 0)
+        sys.exit(2 if sys.argv[1] == "tool" else 0)
