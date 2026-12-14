@@ -80,3 +80,50 @@ def test_native_child_identity_and_release(ready, native_v2):
     assert run(ready, "release-worker", reservation["dispatch_id"]).returncode == 0
     with pytest.raises(ValueError):
         patch(ready, add, **child)
+
+
+def test_project_root_case_alias_including_new_target(ready, monkeypatch):
+    alias = ready.with_name(ready.name.upper())
+    if not alias.exists():
+        alias.mkdir()
+        original = type(ready).samefile
+        monkeypatch.setattr(type(ready), "samefile",
+                            lambda p, other: (p == alias and other == ready) or original(p, other))
+    for target in (alias / ".gitignore", alias / "new/subtree/source.py"):
+        with pytest.raises(ValueError, match="alias"):
+            patch(ready, f"*** Add File: {target}\n+code")
+    patch(ready, f"*** Add File: {ready.parent}/external\n+notes")
+
+
+def test_reserved_qa_is_read_only(ready):
+    result = run(ready, "prepare-worker", "--risk", "Low", "--task", "qa", "--role", "qa-engineer",
+                 "--checkout", ready / ".agentic/worktrees/one")
+    pre = event(ready, json.loads(result.stdout), "qa-engineer")
+    assert run(ready, "claim-worker", event=pre).returncode == 0
+    post = dict(pre, hook_event_name="PostToolUse", tool_response=json.dumps({"agent_id": "child"}))
+    assert run(ready, "bind-worker", event=post).returncode == 0
+    with pytest.raises(ValueError, match="read-only"):
+        patch(ready, "*** Delete File: .agentic/worktrees/one/AGENTS.md",
+              agent_type="qa-engineer", agent_id="child", session_id=pre["session_id"])
+
+
+def test_wrap_ticket_first_matching_log(ready):
+    def select(allowed, *denied):
+        child = dict(agent_type="wrap-ticket", agent_id="child")
+        patch(ready, f"*** Add File: {allowed}\n+decision", **child)
+        for name in denied:
+            with pytest.raises(ValueError):
+                patch(ready, f"*** Add File: {name}\n+decision", **child)
+
+    root, docs, custom = "decisions.md", "docs/decisions.md", "notes/custom.md"
+    select(root, docs, custom)
+    (ready / "docs/adr").mkdir(parents=True)
+    (ready / "docs/adr/007-existing.md").touch()
+    adr = "docs/adr/008-first-decision.md"
+    select(adr, root, docs, "docs/adr/007-existing.md", "docs/adr/009-late.md")
+    (ready / docs).touch()
+    select(docs, root, custom, adr)
+    (ready / root).touch()
+    select(root, docs, custom, adr)
+    (ready / "AGENTS.md").write_text(f"Decisions are recorded in `{custom}`.\n")
+    select(custom, root, docs, adr)

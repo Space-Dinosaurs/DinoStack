@@ -9,8 +9,7 @@ from pathlib import Path
 CAPTURE_PATHS = {
     "learning-extractor": {".agentic/learnings.md"},
     "learnings-agent": {".agentic/learnings.md", "MEMORY.md", ".agentic/memory-capture-inbox.md"},
-    "wrap-ticket": {"MEMORY.md", ".agentic/memory-capture-inbox.md", ".agentic/_wrap.md",
-                    "decisions.md", "docs/decisions.md"},
+    "wrap-ticket": {"MEMORY.md", ".agentic/memory-capture-inbox.md", ".agentic/_wrap.md"},
 }
 
 
@@ -46,6 +45,30 @@ def targets(event):
     return paths
 
 
+def decision_path(project, relative):
+    instructions = project / "AGENTS.md"
+    if instructions.is_file():
+        declared = re.search(
+            r"(?im)^\s*(?:[-*+] +)?(?:decisions are (?:recorded|logged|stored) in|decision[-_ ]log(?: path)?:)"
+            r"\s+[`]?([.\w/-]+\.md)\b", instructions.read_text()
+        )
+        if declared:
+            candidate = Path(declared[1])
+            if (candidate.is_absolute() or ".." in candidate.parts or candidate.name.casefold() == "agents.md"
+                    or candidate.parts[0].casefold() in {".agentic", ".git", ".claude"}):
+                raise ValueError("invalid project decision log")
+            return relative == candidate.as_posix()
+    for candidate in ("decisions.md", "docs/decisions.md"):
+        if (project / candidate).is_file():
+            return relative == candidate
+    adr = project / "docs/adr"
+    if adr.is_dir():
+        numbers = [int(m[1]) for p in adr.iterdir() if (m := re.match(r"(\d+)-.*\.md$", p.name))]
+        prefix = f"docs/adr/{max(numbers, default=0) + 1:03d}-"
+        return bool(re.fullmatch(prefix + r"[a-z0-9]+(?:-[a-z0-9]+)*\.md", relative))
+    return relative == "decisions.md"
+
+
 def check(event, status, helpers, read_only, project_capture):
     if not status["active"]:
         return
@@ -53,15 +76,12 @@ def check(event, status, helpers, read_only, project_capture):
     project = Path(status["project_dir"]).resolve(strict=True)
     role = event.get("agent_type")
     if "agent_id" in event or "agent_type" in event:
-        if not event.get("agent_id") or not role or role in read_only:
+        if not event.get("agent_id") or not role or role in read_only or role == "qa-engineer":
             raise ValueError("read-only or unidentified agent cannot patch files")
         if role in project_capture:
-            for path in paths:
-                relative = path.relative_to(project).as_posix()
-                if relative not in CAPTURE_PATHS[role] and not (
-                    role == "wrap-ticket" and re.fullmatch(r"docs/adr/\d+-[\w-]+\.md", relative) and not path.exists()
-                ):
-                    raise ValueError(f"{role} cannot edit {path}")
+            extra = {path.relative_to(project).as_posix() for path in paths} - CAPTURE_PATHS[role]
+            if extra and not (role == "wrap-ticket" and len(extra) == 1 and decision_path(project, extra.pop())):
+                raise ValueError(f"{role} cannot edit the requested project files")
             return
         result = subprocess.run([helpers / "ds-codex-dispatch", "worker-checkout"], input=json.dumps(event),
                                 text=True, cwd=event["cwd"], capture_output=True, timeout=5)
@@ -76,6 +96,11 @@ def check(event, status, helpers, read_only, project_capture):
     classifier = runpy.run_path(str(Path(__file__).resolve().parents[2] / "hooks/enforce-shippable-edit.py"))
     for path in paths:
         if project not in path.parents:
+            # A case-insensitive root alias can also hide a target that does not exist yet.
+            if len(path.parts) > len(project.parts):
+                prefix = Path(*path.parts[:len(project.parts)])
+                if prefix.exists() and prefix.samefile(project):
+                    raise ValueError("ambiguous project root alias")
             continue
         parts = path.relative_to(project).parts
         if tuple(p.casefold() for p in parts[:2]) in {(".agentic", "worktrees"), (".claude", "worktrees")}:
