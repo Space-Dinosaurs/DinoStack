@@ -82,7 +82,9 @@ Usage patterns
 
   Change how strict the workflow is:
     Per project:  add 'agentic-engineering-profile: relaxed' (or default / strict) to that project's AGENTS.md.
-    Globally:     edit ~/.claude/agentic-engineering.json ("profile": "relaxed" | "default" | "strict").
+    Globally:     edit the config shown by ds-status ("profile": "relaxed" | "default" | "strict").
+    In Codex:     run ds-status --codex to validate the active profile and check the project marker.
+    When active, shippable edits require a worktree-isolated engineer. Elevated work also requires independent Skeptic review.
     Run /ds-status afterward to confirm the change took effect and see what it now does.
 
   Turn the skill off:
