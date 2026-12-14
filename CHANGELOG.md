@@ -3,6 +3,12 @@
 
 # Changelog
 
+## 2026-12-13
+
+### Fixes
+
+- **#1144** [prevent hook exit 127 from copied profile configs](https://github.com/Space-Dinosaurs/DinoStack/pull/1144) - tyson-solara6
+
 ## 2026-12-12
 
 ### Uncategorized
@@ -2481,7 +2487,6 @@
 ### Breaking Changes
 
 - **#23** [split agent-methodology.md into composable sections (Wave 1)](https://github.com/Space-Dinosaurs/DinoStack/pull/23) - tyson-solara6
-- **#20** [cut findings-flywheel promotion; keep regression-test obligation](https://github.com/Space-Dinosaurs/DinoStack/pull/20) - tyson-solara6
 
 ### Features
 
@@ -2491,7 +2496,6 @@
 - **#31** [Skeptic calibration drift detection (Gap 2)](https://github.com/Space-Dinosaurs/DinoStack/pull/31) - tyson-solara6
 - **#29** [cost & latency observability (Gap 1)](https://github.com/Space-Dinosaurs/DinoStack/pull/29) - tyson-solara6
 - **#22** [add spawn presets feature](https://github.com/Space-Dinosaurs/DinoStack/pull/22) - tyson-solara6
-- **#21** [add .agentic/events.jsonl events log spec](https://github.com/Space-Dinosaurs/DinoStack/pull/21) - tyson-solara6
 
 ### Documentation
 
