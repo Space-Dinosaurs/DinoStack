@@ -48,7 +48,8 @@ A portable package of the agentic engineering protocol for AI-assisted software 
 - `dinostack-docs` Vercel project's Root Directory is `docs/`, so Vercel reads `docs/vercel.json` - repo-root `vercel.json` is ignored for redirects/rewrites/headers (once caused a live install-URL redirect to silently 404). Put Vercel redirect/rewrite/header changes in `docs/vercel.json`.
 
 ## Conventions
-- **Base branch:** `main` is the sole integration branch for this repo. Declaration: `BASE_BRANCH: main`.
+- **Base branch:** `main` is the sole integration branch for this repo.
+- BASE_BRANCH: main
 - **Workflow for all implementation work (non-Trivial risk):**
 	1. `git fetch origin` to ensure latest `main`.
 	2. Spawn subagent Workers using `isolation: "worktree"` with worktrees branched from `origin/main`. Worktree path: `.agentic/worktrees/<branch-name>`.

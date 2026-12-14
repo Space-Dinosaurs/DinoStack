@@ -5,9 +5,11 @@ Purpose: Resolve manual DinoStack commands, named-agent prompts, and logical
 
 Public API: ds-codex-dispatch command NAME | agent NAME | path LOGICAL |
             base-branch PROJECT_ROOT | runtime-bindings INVOCATION_DIR |
+            prepare-worker OPTIONS | claim-worker | release-worker ID |
             legacy-cli NAME [ARGS...]. Command and agent modes print canonical
             resource bytes; path and base-branch print one validated value;
-            runtime-bindings prints one validated JSON object.
+            runtime-bindings and prepare-worker print JSON. Worker modes use
+            the protocol in docs/codex-worker.md.
 
 Upstream deps: repository content/SKILL.md signature, content/commands, content/agents,
                and generated .codex/skills/dinostack-codex/RESOURCE-MAP.json.
@@ -18,16 +20,21 @@ Failure modes: rejects traversal, absolute or escaping descriptors, descriptor
                type mismatches, invalid project roots, unsafe or mismatched
                installed Codex config roots, unresolved base-branch policy,
                missing resources, invalid maps, and unsupported legacy CLIs
-               with a nonzero actionable error. Read-only.
+               with a nonzero actionable error. Worker preparation fetches origin
+               and reserves a checkout in the common Git directory.
 
-Performance: constant-time path validation plus one bounded file read.
+Performance: constant-time path validation except for Git, network and evidence checks.
 """
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 import os
 import re
+import secrets
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -348,10 +355,165 @@ def resolve_base_branch(project: Path) -> str:
     )
 
 
+def git(path: Path, *args: str) -> str:
+    result = git_output(path, *args)
+    if result.returncode:
+        fail(result.stderr.strip() or f"git {args[0]} failed in {path}")
+    return result.stdout.rstrip("\n")
+
+
+def check_evidence(args: dict) -> dict | None:
+    if args["single_review"]:
+        if args["risk"] != "Elevated" or args["role"] != "engineer":
+            fail("single review is only available for an eligible Elevated engineer")
+        status = subprocess.run([repo_root() / "bin/ds-status", "--codex", "--json"],
+                                capture_output=True, text=True)
+        if status.returncode or json.loads(status.stdout)["profile"] not in ("default", "relaxed"):
+            fail("single review requires a validated default or relaxed profile")
+        return None
+    if args["risk"] != "Elevated":
+        return None
+    if not args["plan"] or not Path(args["plan"]).is_file():
+        fail("Elevated dispatch requires an Architect plan (--plan FILE)")
+    plan = Path(args["plan"]).read_bytes()
+    if not plan.strip():
+        fail("Architect plan is empty")
+    if not args["review"] or not Path(args["review"]).is_file():
+        fail("Elevated dispatch requires Skeptic sign-off (--review FILE)")
+    review = json.loads(Path(args["review"]).read_text())
+    if (not isinstance(review, dict) or review.get("reviewer") != "skeptic"
+            or review.get("verdict") != "approved" or review.get("open_questions") != []
+            or review.get("task") != args["task"]
+            or review.get("plan_sha256") != hashlib.sha256(plan).hexdigest()
+            or not review.get("base_commit")):
+        fail("missing or stale Skeptic approval for this task and plan; obtain a fresh review")
+    return review
+
+
+def verify_worker(project: Path, args: dict, fetch: bool) -> dict:
+    approval = check_evidence(args)
+    if git_output(project, "rev-parse", "--verify", "HEAD^{commit}").returncode:
+        fail("unborn or invalid HEAD; establish an approved initial commit before dispatch")
+    if "origin" not in git(project, "remote").splitlines():
+        fail("missing origin; use an approved clone with an origin remote")
+    base = resolve_base_branch(project)
+    ref = f"refs/remotes/origin/{base}"
+    if fetch:
+        result = git_output(project, "fetch", "--refmap=", "--no-tags", "--no-write-fetch-head", "origin",
+                            f"refs/heads/{base}:{ref}")
+        if result.returncode:
+            if "couldn't find remote ref" in result.stderr:
+                fail(f"missing remote base origin/{base}; verify the project's BASE_BRANCH and origin")
+            fail(f"fetch failed for origin/{base}; check access and connectivity: "
+                 f"{result.stderr.strip()}")
+    revision = git(project, "rev-parse", "--verify", f"{ref}^{{commit}}")
+    if approval is not None and approval["base_commit"] != revision:
+        fail(f"stale review for origin/{base}; review the plan at {revision}")
+    checkout = resolve_project(args["checkout"])
+    fields = git(project, "worktree", "list", "--porcelain", "-z").split("\0")
+    trees = [Path(line[9:]).resolve() for line in fields if line.startswith("worktree ")]
+    if (checkout in (project, trees[0]) or checkout not in trees[1:]
+            or project / ".agentic/worktrees" not in checkout.parents):
+        fail("use a distinct registered linked checkout under .agentic/worktrees")
+    common = git(project, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if git(checkout, "rev-parse", "--path-format=absolute", "--git-common-dir") != common:
+        fail("worker checkout belongs to another repository")
+    branch = git_output(checkout, "symbolic-ref", "--quiet", "HEAD").stdout.rstrip()
+    if (not branch or fields.count(f"branch {branch}") != 1
+            or branch == f"refs/heads/{base}" or git(checkout, "rev-parse", "HEAD") != revision
+            or git(checkout, "status", "--porcelain", "--untracked-files=normal")):
+        fail(f"use a clean dedicated worker branch at origin/{base}")
+    return dict(checkout=str(checkout), branch=branch, revision=revision, base=base, approval=approval,
+                gitdir=git(checkout, "rev-parse", "--absolute-git-dir"))
+
+
+def prefix(record: dict, token: str) -> str:
+    return (f"Work only in the pre-created worktree {record['checkout']}\n"
+            f"DinoStack dispatch {token} task {record['task']} risk {record['risk']}")
+
+
+def worker_command(mode: str, root: Path) -> None:
+    os.environ.update(LC_ALL="C", GIT_TERMINAL_PROMPT="0")
+    if any(key in os.environ for key in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")):
+        fail("unset Git directory and index overrides before worker dispatch")
+    project = resolve_project(str(resolve_invoked_project(str(Path.cwd()))))
+    common = Path(git(project, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    if mode == "prepare-worker":
+        parser = argparse.ArgumentParser(prog="ds-codex-dispatch prepare-worker")
+        parser.add_argument("--checkout", required=True)
+        parser.add_argument("--role", required=True)
+        parser.add_argument("--task", required=True)
+        parser.add_argument("--risk", choices=("Trivial", "Low", "Elevated"), required=True)
+        parser.add_argument("--single-review", action="store_true",
+                            help="attest no rework, cleanup or risk surface")
+        for flag in ("--plan", "--review"):
+            parser.add_argument(flag, type=lambda value: str(Path(value).absolute()))
+        record = vars(parser.parse_args(sys.argv[2:]))
+        role = safe_name(record["role"])
+        if role not in ("worker", "default") and not (root / ".codex/agents" / f"{role}.toml").is_file():
+            fail("unknown worker role")
+        if not record["task"].strip() or record["task"].splitlines() != [record["task"]]:
+            fail("use a single nonempty task identifier")
+        record.update(verify_worker(project, record, fetch=True))
+        token = secrets.token_hex(16)
+    elif mode == "claim-worker":
+        event = json.load(sys.stdin)
+        tool = event["tool_input"]
+        message = tool.get("message", "")
+        match = re.search(r"\nDinoStack dispatch ([0-9a-f]{32}) task ", message)
+        if (not match or "items" in tool or event["hook_event_name"] != "PreToolUse"
+                or event["tool_name"] not in ("Agent", "spawn_agent", "collaborationspawn_agent")
+                or Path(event["cwd"]).resolve(strict=True) != Path.cwd()):
+            fail("missing or invalid worker reservation; run ds-codex-dispatch prepare-worker")
+        token = match[1]
+    else:
+        if len(sys.argv) != 3:
+            fail("usage: release-worker DISPATCH_ID")
+        token = sys.argv[2]
+
+    # A launch returns before the worker finishes. Keep the checkout reserved until release.
+    with sqlite3.connect(common / "dinostack-workers.sqlite3") as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS workers (token TEXT PRIMARY KEY, checkout TEXT UNIQUE,"
+                   "gitdir TEXT UNIQUE, record TEXT, claimed INTEGER DEFAULT 0)")
+        if mode == "prepare-worker":
+            try:
+                db.execute("INSERT INTO workers(token,checkout,gitdir,record) VALUES (?,?,?,?)",
+                           (token, record["checkout"], record["gitdir"], json.dumps(record)))
+            except sqlite3.IntegrityError:
+                fail("checkout already reserved; use another verified worktree or release after completion")
+        elif mode == "release-worker":
+            if not db.execute("DELETE FROM workers WHERE token=?", (token,)).rowcount:
+                fail("unknown worker reservation")
+        else:
+            row = db.execute("SELECT record FROM workers WHERE token=? AND claimed=0", (token,)).fetchone()
+            if not row:
+                fail("unknown or already claimed worker reservation")
+            record = json.loads(row[0])
+            if tool.get("agent_type") != record["role"] or not message.startswith(prefix(record, token) + "\n"):
+                fail("worker role or message prefix does not match reservation")
+            current = verify_worker(project, record, fetch=False)
+            if any(record[key] != value for key, value in current.items()):
+                fail("worker checkout changed after preparation; prepare a new dispatch")
+            db.execute("UPDATE workers SET claimed=1 WHERE token=?", (token,))
+    if mode == "prepare-worker":
+        print(json.dumps(dict(dispatch_id=token, checkout=record["checkout"],
+                              message_prefix=prefix(record, token))))
+
+
+if len(sys.argv) > 1 and sys.argv[1] in ("prepare-worker", "claim-worker", "release-worker"):
+    try:
+        worker_command(sys.argv[1], repo_root())
+    except (ValueError, OSError, TypeError, KeyError, AttributeError, sqlite3.Error) as exc:
+        fail(f"invalid worker dispatch: {exc}")
+    raise SystemExit(0)
+
+
 if len(sys.argv) < 3:
     fail(
         "usage: command NAME | agent NAME | path LOGICAL | "
-        "base-branch PROJECT_ROOT | runtime-bindings INVOCATION_DIR | legacy-cli NAME"
+        "base-branch PROJECT_ROOT | runtime-bindings INVOCATION_DIR | "
+        "prepare-worker OPTIONS | claim-worker | release-worker ID | legacy-cli NAME"
     )
 
 root = repo_root()
