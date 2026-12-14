@@ -94,6 +94,7 @@ def test_plan_review_and_revision(ready):
     assert not (ready / ".git/refs/remotes/origin/main").exists()
     review.write_text(json.dumps({**approval, "base_commit": "obsolete"}))
     denied(prepare(ready, risk="Elevated", evidence=evidence), "stale review")
+    assert not git(ready, "for-each-ref", "refs/remotes/origin")
     review.write_text(json.dumps(approval))
     approved = json.loads(prepare(ready, risk="Elevated", evidence=evidence).stdout)
     plan.write_text("Different scope")
@@ -142,3 +143,25 @@ def test_shared_branch_and_claim_from_subdirectory(ready):
     denied(run(subdir, "claim-worker", event=event(subdir, reservation)), "dedicated")
     other = json.loads(prepare(ready, "two").stdout)
     assert run(subdir, "claim-worker", event=event(subdir, other)).returncode == 0
+
+
+def test_ticket_requires_exact_local_and_remote_branch(ready):
+    worker = ready / ".agentic/worktrees/one"
+    args = ["--ticket-branch", "one"]
+    denied(prepare(ready, evidence=args), "missing remote ticket branch")
+    git(worker, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.org",
+        "commit", "--allow-empty", "-qm", "seed plan")
+    git(worker, "push", "origin", "one")
+    denied(prepare(ready), "dedicated")
+    denied(prepare(ready, "two", evidence=args), "must match")
+    result = prepare(ready, evidence=args)
+    assert result.returncode == 0, result.stderr
+    assert run(ready, "claim-worker", event=event(ready, json.loads(result.stdout))).returncode == 0
+
+
+def test_ticket_must_contain_current_base(ready):
+    git(ready, "push", "origin", "one")
+    git(ready, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.org",
+        "commit", "--allow-empty", "-qm", "advance main")
+    git(ready, "push", "origin", "main")
+    denied(prepare(ready, evidence=["--ticket-branch", "one"]), "must descend")

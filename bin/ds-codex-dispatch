@@ -397,18 +397,40 @@ def verify_worker(project: Path, args: dict, fetch: bool) -> dict:
     if "origin" not in git(project, "remote").splitlines():
         fail("missing origin; use an approved clone with an origin remote")
     base = resolve_base_branch(project)
-    ref = f"refs/remotes/origin/{base}"
+    ticket = args["ticket_branch"]
+    if ticket is not None:
+        valid_branch(project, ticket)
+        if ticket == base or args["single_review"]:
+            fail("use a distinct ticket branch and the applicable full review for Elevated rework")
+    target = ticket or base
+    branches = [base, ticket] if ticket else [base]
     if fetch:
-        result = git_output(project, "fetch", "--refmap=", "--no-tags", "--no-write-fetch-head", "origin",
-                            f"refs/heads/{base}:{ref}")
+        refs = [f"refs/heads/{name}" for name in branches]
+        result = git_output(project, "ls-remote", "--heads", "origin", *refs)
         if result.returncode:
-            if "couldn't find remote ref" in result.stderr:
-                fail(f"missing remote base origin/{base}; verify the project's BASE_BRANCH and origin")
-            fail(f"fetch failed for origin/{base}; check access and connectivity: "
-                 f"{result.stderr.strip()}")
-    revision = git(project, "rev-parse", "--verify", f"{ref}^{{commit}}")
-    if approval is not None and approval["base_commit"] != revision:
-        fail(f"stale review for origin/{base}; review the plan at {revision}")
+            fail(f"fetch failed during origin lookup; check access and connectivity: {result.stderr.strip()}")
+        advertised = {ref: sha for sha, ref in (line.split() for line in result.stdout.splitlines())}
+        for ref in refs:
+            if ref not in advertised:
+                if ref == refs[0]:
+                    fail(f"missing remote base origin/{base}; verify the project's BASE_BRANCH and origin")
+                fail(f"missing remote ticket branch origin/{ticket}; verify the ticket's branch name")
+        expected = advertised[refs[-1]]
+        if approval is not None and approval["base_commit"] != expected:
+            fail(f"stale review for origin/{target}; review the plan at {expected}")
+        # Pin each fetch to the inspected object so a concurrent push cannot install an unreviewed tip.
+        specs = [f"{advertised[ref]}:refs/remotes/origin/{name}" for ref, name in zip(refs, branches)]
+        result = git_output(project, "fetch", "--atomic", "--refmap=", "--no-tags", "--no-write-fetch-head",
+                            "origin", *specs)
+        if result.returncode:
+            fail(f"fetch failed for origin/{target}; check access and connectivity: {result.stderr.strip()}")
+    revisions = {name: git(project, "rev-parse", "--verify", f"refs/remotes/origin/{name}^{{commit}}")
+                 for name in branches}
+    revision = revisions[target]
+    if fetch and any(advertised[f"refs/heads/{name}"] != sha for name, sha in revisions.items()):
+        fail("origin tracking ref changed during preparation; retry after verifying the remote tips")
+    if ticket and git_output(project, "merge-base", "--is-ancestor", revisions[base], revision).returncode:
+        fail(f"origin/{ticket} must descend from origin/{base}; check the ticket branch and base")
     checkout = resolve_project(args["checkout"])
     fields = git(project, "worktree", "list", "--porcelain", "-z").split("\0")
     trees = [Path(line[9:]).resolve() for line in fields if line.startswith("worktree ")]
@@ -419,11 +441,13 @@ def verify_worker(project: Path, args: dict, fetch: bool) -> dict:
     if git(checkout, "rev-parse", "--path-format=absolute", "--git-common-dir") != common:
         fail("worker checkout belongs to another repository")
     branch = git_output(checkout, "symbolic-ref", "--quiet", "HEAD").stdout.rstrip()
+    if ticket and branch != f"refs/heads/{ticket}":
+        fail(f"worker branch must match the approved ticket branch {ticket}")
     if (not branch or fields.count(f"branch {branch}") != 1
             or branch == f"refs/heads/{base}" or git(checkout, "rev-parse", "HEAD") != revision
             or git(checkout, "status", "--porcelain", "--untracked-files=normal")):
-        fail(f"use a clean dedicated worker branch at origin/{base}")
-    return dict(checkout=str(checkout), branch=branch, revision=revision, base=base, approval=approval,
+        fail(f"use a clean dedicated worker branch at origin/{target}")
+    return dict(checkout=str(checkout), branch=branch, revisions=revisions, base=base, approval=approval,
                 gitdir=git(checkout, "rev-parse", "--absolute-git-dir"))
 
 
@@ -443,6 +467,7 @@ def worker_command(mode: str, root: Path) -> None:
         parser.add_argument("--checkout", required=True)
         parser.add_argument("--role", required=True)
         parser.add_argument("--task", required=True)
+        parser.add_argument("--ticket-branch", help="existing remote branch for a preseeded ticket or rework")
         parser.add_argument("--risk", choices=("Trivial", "Low", "Elevated"), required=True)
         parser.add_argument("--single-review", action="store_true",
                             help="attest no rework, cleanup or risk surface")

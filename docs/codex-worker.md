@@ -35,10 +35,17 @@ route. Risk classification, authorship, reviewer independence and the content
 of the worker instructions remain the conductor's responsibility. Post-change
 Skeptic review is a separate obligation.
 
-Preparation fetches the configured base from origin, checks a clean linked
-worktree on its own branch at that revision and reserves it in the common Git
-directory. If the base moved, prepare a fresh worktree and renew any obsolete
-review. Preserve outstanding work.
+For a preseeded ticket or rework with an existing branch on origin, add
+`--ticket-branch NAME` after verifying ticket ownership. The local branch must
+be NAME and match the remote ticket tip, which must descend from the current
+remote base. For Elevated work on this path use a full review with
+`base_commit` set to that ticket tip. Without this option the required
+revision is the remote base itself.
+
+Preparation checks the advertised revision against any approval before
+fetching, verifies a clean linked worktree on a dedicated branch at that
+revision and reserves it in the common Git directory. If the base moved,
+prepare a fresh worktree and renew any obsolete review. Preserve outstanding work.
 
 Use the returned `message_prefix` verbatim as the start of the native
 `spawn_agent` message, append a newline and the worker brief, and set
