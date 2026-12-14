@@ -55,7 +55,7 @@ def prepare(project, checkout="one", risk="Low", evidence=()):
 
 
 def event(project, reservation, role="engineer"):
-    return dict(cwd=str(project), hook_event_name="PreToolUse", tool_name="collaborationspawn_agent",
+    return dict(cwd=str(project), session_id="fixture", tool_use_id="call1", hook_event_name="PreToolUse", tool_name="collaborationspawn_agent",
                 tool_input=dict(agent_type=role, message=reservation["message_prefix"] + "\nImplement"))
 
 

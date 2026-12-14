@@ -5,7 +5,7 @@ Purpose: Resolve manual DinoStack commands, named-agent prompts, and logical
 
 Public API: ds-codex-dispatch command NAME | agent NAME | path LOGICAL |
             base-branch PROJECT_ROOT | runtime-bindings INVOCATION_DIR |
-            prepare-worker OPTIONS | claim-worker | release-worker ID |
+            prepare-worker OPTIONS | claim-worker | bind-worker | worker-checkout | release-worker ID |
             legacy-cli NAME [ARGS...]. Command and agent modes print canonical
             resource bytes; path and base-branch print one validated value;
             runtime-bindings and prepare-worker print JSON. Worker modes use
@@ -456,6 +456,57 @@ def prefix(record: dict, token: str) -> str:
             f"DinoStack dispatch {token} task {record['task']} risk {record['risk']}")
 
 
+def host_id(value: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        fail("missing Codex launch identity")
+    return value
+
+
+def child_id(event: dict) -> str:
+    response = json.loads(event["tool_response"])
+    if "agent_id" in response:
+        return host_id(response["agent_id"])
+    # Codex v2 returns a task path. Only the parent's started event identifies the child thread.
+    task = host_id(response["task_name"])
+    matches = []
+    with Path(event["transcript_path"]).open("rb") as transcript:
+        for line in transcript:
+            if b"SubAgentActivity" not in line:
+                continue
+            row = json.loads(line)
+            if row.get("type") != "event_msg":
+                continue
+            payload = row.get("payload", {})
+            item = payload.get("item") or {}
+            if (item.get("type") == "SubAgentActivity"
+                    and item.get("kind") == "started" and item.get("id") == event["tool_use_id"]
+                    and item.get("agent_path") == task and payload.get("thread_id") == event["session_id"]):
+                matches.append(host_id(item["agent_thread_id"]))
+    if len(matches) != 1:
+        fail("no unique Codex child thread for this launch")
+    return matches[0]
+
+
+def bound_checkout(common: Path, event: dict) -> Path:
+    session, agent = host_id(event["session_id"]), host_id(event["agent_id"])
+    db_path = common / "dinostack-workers.sqlite3"
+    with sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True) as db:
+        records = [json.loads(row[0]) for row in db.execute("SELECT record FROM workers WHERE claimed=1")]
+    matches = [r for r in records if r.get("session") == session and r.get("agent") == agent]
+    if len(matches) != 1 or matches[0]["role"] != event["agent_type"]:
+        fail("no active reservation bound to this Codex worker")
+    record = matches[0]
+    checkout = resolve_project(record["checkout"])
+    if (str(checkout) != record["checkout"]
+            or git(checkout, "rev-parse", "--absolute-git-dir") != record["gitdir"]
+            or git(checkout, "rev-parse", "--path-format=absolute", "--git-common-dir") != str(common)
+            or git(checkout, "symbolic-ref", "--quiet", "HEAD") != record["branch"]
+            or git(checkout, "worktree", "list", "--porcelain", "-z").split("\0").count(
+                "branch " + record["branch"]) != 1):
+        fail("bound worker checkout or branch changed")
+    return checkout
+
+
 def worker_command(mode: str, root: Path) -> None:
     os.environ.update(LC_ALL="C", GIT_TERMINAL_PROMPT="0")
     if any(key in os.environ for key in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")):
@@ -481,12 +532,18 @@ def worker_command(mode: str, root: Path) -> None:
             fail("use a single nonempty task identifier")
         record.update(verify_worker(project, record, fetch=True))
         token = secrets.token_hex(16)
-    elif mode == "claim-worker":
+    elif mode == "worker-checkout":
+        print(bound_checkout(common, json.load(sys.stdin)))
+        return
+    elif mode in ("claim-worker", "bind-worker"):
         event = json.load(sys.stdin)
+        session, call = host_id(event["session_id"]), host_id(event["tool_use_id"])
+        binding = mode == "bind-worker"
+        expected = "PostToolUse" if binding else "PreToolUse"
         tool = event["tool_input"]
         message = tool.get("message", "")
         match = re.search(r"\nDinoStack dispatch ([0-9a-f]{32}) task ", message)
-        if (not match or "items" in tool or event["hook_event_name"] != "PreToolUse"
+        if (not match or "items" in tool or event["hook_event_name"] != expected or event.get("agent_id")
                 or event["tool_name"] not in ("Agent", "spawn_agent", "collaborationspawn_agent")
                 or Path(event["cwd"]).resolve(strict=True) != Path.cwd()):
             fail("missing or invalid worker reservation; run ds-codex-dispatch prepare-worker")
@@ -511,22 +568,29 @@ def worker_command(mode: str, root: Path) -> None:
             if not db.execute("DELETE FROM workers WHERE token=?", (token,)).rowcount:
                 fail("unknown worker reservation")
         else:
-            row = db.execute("SELECT record FROM workers WHERE token=? AND claimed=0", (token,)).fetchone()
+            row = db.execute("SELECT record FROM workers WHERE token=? AND claimed=?", (token, int(binding))).fetchone()
             if not row:
                 fail("unknown or already claimed worker reservation")
             record = json.loads(row[0])
             if tool.get("agent_type") != record["role"] or not message.startswith(prefix(record, token) + "\n"):
                 fail("worker role or message prefix does not match reservation")
+            if binding:
+                if record.get("session") != session or record.get("call") != call or "agent" in record:
+                    fail("unexpected or repeated worker binding")
+                record["agent"] = child_id(event)
+                db.execute("UPDATE workers SET record=? WHERE token=?", (json.dumps(record), token))
+                return
             current = verify_worker(project, record, fetch=False)
             if any(record[key] != value for key, value in current.items()):
                 fail("worker checkout changed after preparation; prepare a new dispatch")
-            db.execute("UPDATE workers SET claimed=1 WHERE token=?", (token,))
+            record.update(session=session, call=call)
+            db.execute("UPDATE workers SET claimed=1, record=? WHERE token=?", (json.dumps(record), token))
     if mode == "prepare-worker":
         print(json.dumps(dict(dispatch_id=token, checkout=record["checkout"],
                               message_prefix=prefix(record, token))))
 
 
-if len(sys.argv) > 1 and sys.argv[1] in ("prepare-worker", "claim-worker", "release-worker"):
+if len(sys.argv) > 1 and sys.argv[1] in ("prepare-worker", "claim-worker", "bind-worker", "worker-checkout", "release-worker"):
     try:
         worker_command(sys.argv[1], repo_root())
     except (ValueError, OSError, TypeError, KeyError, AttributeError, sqlite3.Error) as exc:
@@ -538,7 +602,7 @@ if len(sys.argv) < 3:
     fail(
         "usage: command NAME | agent NAME | path LOGICAL | "
         "base-branch PROJECT_ROOT | runtime-bindings INVOCATION_DIR | "
-        "prepare-worker OPTIONS | claim-worker | release-worker ID | legacy-cli NAME"
+        "prepare-worker OPTIONS | claim-worker | bind-worker | worker-checkout | release-worker ID | legacy-cli NAME"
     )
 
 root = repo_root()
