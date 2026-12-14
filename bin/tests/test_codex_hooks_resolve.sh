@@ -15,8 +15,9 @@ repo = Path(sys.argv[1])
 config = repo / ".codex/config/hooks.json"
 events = json.loads(config.read_text())["hooks"]
 scripts = {
+    "PreToolUse": {"worker-guard.sh"},
     "SessionStart": {"memory-discovery.sh"},
-    "UserPromptSubmit": {"risk-reminder.sh", "skill-auto-load-check.sh", "continuation-submit.sh"},
+    "UserPromptSubmit": {"risk-reminder.sh", "continuation-submit.sh"},
     "Stop": {"stop-context-codex.js", "continuation-stop.sh"},
 }
 
@@ -42,7 +43,9 @@ with tempfile.TemporaryDirectory(prefix="codex path's ") as temp:
             for group in groups:
                 for hook in group["hooks"]:
                     result = subprocess.run(["/bin/sh", "-c", hook["command"]], env=env, cwd=home,
-                                            text=True, capture_output=True, check=True)
+                                            text=True, capture_output=True)
+                    blocking = event == "PreToolUse"
+                    assert result.returncode == (2 if blocking and not expected else 0), result
                     if expected:
                         script = Path(result.stdout.rstrip("\n"))
                         assert not result.stderr, result.stderr
@@ -51,12 +54,8 @@ with tempfile.TemporaryDirectory(prefix="codex path's ") as temp:
                         seen[event].add(script.name)
                         interpreter = "node" if script.suffix == ".js" else "bash"
                         command = hook["command"]
-                        if script.name == "skill-auto-load-check.sh":
-                            # Only the shared skill check is a relative symlink.
-                            command = command.replace(
-                                '{ [ "$(realpath "$s")" = "$s" ] || [ "$(realpath "$s")" = "$r/hooks/skill-auto-load-check.sh" ]; }',
-                                '[ "$(realpath "$s")" = "$s" ]',
-                            )
+                        if blocking:
+                            command = command.replace('{ bash "$s" && exit 0; exit 2; }', 'exec bash "$s"').removesuffix('; exit 2')
                         guards.add(command.replace(script.name, "SCRIPT").replace(f"exec {interpreter}", "exec RUN"))
                     else:
                         assert not result.stdout and ".codex/install.sh" in result.stderr, result

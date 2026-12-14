@@ -88,8 +88,11 @@ For a redirected Codex config directory, activation is isolated at
 `<selected-config>/agentic-engineering.json`; runtime precedence is
 `AGENTIC_CONFIG_DIR` > `CODEX_HOME` > default. A redirected Codex install
 does not validate, create, or mutate `$HOME/.claude`. Lifecycle hooks use the same runtime
-precedence to locate `<selected-config>/hooks.json`; the auto-load reminder reads only the
-selected activation config. Missing or malformed activation silently disables that reminder.
+precedence to locate `<selected-config>/hooks.json`. The installed snapshot runs the selected
+installation's `bin/ds-status --codex --json` at the event working directory. Active projects
+receive the config path, mode, marker, state and profile on prompt submission. A real opt-out
+in opt-out mode suppresses risk and auto-load guidance. Commented examples have no effect.
+Use `ds-status --codex` to check either state.
 `--config-dir` selects the installation destination only: launch Codex with `AGENTIC_CONFIG_DIR`
 or `CODEX_HOME` set to that directory to select it at runtime.
 
@@ -102,6 +105,21 @@ managed links. The installer saves recognized copies as `hooks.json.flattened-*`
 and leaves custom files and existing backups in place. To undo a repair, remove
 only the new symlink and move the saved file back. Review changed commands in
 Codex `/hooks` before trusting them, then start a fresh session.
+
+### Worker launches
+
+The trusted `PreToolUse` hook checks `spawn_agent` calls, including the Codex 0.177.4
+`collaborationspawn_agent` spelling. It prevents two declared writers from sharing a checkout
+and refuses unprepared launches in active projects. It passes through inactive projects and
+explicitly named read-only roles. Invalid activation or launch validation exits 2 to block.
+The adapter uses the [worker reservation procedure](../docs/codex-worker.md) and the
+installed repository's dispatcher. Keep this guard until equivalent native launch checks
+cover planning and exclusive worktree ownership.
+
+The check only applies to matched calls with hooks enabled and trusted. It relies on declared
+roles and risk. Prompts, follow-up messages, direct shell writes and other launch paths lack
+this protection. A child inherits the parent's working directory. A reservation grants no
+filesystem confinement. Require explicit worktree paths throughout the worker's commands.
 
 To update:
 

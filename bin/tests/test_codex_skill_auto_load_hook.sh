@@ -33,6 +33,8 @@ mkdir -p "$HOME_CODEX/.claude" "$HOME_CODEX/.codex" "$SNAPSHOT/.codex/config" "$
 printf '{"skill_auto_load": true}\n' > "$HOME_CODEX/.claude/agentic-engineering.json"
 cp "$REPO_DIR/.codex/config/hooks.json" "$SNAPSHOT/.codex/config/hooks.json"
 cp "$REPO_DIR/.codex/hooks/skill-auto-load-check.sh" "$SNAPSHOT/.codex/hooks/skill-auto-load-check.sh"
+cp "$REPO_DIR/.codex/hooks/risk-reminder.sh" "$REPO_DIR/.codex/hooks/activation.py" "$SNAPSHOT/.codex/hooks/"
+ln -s "$REPO_DIR/.codex/AGENTS.md" "$HOME_CODEX/.codex/AGENTS.md"
 ln -s "$REPO_DIR/.codex/agents" "$HOME_CODEX/.codex/agents"
 python3 -c 'import json,os,sys; print(json.dumps({"source_repo_dir":os.path.realpath(sys.argv[1])}))' "$REPO_DIR" > "$SNAPSHOT/.snapshot-meta.json"
 ln -s "$SNAPSHOT/.codex/config/hooks.json" "$HOME_CODEX/.codex/hooks.json"
@@ -44,15 +46,15 @@ with open(sys.argv[1]) as f:
 for block in data["hooks"]["UserPromptSubmit"]:
     for hook in block["hooks"]:
         command = hook.get("command", "")
-        if "skill-auto-load-check.sh" in command:
+        if "risk-reminder.sh" in command:
             print(command)
             raise SystemExit(0)
-raise SystemExit("skill-auto-load-check command not found")
+raise SystemExit("risk-reminder command not found")
 PYEOF
 )"
 
 CODEX_STDERR="$TMP_ROOT/codex-stderr.log"
-out="$(HOME="$HOME_CODEX" bash -c "$skill_cmd" 2>"$CODEX_STDERR")"
+out="$(HOME="$HOME_CODEX" bash -c "$skill_cmd" </dev/null 2>"$CODEX_STDERR")"
 codex_rc=$?
 codex_err="$(cat "$CODEX_STDERR")"
 

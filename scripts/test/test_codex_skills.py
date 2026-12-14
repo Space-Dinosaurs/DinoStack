@@ -669,6 +669,8 @@ class CodexSkillGenerationTests(unittest.TestCase):
         self.assertIn("`develop`, then local", generated)
         self.assertIn("`development`", generated)
         self.assertIn("Work only in the pre-created worktree", generated)
+        for token in ("prepare-worker --checkout", "message_prefix", "release-worker", "ds-status --codex"):
+            self.assertIn(token, generated)
         self.assertIn("$AE_REPO_DIR/bin/ds-codex-dispatch agent <role>", generated)
         self.assertIn("spawn_agent", generated)
 
@@ -2449,7 +2451,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             activation.write_text('{"skill_auto_load": true}')
             hook_config = json.loads((profile / "hooks.json").read_text())
             skill_command = next(hook["command"] for block in hook_config["hooks"]["UserPromptSubmit"]
-                                 for hook in block["hooks"] if "skill-auto-load-check" in hook["command"])
+                                 for hook in block["hooks"] if "risk-reminder.sh" in hook["command"])
             result = subprocess.run(["bash", "-c", skill_command], cwd=self.repo, env=install_env,
                                     input='{"prompt": "fix the bug"}', capture_output=True, text=True)
             self.assertEqual(0, result.returncode)
@@ -2488,7 +2490,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             snapshot = snapshot_root / "hooks"
             for script in [
                 "risk-reminder.sh",
-                "skill-auto-load-check.sh",
+                "worker-guard.sh",
                 "stop-context-codex.js",
                 "memory-discovery.sh",
                 "continuation-submit.sh",
@@ -3014,7 +3016,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             self.repo / ".codex/skills/dinostack-codex/SKILL.md"
         ).read_text(encoding="utf-8")
         self.assertIn(
-            "supported inputs (`task_name`, `message`, and `fork_turns`)",
+            "(`agent_type`, `task_name`, `message`, and `fork_turns`)",
             preamble,
         )
 

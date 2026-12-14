@@ -1,0 +1,84 @@
+"""Share the validated Codex decision between prompt guidance and worker launches."""
+
+import json
+import os
+from pathlib import Path
+import select
+import subprocess
+import sys
+
+
+READ_ONLY = {
+    "adr-drift-detector", "architect", "debugger", "dependency-auditor",
+    "goal-condition-evaluator", "investigator", "orchestration-planner",
+    "perf-analyst", "security-auditor", "skeptic",
+}
+
+
+def installation():
+    profile = Path(os.getenv("AGENTIC_CONFIG_DIR") or os.getenv("CODEX_HOME") or Path.home() / ".codex")
+    agents = (profile / "agents").resolve(strict=True)
+    source = agents.parents[1]
+    snapshot = Path(__file__).resolve().parents[2]
+    if snapshot != source:
+        metadata = json.loads((snapshot / ".snapshot-meta.json").read_bytes())
+        if metadata["source_repo_dir"] != str(source):
+            raise ValueError("hook snapshot belongs to a different installation")
+    if agents != source / ".codex/agents" or not (source / "content/SKILL.md").is_file():
+        raise ValueError("cannot locate the installed DinoStack repository")
+    return source / "bin"
+
+
+def guidance(status, raw, cwd):
+    print(f"DinoStack config={status['config_path']} mode={status['mode']} marker={status['marker']} "
+          f"active=yes profile={status['profile']}", flush=True)
+    print("""BEFORE ANY ACTION: classify risk first.
+- Delegate shippable edits to an isolated engineer. Elevated work requires independent Skeptic review.
+- Complete required planning and review before prepare-worker. Stop on failure. Never share a writer checkout.
+- Low-risk reads, diagnostics and synthesis may proceed directly. When in doubt, classify Elevated.""", flush=True)
+    if status["skill_auto_load"]:
+        script = Path(__file__).with_name("skill-auto-load-check.sh")
+        if script.resolve(strict=True) not in {script, script.parents[2] / "hooks/skill-auto-load-check.sh"}:
+            raise ValueError("invalid snapshot skill hook")
+        subprocess.run(["bash", script], cwd=cwd, input=raw, check=True,
+                       env=dict(os.environ, AE_ADAPTER="codex"))
+
+
+def main():
+    launch = sys.argv[1] == "launch"
+    if launch:
+        raw = sys.stdin.buffer.read()
+        event = json.loads(raw)
+        cwd = event["cwd"]
+    else:
+        # Keep the shared prompt filter's bounded, unknown-prompt behavior.
+        raw = os.read(0, 65536) if select.select([sys.stdin], [], [], 1)[0] else b""
+        try:
+            event = json.loads(raw)
+        except (ValueError, UnicodeError):
+            event = {}
+        cwd = event.get("cwd", os.getcwd()) if isinstance(event, dict) else os.getcwd()
+    if not isinstance(cwd, str) or not Path(cwd).is_absolute():
+        raise ValueError("expected an absolute hook cwd")
+    helpers = installation()
+    result = subprocess.run([helpers / "ds-status", "--codex", "--json"], cwd=cwd,
+                            stdout=subprocess.PIPE, check=True, timeout=5)
+    status = json.loads(result.stdout)
+    if status["active"] is False:
+        return
+    if status["active"] is not True:
+        raise ValueError("unresolved activation")
+    if launch:
+        if event["tool_input"].get("agent_type") not in READ_ONLY:
+            subprocess.run([helpers / "ds-codex-dispatch", "claim-worker"], cwd=cwd, input=raw,
+                           stdout=subprocess.DEVNULL, check=True, timeout=10)
+    else:
+        guidance(status, raw, cwd)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
+        print(f"DinoStack {sys.argv[1]} check failed: {exc}", file=sys.stderr)
+        sys.exit(2 if sys.argv[1] == "launch" else 0)
