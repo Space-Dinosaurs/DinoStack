@@ -38,6 +38,8 @@
 # been reviewed and confirmed harmless (not a real path-construction
 # site), not silently accepted.
 
+# Read-only comparison of project-relative patch targets against worker checkout prefixes.
+.codex/hooks/write_guard.py::if tuple(p.casefold() for p in parts[:2]) in {(".agentic", "worktrees"), (".claude", "worktrees")}:
 .copilot/hooks/session-start-copilot.sh::CONTEXT_FILE="$CWD/.agentic/context.md"
 .copilot/hooks/stop-context-copilot.js::const agenticDir = path.join(agenticRoot, '.agentic');
 .cursor/hooks/stop-context-cursor.js::const agenticDir = path.join(agenticRoot, '.agentic');
@@ -54,6 +56,8 @@
 .opencode/plugins/session-context.ts::const projectDir = path.join(cwd, ".agentic");
 .opencode/plugins/session-context.ts::const shardDir = path.join(cwd, ".agentic", "context.d");
 bin/_telemetry.py::primary_events_path = primary_root(cwd_events_path.parent.parent) / ".agentic" / "events.jsonl"
+# Read-only check that the linked checkout is beneath the resolved project's worktree directory.
+bin/ds-codex-dispatch::or project / ".agentic/worktrees" not in checkout.parents):
 bin/ds-compression-state-recover::backup = path.join(root, '.agentic/compression-state.recovery-' + crypto.randomUUID() + '.json');
 bin/ds-compression-state-recover::const statePath = path.join(root, '.agentic/compression-state.json');
 bin/ds-compression-state-recover::temp = path.join(root, '.agentic/.compression-state-' + crypto.randomUUID() + '.tmp');

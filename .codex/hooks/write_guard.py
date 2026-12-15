@@ -55,7 +55,7 @@ def decision_path(project, relative):
         if declared:
             candidate = Path(declared[1])
             if (candidate.is_absolute() or ".." in candidate.parts or candidate.name.casefold() == "agents.md"
-                    or candidate.parts[0].casefold() in {".agentic", ".git", ".claude"}):
+                    or candidate.parts[0].casefold() in {".git", ".claude", ".agentic"}):
                 raise ValueError("invalid project decision log")
             return relative == candidate.as_posix()
     for candidate in ("decisions.md", "docs/decisions.md"):
