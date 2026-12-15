@@ -17,6 +17,8 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -49,7 +51,7 @@ _EXPECTED_VARS = ("PI_HARNESS", "OMP_HARNESS", "OH_MY_PI_HARNESS", "AGENTIC_HARN
 # ---------------------------------------------------------------------------
 
 def _clear_harness_env(monkeypatch):
-    for k in _EXPECTED_VARS:
+    for k in (*_EXPECTED_VARS, "AGENTIC_CONFIG_DIR", "CODEX_HOME"):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -759,6 +761,86 @@ def test_main_output_contains_telemetry_health(monkeypatch, tmp_path, capsys):
 # main (smoke test)
 # ---------------------------------------------------------------------------
 
+def _codex_install(home, name, mode, profile):
+    directory = home / name
+    directory.mkdir(mode=0o700)
+    (directory / "AGENTS.md").symlink_to(_BIN_PATH.resolve().parents[1] / ".codex/AGENTS.md")
+    _make_config(directory, {"mode": mode, "profile": profile, "skill_auto_load": True})
+    return directory
+
+
+def test_codex_status_matches_dispatcher(tmp_path):
+    project = tmp_path / "project"
+    nested = project / "nested"
+    nested.mkdir(parents=True)
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path)}
+    subprocess.run(["git", "init", "-q"], check=True, cwd=project, env=env)
+    claude = tmp_path / ".claude"
+    claude.mkdir(mode=0o700)
+    _make_config(claude, {"mode": "opt-in", "profile": "strict"})
+    explicit = _codex_install(tmp_path, "profile", "opt-out", "relaxed")
+    codex = _codex_install(tmp_path, "codex", "opt-out", "default")
+    _codex_install(tmp_path, ".codex", "opt-out", "relaxed")
+    marker = project / "AGENTS.md"
+    marker.write_text("<!-- agentic-engineering: opt-out -->\n")
+    (nested / "AGENTS.md").write_text("agentic-engineering: opt-out\n")
+    env.update(AGENTIC_CONFIG_DIR=str(explicit), CODEX_HOME=str(codex))
+    status = _BIN_PATH.with_name("ds-status")
+    dispatcher = status.with_name("ds-codex-dispatch")
+
+    def run(*args):
+        return subprocess.check_output(args, cwd=nested, env=env, text=True)
+
+    for directory, profile, active, flags in [
+        (explicit, "relaxed", True, []),
+        (codex, "default", True, []),
+        (claude, "strict", False, ["--codex"]),
+    ]:
+        bindings = json.loads(run(dispatcher, "runtime-bindings", nested))
+        result = json.loads(run(status, *flags, "--json"))
+        assert result["config_path"] == bindings["AE_ACTIVATION_CONFIG"] == str(directory / "agentic-engineering.json")
+        assert result["project_dir"] == bindings["AE_PROJECT_DIR"] == str(project)
+        assert result["marker"] == "none"
+        assert result["active"] is active
+        assert result["profile"] == profile
+        assert result["skill_auto_load"] is active
+        text = run(status, *flags)
+        assert str(directory / "agentic-engineering.json") in text
+        assert ("worktree-isolated engineer" in text) is active
+        assert "run directly" not in text
+        if directory == explicit:
+            del env["AGENTIC_CONFIG_DIR"]
+        elif directory == codex:
+            del env["CODEX_HOME"]
+
+    (tmp_path / ".codex/AGENTS.md").unlink()
+    plain = json.loads(run(status, "--json"))
+    assert plain["config_path"] == str(claude / "agentic-engineering.json")
+    assert plain["project_dir"] == str(nested)
+    assert plain["marker"] == "opt-out"
+    env["CODEX_HOME"] = str(codex)
+    marker.unlink()
+    assert json.loads(run(status, "--codex", "--json"))["active"] is True
+    marker.write_text("agentic-engineering: opt-out\nagentic-engineering-profile: strict\n")
+    result = json.loads(run(status, "--codex", "--json"))
+    assert result["marker"] == "opt-out" and result["active"] is False
+    assert result["profile"] == "strict" and result["profile_source"] == "project"
+    assert "worktree-isolated engineer" not in run(status)
+
+
+def test_codex_status_rejects_unsafe_config_without_claude_fallback(tmp_path):
+    profile = _codex_install(tmp_path, "profile", "opt-out", "default")
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "CODEX_HOME": str(profile)}
+    config = profile / "agentic-engineering.json"
+    for unsafe in (profile, config):
+        mode = unsafe.stat().st_mode
+        unsafe.chmod(mode | 0o020)
+        result = subprocess.run([_BIN_PATH, "--json"], cwd=tmp_path, env=env, capture_output=True, text=True)
+        assert result.returncode != 0 and result.stdout == ""
+        assert "group/world writable" in result.stderr
+        unsafe.chmod(mode)
+
+
 def test_main_exits_zero_empty_env(monkeypatch, tmp_path, capsys):
     # Hermetic: point config, sentinel, role-models, and cwd at tmp locations.
     _clear_harness_env(monkeypatch)
@@ -1085,6 +1167,7 @@ def test_wrap_lock_unparseable_owner_does_not_crash(monkeypatch, tmp_path):
 
 
 def test_wrap_lock_line_appears_in_main_output(monkeypatch, tmp_path, capsys):
+    _clear_harness_env(monkeypatch)
     _chdir(monkeypatch, tmp_path)
     main([])
     assert "wrap lock:" in capsys.readouterr().out

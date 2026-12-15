@@ -1,0 +1,117 @@
+"""Exercise commands from a staged, trusted Codex hook snapshot."""
+
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+DISPATCH = REPO / "bin/ds-codex-dispatch"
+
+
+@pytest.fixture
+def staged(tmp_path):
+    home = tmp_path.resolve()
+    profile = home / "profile one's"
+    profile.mkdir(mode=0o700)
+    env = dict(HOME=str(home), PATH=os.environ["PATH"], CODEX_HOME=str(profile))
+    config = profile / "agentic-engineering.json"
+    config.write_text(json.dumps(dict(mode="opt-out", profile="strict", skill_auto_load=True)))
+    (home / ".claude").mkdir()
+    (home / ".claude/agentic-engineering.json").write_text('{"mode":"opt-in"}')
+    for name in ("AGENTS.md", "agents"):
+        (profile / name).symlink_to(REPO / ".codex" / name)
+    snapshot = subprocess.check_output(
+        ["bash", "-ec", 'source scripts/lib/hooks-snapshot.sh; sync_hooks_snapshot "$PWD" >/dev/null; '
+                        'hooks_snapshot_dir "$PWD"'], cwd=REPO, env=env, text=True,
+    ).strip()
+    link = profile / "hooks.json"
+    link.symlink_to(Path(snapshot) / ".codex/config/hooks.json")
+    hooks = json.loads(link.read_text())["hooks"]
+    (home / "transcript.jsonl").touch()
+    project = home / "project"
+    project.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=project, env=env, check=True)
+
+    def invoke(event="PreToolUse", name="collaborationspawn_agent", metadata=None, **tool):
+        payload = dict(cwd=str(project), hook_event_name=event, prompt="fix the bug",
+                       tool_name=name, tool_input=tool, session_id="01a27553-71c5-7df0-99aa-8f9518657eec",
+                       transcript_path=str(home / "transcript.jsonl"), tool_use_id="c1")
+        payload.update(metadata or {})
+        groups = [group for group in hooks[event] if re.search(group.get("matcher", ""), name)]
+        command, = [hook["command"] for group in groups for hook in group["hooks"]
+                    if "continuation-submit.sh" not in hook["command"]]
+        return subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload), cwd=home,
+                              capture_output=True, text=True, timeout=15, env=env)
+
+    return invoke, project, env, config
+
+
+def test_prompt_and_launch_follow_payload_activation(staged):
+    invoke, project, _, config = staged
+    marker = project / "AGENTS.md"
+    for text in ("", "<!-- agentic-engineering: opt-out -->"):
+        marker.write_text(text)
+        result = invoke("UserPromptSubmit")
+        assert result.returncode == 0 and not result.stderr
+        assert f"config={config} mode=opt-out marker=none active=yes profile=strict" in result.stdout
+        assert "prepare-worker" in result.stdout and "SKILL CHECK" in result.stdout
+        assert "Examples and questions do not authorize changes" in result.stdout
+        assert "evidence or a specific blocker for each outcome" in result.stdout
+    for role in ("engineer", "worker", "qa-engineer", "other"):
+        for spelling in ("collaborationspawn_agent", "spawn_agent", "Agent"):
+            result = invoke(name=spelling, agent_type=role, message="write code")
+            assert result.returncode == 2 and "prepare-worker" in result.stderr
+    assert invoke(items=[{"type": "text", "text": "write"}]).returncode == 2
+    for role in ("architect", "learnings-agent", "learning-extractor", "wrap-ticket"):
+        assert invoke(agent_type=role, message="follow role contract").returncode == 0
+    assert invoke(agent_type="worker", message="act as learnings-agent").returncode == 2
+    marker.write_text("agentic-engineering: opt-out\n")
+    result = invoke("UserPromptSubmit")
+    assert result.returncode == 0 and not result.stdout and not result.stderr
+    assert invoke(agent_type="engineer", message="write").returncode == 0
+    config.chmod(0o666)
+    assert invoke(agent_type="engineer").returncode == 2
+    assert not invoke("UserPromptSubmit").stdout
+
+
+def setup_checkout(staged):
+    _, project, env, _ = staged
+    env.update(GIT_AUTHOR_NAME="Test", GIT_COMMITTER_NAME="Test",
+               GIT_AUTHOR_EMAIL="test@example.com", GIT_COMMITTER_EMAIL="test@example.com")
+    (project / "AGENTS.md").write_text("BASE_BRANCH: main\n")
+    checkout = project / ".agentic/worktrees/writer"
+    for args in (["add", "AGENTS.md"], ["commit", "-m", "fixture"],
+                 ["remote", "add", "origin", str(project)],
+                 ["worktree", "add", "-b", "writer", str(checkout), "main"]):
+        subprocess.run(["git", *args], cwd=project, env=env, check=True)
+    return checkout
+
+
+def reserve(staged, role="engineer"):
+    _, project, env, config = staged
+    checkout = setup_checkout(staged)
+    command = [DISPATCH, "prepare-worker", "--role", role, "--task", "fixture", "--checkout", checkout]
+    if role == "engineer":
+        command.extend(["--risk", "Elevated", "--single-review"])
+        strict = subprocess.run(command, cwd=project, env=env, capture_output=True, text=True)
+        assert strict.returncode and "default or relaxed" in strict.stderr
+        config.write_text('{"mode":"opt-out","profile":"default"}')
+    else:
+        command.extend(["--risk", "Low"])
+    return json.loads(subprocess.check_output(command, cwd=project, env=env))
+
+
+def test_staged_native_launch_claims_once(staged):
+    invoke, project, env, _ = staged
+    reservation = reserve(staged)
+    tool = dict(agent_type="engineer", message=reservation["message_prefix"] + "\nEdit in isolation")
+    assert invoke(**tool, items=[]).returncode == 2
+    result = invoke(**tool)
+    assert result.returncode == 0 and not result.stderr, result
+    assert invoke(**tool).returncode == 2
+    subprocess.run([DISPATCH, "release-worker", reservation["dispatch_id"]], cwd=project,
+                   env=env, check=True)

@@ -43,7 +43,7 @@ Your spawn prompt will contain:
 
 ## Exploration process
 
-1. Read the task description carefully. List any ambiguities or unstated assumptions before exploring.
+1. Trace the requested outcome to an accepted source and apply standing corrections. Keep illustrative details out of requirements. Flag any new subsystem or replacement architecture lacking operator approval as an open question. Read the task description carefully. List any ambiguities or unstated assumptions before exploring.
 2. Explore the codebase systematically. Prioritize: main entry points, existing data models, API conventions, test patterns, dependency declarations, and any files directly relevant to the feature. Use Glob and Grep extensively when available; otherwise use Bash `rg`/`grep`/`find` for the same purpose.
 3. **Retrieve prior learnings.** <!-- shared:learnings-retrieval -->Grep `.agentic/learnings.md` for entries matching this task's domain keywords (e.g. `grep -i -E '<kw1>|<kw2>' .agentic/learnings.md`). Cite an entry ID (`LRN-*` / `KNW-*`) only when that entry's own text actually matches the keywords - never cite a spurious or tangential ID to pad confidence. Two cases are both silent no-ops with zero confidence impact and no reported gap: the file is absent, or the file exists but no entry matches. Only a genuine match changes downstream output.<!-- /shared -->
 4. Identify the key design decisions: data model changes, API shape, integration points, sequencing.

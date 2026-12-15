@@ -89,9 +89,14 @@ TOOL_MAP = {
     "AskUserQuestion": "one bounded direct question after default derivation",
 }
 CODEX_SPAWN_CONTRACT = """**Codex spawn contract.** Delegate with `spawn_agent` only. Before any spawn that needs an
-isolated checkout, run the following from the invoked project root (`$AE_PROJECT_DIR`):
+isolated checkout, run the following from the invoked project root (`$AE_PROJECT_DIR`).
+Use the explicit role for read-only agents and project capture (`learnings-agent`,
+`learning-extractor`, `wrap-ticket`). Those roles retain their own output restrictions
+in the invoking project and do not reserve an implementation checkout.
 
-1. `git fetch origin`.
+1. Read `$AE_REPO_DIR/docs/codex-worker.md`. Classify the task, complete applicable planning and
+   Skeptic review, then run `git fetch origin`. Stop on any failure. Never use the shared checkout
+   as a fallback. A commented marker is inert. Check `$AE_REPO_DIR/bin/ds-status --codex`.
 2. Resolve `BASE_BRANCH` with
    `$AE_REPO_DIR/bin/ds-codex-dispatch base-branch "$AE_PROJECT_DIR"`. This applies the
    canonical precedence: exactly one dedicated unfenced whole-line `BASE_BRANCH:` declaration in
@@ -101,16 +106,37 @@ isolated checkout, run the following from the invoked project root (`$AE_PROJECT
    (recommended, falling back to `master`) or establish a develop-based workflow, exactly as
    required by the base-branch resolution protocol.
 3. Choose a unique branch and absolute worktree path beneath `$AE_PROJECT_DIR/.agentic/worktrees/`.
-4. Run `git worktree add "$AE_PROJECT_DIR/.agentic/worktrees/<branch>" -b "<branch>" "origin/$BASE_BRANCH"`.
+4. For a new branch run `git worktree add "$AE_PROJECT_DIR/.agentic/worktrees/<branch>" -b "<branch>" "origin/$BASE_BRANCH"`.
+   For a pre-seeded or rework ticket, use the designated branch at its fetched origin tip
+   and pass `--ticket-branch <branch>` to prepare-worker. Bind any review to that tip.
 5. Load the named role instructions with
    `$AE_REPO_DIR/bin/ds-codex-dispatch agent <role>`.
-6. Call `spawn_agent` with supported inputs (`task_name`, `message`, and `fork_turns`). Begin the
-   message with `Work only in the pre-created worktree <absolute-path>` and include the loaded role
-   instructions plus the execution contract. The spawned agent must use shell commands in that
-   worktree and must not edit the conductor checkout.
+6. Reserve the checkout with `$AE_REPO_DIR/bin/ds-codex-dispatch prepare-worker --checkout <absolute-path> --role <role> --task <id> --risk <risk>`.
+   For full Elevated work include `--plan <path> --review <path>`. The review's `scope` records
+   `source_ref`, `outcome`, `acceptance`, `architecture` and `correction_check` per the worker
+   guide. Changes to the agreed architecture need an explicit operator `approval_ref`.
+   Read back applicable durable corrections in memory or the capture inbox before dependent
+   briefs. Report failed capture and keep applying the correction. Never copy raw messages.
+   Use `--single-review` only
+   for an eligible Elevated task. Do not spawn on refusal. Call `spawn_agent` with supported inputs
+   (`agent_type`, `task_name`, `message`, and `fork_turns`). Set `agent_type` to the reserved role.
+   Start `message` with the complete returned `message_prefix` (beginning `Work only in the pre-created worktree`),
+   then a newline, the loaded instructions and execution contract. The conductor handles the
+   reservation and review records automatically. The trusted hooks check the launch and bind
+   the child to its checkout. Use `apply_patch` for source edits with absolute paths inside that
+   checkout, including both ends of a move. Set the worktree explicitly for builds, tests and
+   inspection. Never edit the conductor checkout or start another worker from a worker.
+7. After the worker finishes or a launch fails without starting a worker, run
+   `$AE_REPO_DIR/bin/ds-codex-dispatch release-worker <dispatch_id>`. Keep active reservations
+   until the worker has stopped.
 
 Codex spawns are asynchronous. The conductor remains responsive, uses the collaboration status and
 wait operations to collect completion, and applies the existing review gates to the returned diff.
+Compare results with the original request for omissions and unrequested changes. Report evidence
+or a specific blocker per outcome. A completed side task does not end the agreed goal.
+When tracking is enabled, use `$AE_REPO_DIR/bin/ds-continuation status` and update runnable
+and blocked counts per `$AE_REPO_DIR/docs/codex-continuation.md`. If unavailable, keep the
+remaining work in context. Respect pauses and approval limits. A promise grants no authority.
 
 **Retire or hold each checkout at completion.** A carrier's work is complete when the review gates
 on its output have returned, or the work is abandoned, and its agent will be sent no further work.
@@ -1591,7 +1617,7 @@ Derive `AE_SESSION_ID` by passing hook JSON to
 `$AE_REPO_DIR/bin/ds-codex-session-id`. Native workflows are invoked with `$` syntax.
 Other DinoStack workflows remain manual command resources loaded with
 `$AE_REPO_DIR/bin/ds-codex-dispatch command <name>`; do not claim bare slash registration.
-Codex `spawn_agent` accepts only `task_name`, `message`, and `fork_turns`. Put Tier and model intent
+Use an explicit `agent_type` for Codex `spawn_agent`. Put Tier and model intent
 in the task brief or resolve it through role routing before the spawn; never pass Claude-only spawn
 fields. When isolation is required, the conductor creates the worktree manually before spawning.
 

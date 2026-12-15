@@ -51,7 +51,10 @@ ds-continuation set --runnable 0 --blocked 1
 
 At this point the assistant should explain the specific blocker. After
 approval, update the counts for the approved work. When the requested outcome
-is complete, clear the outstanding counts.
+is complete, clear the outstanding counts. During a side request such as an
+export, `done` restores the main goal's inherited counts. After resuming the
+main goal, `done` clears those counts. If the entire goal was completed during
+a side request, explicitly use `set --runnable 0 --blocked 0`.
 
 ```sh
 ds-continuation set --runnable 1 --blocked 0
@@ -61,7 +64,16 @@ ds-continuation done
 Run these commands in the original session and worktree. They use
 `CODEX_THREAD_ID` or `CODEX_SESSION_ID`. Never invent an ID or increase
 permissions to write state. If tracking is unavailable, keep the remaining
-work in context.
+work in context. The CLI exits 1 with `status=unavailable` and a bounded
+`reason` when it cannot use the tracker.
+
+| Reason | Meaning |
+| --- | --- |
+| `guard-disabled`, `inactive-project` | The guard or methodology is off. |
+| `worktree-unavailable`, `config-unavailable`, `profile-unavailable` | The project, settings or private profile could not be resolved. |
+| `no-session`, `no-turn`, `expired` | The client supplied no session ID, no matching prompt was recorded or its receipt expired. |
+| `inactive-turn` | This turn permits no count updates. |
+| `state-unavailable`, `handoff-unavailable` | A private receipt or count exchange was inaccessible, busy or invalid. |
 
 The hooks keep the turn identity, retry limit and last recorded counts in
 the selected profile's `dinostack-continuation/` directory. In a workspace-write
@@ -80,9 +92,14 @@ assistant message.
 The guard requests at most one additional pass per matching turn. A
 continuation grants no new authority for spending, irreversible actions,
 additional scope or access. Explicit cancellation, pauses and requests for
-status alone should end the turn. When counts are unavailable, a conservative
-wording check can catch some milestone replies to multi-step requests. It
-can miss implicit unfinished work or misread a summary. The client must send
+status alone should end the turn. A question or example cannot authorize a
+change. If a reply promises unrequested work, correct the promise or identify
+the missing decision. Continue only work the operator separately authorized.
+
+In a read-only sandbox the handoff can fail. When the profile receipt is
+available, wording alone can still catch a clear first-person commitment,
+even for one step, or a side-task milestone after a request to proceed.
+This check can miss implicit unfinished work or misread a summary. The client must send
 matching main-session events with usable session and turn IDs and support a
 Stop decision. Test the CLI and desktop client independently.
 

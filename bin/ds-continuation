@@ -3,7 +3,7 @@
 Public API: set --runnable N --blocked M, done, status.
 Upstream deps: hooks/codex_continuation.py and the active Codex session.
 Downstream consumers: Codex main sessions.
-Failure modes: Exit 1 if private state is unavailable, 2 on invalid arguments.
+Failure modes: Exit 1 with a bounded reason if state is unavailable, 2 on invalid arguments.
 Performance: One bounded local state transaction.
 """
 

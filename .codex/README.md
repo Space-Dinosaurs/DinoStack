@@ -88,8 +88,11 @@ For a redirected Codex config directory, activation is isolated at
 `<selected-config>/agentic-engineering.json`; runtime precedence is
 `AGENTIC_CONFIG_DIR` > `CODEX_HOME` > default. A redirected Codex install
 does not validate, create, or mutate `$HOME/.claude`. Lifecycle hooks use the same runtime
-precedence to locate `<selected-config>/hooks.json`; the auto-load reminder reads only the
-selected activation config. Missing or malformed activation silently disables that reminder.
+precedence to locate `<selected-config>/hooks.json`. The installed snapshot runs the selected
+installation's `bin/ds-status --codex --json` at the event working directory. Active projects
+receive the config path, mode, marker, state and profile on prompt submission. A real opt-out
+in opt-out mode suppresses risk and auto-load guidance. Commented examples have no effect.
+Use `ds-status --codex` to check either state.
 `--config-dir` selects the installation destination only: launch Codex with `AGENTIC_CONFIG_DIR`
 or `CODEX_HOME` set to that directory to select it at runtime.
 
@@ -102,6 +105,42 @@ managed links. The installer saves recognized copies as `hooks.json.flattened-*`
 and leaves custom files and existing backups in place. To undo a repair, remove
 only the new symlink and move the saved file back. Review changed commands in
 Codex `/hooks` before trusting them, then start a fresh session.
+
+### Worker launches and edits
+
+In an active project the conductor handles planning, reservations and release automatically.
+The [worker procedure](../docs/codex-worker.md) describes the underlying commands.
+The trusted hooks use the selected installation's dispatcher and the versioned snapshot.
+Inactive projects skip these checks.
+
+- `PreToolUse` checks `spawn_agent`, including the Codex 0.177.4 spelling
+  `collaborationspawn_agent`. It rejects nested launches, checks explicit tier and Skeptic
+  constraints and requires a fresh reservation for implementation workers. Codex starts
+  agents asynchronously. A tier downgrade is enforceable only when `ds-models`
+  can read a Codex `tier-map.yml` with PyYAML and identify the requested model.
+  Skeptic round extensions require recorded main-session `UserMessage` events.
+  Ephemeral sessions lack that evidence.
+- `PostToolUse` binds the returned child identity to its reservation. A binding failure
+  leaves the child without patch access. It cannot undo a launch. Codex v2 needs
+  the parent transcript to identify the child from the returned task path.
+- `PreToolUse` checks `apply_patch` paths. It blocks conductor edits to shippable files
+  and restricts a bound implementation worker to its assigned checkout. Use absolute
+  worktree paths because the child can inherit the conductor's working directory.
+  Read-only agents cannot patch files. A `qa-engineer` still needs a reserved checkout
+  to run tests but cannot patch it. The named capture roles retain their project
+  contracts. `learning-extractor` updates learnings, `learnings-agent` captures learnings
+  and memory, and `wrap-ticket` updates memory, decisions and recent focus under the
+  existing wrap lock. A line such as `Decision log: notes/decisions.md` in the root
+  `AGENTS.md` selects a custom decision log. Otherwise the hook looks for
+  `decisions.md`, `docs/decisions.md` or `docs/adr/` in order, falling back to
+  a new root `decisions.md` when none exist.
+
+These checks prevent accidental shared-checkout edits, including a writer targeting
+the parent directory. Keep them until equivalent native controls cover launch prerequisites,
+exclusive worktrees and patch paths. They require enabled, trusted hooks, matching events
+and correct role and risk declarations. A pre-tool refusal exits 2. Shell commands, scripts,
+other tools and unmediated filesystem writes remain outside the patch checks. There is no
+filesystem sandbox. Reserve the shell for inspection, builds and tests.
 
 To update:
 
@@ -210,8 +249,18 @@ Use stricter settings for untrusted repositories or prompts. See
 
 ## Continuing authorized work
 
+Examples and questions leave the agreed outcome unchanged. For a full Elevated launch,
+the independent reviewer checks the request, acceptance criteria, applicable corrections
+and any approval for changing architecture. The dispatcher validates the
+[review record](../docs/codex-worker.md). Its fields cannot establish consent or prove
+that a correction was saved. Verify the saved entry before a dependent brief, keeping
+private memory out of the record.
+
 The [Codex continuation guard](../docs/codex-continuation.md) can request one
-additional pass when a turn ends with runnable work. It uses the project's
+additional pass for unfinished work, including after a side task. A promise grants no
+new authority. Respect pauses and approval requirements. Use `ds-continuation status`
+to check counts. If tracking is unavailable, retain outstanding work in context and
+report evidence or a specific blocker for each requested outcome. It uses the project's
 `abdication_guard_enabled` opt-in. Check hook registration, snapshot freshness
 and current-session evidence with `ds-doctor`. The existing Stop context writer
 remains independent.

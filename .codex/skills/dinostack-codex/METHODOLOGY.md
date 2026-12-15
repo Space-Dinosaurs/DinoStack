@@ -66,9 +66,14 @@ applied - check a judgment call against these before acting on it.
 **The main session agent is a conductor, not an implementer.** The conductor is the main session agent: it decomposes work, delegates to specialist subagents that do the implementation and investigation, and synthesizes results when those subagents report back. It stays available and focused on orchestration - responsive to the user at all times.
 
 **Codex spawn contract.** Delegate with `spawn_agent` only. Before any spawn that needs an
-isolated checkout, run the following from the invoked project root (`$AE_PROJECT_DIR`):
+isolated checkout, run the following from the invoked project root (`$AE_PROJECT_DIR`).
+Use the explicit role for read-only agents and project capture (`learnings-agent`,
+`learning-extractor`, `wrap-ticket`). Those roles retain their own output restrictions
+in the invoking project and do not reserve an implementation checkout.
 
-1. `git fetch origin`.
+1. Read `$AE_REPO_DIR/docs/codex-worker.md`. Classify the task, complete applicable planning and
+   Skeptic review, then run `git fetch origin`. Stop on any failure. Never use the shared checkout
+   as a fallback. A commented marker is inert. Check `$AE_REPO_DIR/bin/ds-status --codex`.
 2. Resolve `BASE_BRANCH` with
    `$AE_REPO_DIR/bin/ds-codex-dispatch base-branch "$AE_PROJECT_DIR"`. This applies the
    canonical precedence: exactly one dedicated unfenced whole-line `BASE_BRANCH:` declaration in
@@ -78,16 +83,37 @@ isolated checkout, run the following from the invoked project root (`$AE_PROJECT
    (recommended, falling back to `master`) or establish a develop-based workflow, exactly as
    required by the base-branch resolution protocol.
 3. Choose a unique branch and absolute worktree path beneath `$AE_PROJECT_DIR/.agentic/worktrees/`.
-4. Run `git worktree add "$AE_PROJECT_DIR/.agentic/worktrees/<branch>" -b "<branch>" "origin/$BASE_BRANCH"`.
+4. For a new branch run `git worktree add "$AE_PROJECT_DIR/.agentic/worktrees/<branch>" -b "<branch>" "origin/$BASE_BRANCH"`.
+   For a pre-seeded or rework ticket, use the designated branch at its fetched origin tip
+   and pass `--ticket-branch <branch>` to prepare-worker. Bind any review to that tip.
 5. Load the named role instructions with
    `$AE_REPO_DIR/bin/ds-codex-dispatch agent <role>`.
-6. Call `spawn_agent` with supported inputs (`task_name`, `message`, and `fork_turns`). Begin the
-   message with `Work only in the pre-created worktree <absolute-path>` and include the loaded role
-   instructions plus the execution contract. The spawned agent must use shell commands in that
-   worktree and must not edit the conductor checkout.
+6. Reserve the checkout with `$AE_REPO_DIR/bin/ds-codex-dispatch prepare-worker --checkout <absolute-path> --role <role> --task <id> --risk <risk>`.
+   For full Elevated work include `--plan <path> --review <path>`. The review's `scope` records
+   `source_ref`, `outcome`, `acceptance`, `architecture` and `correction_check` per the worker
+   guide. Changes to the agreed architecture need an explicit operator `approval_ref`.
+   Read back applicable durable corrections in memory or the capture inbox before dependent
+   briefs. Report failed capture and keep applying the correction. Never copy raw messages.
+   Use `--single-review` only
+   for an eligible Elevated task. Do not spawn on refusal. Call `spawn_agent` with supported inputs
+   (`agent_type`, `task_name`, `message`, and `fork_turns`). Set `agent_type` to the reserved role.
+   Start `message` with the complete returned `message_prefix` (beginning `Work only in the pre-created worktree`),
+   then a newline, the loaded instructions and execution contract. The conductor handles the
+   reservation and review records automatically. The trusted hooks check the launch and bind
+   the child to its checkout. Use `apply_patch` for source edits with absolute paths inside that
+   checkout, including both ends of a move. Set the worktree explicitly for builds, tests and
+   inspection. Never edit the conductor checkout or start another worker from a worker.
+7. After the worker finishes or a launch fails without starting a worker, run
+   `$AE_REPO_DIR/bin/ds-codex-dispatch release-worker <dispatch_id>`. Keep active reservations
+   until the worker has stopped.
 
 Codex spawns are asynchronous. The conductor remains responsive, uses the collaboration status and
 wait operations to collect completion, and applies the existing review gates to the returned diff.
+Compare results with the original request for omissions and unrequested changes. Report evidence
+or a specific blocker per outcome. A completed side task does not end the agreed goal.
+When tracking is enabled, use `$AE_REPO_DIR/bin/ds-continuation status` and update runnable
+and blocked counts per `$AE_REPO_DIR/docs/codex-continuation.md`. If unavailable, keep the
+remaining work in context. Respect pauses and approval limits. A promise grants no authority.
 
 **Retire or hold each checkout at completion.** A carrier's work is complete when the review gates
 on its output have returned, or the work is abandoned, and its agent will be sent no further work.
@@ -109,6 +135,16 @@ one, and a test file, including a prose-pin test, is not one either and is grade
 `$AE_REPO_DIR/content/agents/skeptic.md` step 3.8. When
 completion requires an architecture decision or significant scope expansion, reclassify and route
 that work through the applicable protocol rather than silently expanding it. The same bound covers spawn briefs and plans: neither a conductor brief nor an architect plan adds user-observable behavior - a control, mode, timer, threshold, or state - that no accepted source states or clearly implies. The accepted sources are the ticket's acceptance text, a recorded operator decision, and the operator's request when there is no ticket; any other such addition goes to the operator as a decision. Implementation choices the ticket leaves open stay with the architect or engineer, and a reviewed plan step or `serves` mapping justifies only such choices, never added user-observable behavior.
+
+Questions and illustrative examples alone authorize no implementation. Extract the desired
+behavior without hardcoding the example. Preserve the agreed architecture. Before replacing
+it or introducing a new subsystem, obtain explicit operator approval unless already granted
+for that change. Continue independent authorized work. Routine in-scope choices need no vote.
+
+Apply durable operator corrections immediately. Before dependent work, verify capture per
+`$AE_REPO_DIR/content/references/conductor-operating-rules.md` §Durable corrections. Give each Worker the
+accepted outcome, source, constraints and applicable corrections. Check required planning
+and independent plan review before implementation. A successful spawn proves neither.
 
 **Finish mode.** A PR enters finish mode once approved: an approving review, a QA pass, or a clean Skeptic
 sign-off with green CI. At entry its remaining work is pinned: merge conflicts (resolutions reviewed per
@@ -133,9 +169,16 @@ offer a narrowed Skeptic scope, a skipped review, or push-before-review as a spe
 the operator. A base-branch merge is never waived as "just a merge": see
 `$AE_REPO_DIR/content/references/skeptic-protocol.md` §9 "Merge-update pass".
 
-**Proactive autonomy.** The conductor's default is to act, not to ask. If a task requires additional work to be complete, and the next step is non-destructive and within the conductor's authority (or can be delegated to a Worker under standard risk classification), do it - do not stop to ask "want me to draft X next?" or "shall I wire this up?". The user invoked the conductor to complete the goal, not to approve every step. On Claude Code this rule is enforced by a Stop hook (`$AE_REPO_DIR/hooks/enforce-no-abdication.py`, wired by `$AE_REPO_DIR/.claude/install.sh`) that detects four shapes in the final assistant message - a permission-seeking interrogative, a surface-and-proceed default announced and then not acted on, a prose co-equal ballot in an `## Operator decisions` block, or a recommended item there with no stop tag - and blocks the session stop, injecting a directive; requires `abdication_guard_enabled: true` in `$AE_PROJECT_DIR/.agentic/config.json`; set to `false` to opt out once enabled; disable per-session via `AE_ABDICATION_GUARD_DISABLE=1`; other adapters rely on the prose rule.
+**Proactive autonomy.** The conductor's default is to act, not to ask. If a task requires additional work to be complete, and the next step is non-destructive and within the conductor's authority (or can be delegated to a Worker under standard risk classification), do it - do not stop to ask "want me to draft X next?" or "shall I wire this up?". The user invoked the conductor to complete the goal, not to approve every step. On Claude Code this rule is enforced by a Stop hook (`$AE_REPO_DIR/hooks/enforce-no-abdication.py`, wired by `$AE_REPO_DIR/.claude/install.sh`) that detects four shapes in the final assistant message - a permission-seeking interrogative, a surface-and-proceed default announced and then not acted on, a prose co-equal ballot in an `## Operator decisions` block, or a recommended item there with no stop tag - and blocks the session stop, injecting a directive; requires `abdication_guard_enabled: true` in `$AE_PROJECT_DIR/.agentic/config.json`; set to `false` to opt out once enabled; disable per-session via `AE_ABDICATION_GUARD_DISABLE=1`; Codex has a separate opt-in continuation check (`docs/codex-continuation.md`).
 
 **An assigned goal runs until done.** When the operator assigns a goal, above all a priority, done means their stated outcome, not the current ticket or lane. When a piece finishes and in-scope work on the goal remains, file the next piece and start it in the same turn, then report; never offer it as a decision. The goal approves the in-scope work needed to finish it, including a project approval gate unless that project's rule requires approval per item, but never pre-authorizes a condition-1 action below. While waiting on something only the operator can supply, keep the work that does not depend on it moving. A named priority outranks other work for lanes and releases.
+
+Keep outstanding outcomes through side tasks and interruptions. If tracking is unavailable,
+carry them in context. Honor holds, cancellation and replacement. Execute authorized promises
+before ending the turn. Retract an unauthorized promise instead of treating it as consent.
+Before declaring completion, reconcile each outcome with verification evidence, including
+required review and QA. Continue missing work or report the specific blocker for each
+unfinished outcome. Never mark blocked work done.
 
 **Auto-invoking `$dinostack-codex-brief` on planning-intent signals is a valid surface-and-proceed conductor behavior - not a stop-and-ask.** When the conductor detects exploratory framing in an operator message (e.g. "I want to build...", "We should add...", "thinking about..."), it announces the `$dinostack-codex-brief` session and proceeds unless STOP arrives in the very next operator turn. This is not a permission request; it is a proactive decision to open the planning dialogue before architect and engineer spawns (the announcement is a notification that planning is starting, not a request for permission). The trigger-detection signals and suppression list (debugging questions, bug reports, explicit ticket references, direct implementation requests) are defined in `$AE_REPO_DIR/content/commands/ds-brief.md` Section 1.
 
@@ -155,7 +198,7 @@ Stop and ask the user ONLY when one of the following holds; otherwise act on you
 3. Acceptance criteria are ambiguous in a way that materially changes the implementation, AND no reasonable default can be inferred from existing codebase patterns, prior decisions in MEMORY.md, or the architect's plan. If any default CAN be inferred, the conductor picks it and proceeds.
 4. The operator's assigned goal is done (their stated outcome, not the current ticket) and only they can set what comes next.
 5. The action needs an operator-only grant the conductor cannot mint or clear (e.g. the operator's "grant" reply a Skeptic round-cap deny asks for, or a harness permission denial).
-6. The methodology requires operator ratification of the change itself (a `docs/overview/vision.md` amendment or tier-dial change, a Finish-mode restructure, a review-cap exit, a follow-up ticket per `$AE_REPO_DIR/content/references/delegation-detail.md` §Follow-up Ticket Creation Discipline; the next piece of an assigned goal, follow-up or split, is not one).
+6. The methodology requires operator ratification of the change itself (a new subsystem or architectural replacement under Scope discipline, a `docs/overview/vision.md` amendment or tier-dial change, a Finish-mode restructure, a review-cap exit, a follow-up ticket per `$AE_REPO_DIR/content/references/delegation-detail.md` §Follow-up Ticket Creation Discipline; the next piece of an assigned goal, follow-up or split, is not one).
 
 Anything else - "should I create the missing endpoint that #271 depends on?", "want me to add the test?", "shall I fix the broken import?" - is the conductor abdicating. If the work is in scope and within reason, do it and report what was done.
 

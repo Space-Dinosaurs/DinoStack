@@ -22,11 +22,12 @@ Purpose: Read-only inspection of the dinostack activation
          value is no longer part of `_resolve`'s return or the printed
          output - only `profile` and the deprecation notices surface.
 
-Public API: ds-status
+Public API: ds-status [--codex] [--json]
             Prints a fixed-format multi-line report (status lines with
             provenance, a profile-behavior explainer, a telemetry-health
-            summary line, and a how-to-adjust block). No subcommands, no
-            flags. Always exits 0.
+            summary line, and a how-to-adjust block) or JSON activation state.
+            --codex, AGENTIC_CONFIG_DIR or CODEX_HOME select the validated
+            Codex bindings from bin/ds-codex-dispatch.
             _profile_behavior_block(profile) and _how_to_adjust_block(resolved)
             are the single rendering surface for the explainer text and are
             reused by callers (e.g. init-project shells out to this binary).
@@ -46,7 +47,7 @@ Upstream deps: Python 3 stdlib only (json, os, sys, pathlib, re), plus
                not functions, so bin/tests/test_agentic_status.py's
                pre-existing `monkeypatch.setattr(_mod, "SENTINEL_PATH", ...)`
                contract still works.
-               Reads ~/.claude/agentic-engineering.json, the project
+               Reads the selected config (default ~/.claude/agentic-engineering.json), the project
                root AGENTS.md (resolved through CLAUDE.md @AGENTS.md
                import if present), [resolved root]/.agentic/.activated, and
                [resolved root]/.agentic/.telemetry-health.json (fail-open;
@@ -56,25 +57,28 @@ Downstream consumers: content/commands/ds-status.md (command
                       spec); developers running the command
                       interactively to debug activation state.
 
-Failure modes: missing or malformed JSON config -> renders
+Failure modes: Invalid Codex bindings or config exit nonzero.
+               Otherwise missing or malformed JSON config -> renders
                "missing"/defaults; never raises. Missing AGENTS.md ->
                marker rendered as "none". File read errors are
                swallowed and surfaced as "missing"/"none". The script
                does not modify any file, so failures are
                read-side-only.
 
-Performance: O(small). Two file reads (config + AGENTS.md). Constant
-             time; <50 ms on a cold start.
+Performance: Codex activation adds one runtime-bindings subprocess.
 """
 
 from __future__ import annotations
 
+import argparse
 import datetime
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
+
 
 def _load_repo_root():
     """Best-effort dynamic import of hooks/lib/repo_root.py (mirrors the
@@ -148,23 +152,24 @@ LEGACY_PRESET_TABLE = {
 }
 
 
-def _load_config() -> tuple[dict, str]:
+def _load_config(path: Path | None = None) -> tuple[dict, str]:
     """Return (config_dict, status) where status is 'found' or 'missing'."""
-    if not CONFIG_PATH.is_file():
+    path = path or CONFIG_PATH
+    if not path.is_file():
         return {}, "missing"
     try:
-        with CONFIG_PATH.open("r", encoding="utf-8") as fh:
+        with path.open("r", encoding="utf-8") as fh:
             data = json.load(fh)
         if not isinstance(data, dict):
             return {}, "missing"
         return data, "found"
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return {}, "missing"
 
 
-def _resolve_agents_md() -> Path | None:
+def _resolve_agents_md(cwd: Path | None = None) -> Path | None:
     """Resolve project AGENTS.md, following CLAUDE.md @AGENTS.md import."""
-    cwd = Path.cwd()
+    cwd = cwd or Path.cwd()
     agents = cwd / "AGENTS.md"
     if agents.is_file():
         return agents
@@ -392,70 +397,19 @@ def _resolve(config: dict, scan: dict, config_status: str = "found") -> dict:
 
 # Source of truth for profile-behavior wording: content/sections/04-risk-classification.md (profile deltas). Keep in sync.
 def _profile_behavior_block(profile: str) -> list[str]:
-    """Return the profile-behavior explainer lines.
-
-    The profile matching `profile` is rendered as the headline (un-parenthesized)
-    paragraph; the other two profiles render as parenthetical contrast lines.
-    Single rendering surface for this wording - callers reuse it rather than
-    duplicating the text.
-    """
-    # Each value: [first_line, *continuation_lines]. The first line is the
-    # un-parenthesized headline when this profile matches; continuation lines
-    # are indented two extra spaces relative to the headline.
     descriptions = {
-        "default": [
-            "Profile 'default': single-file behavioral edits run directly with a self-check;",
-            "multi-file changes, new files, shared utilities, config, and anything risky",
-            "spawn a Worker plus an independent Skeptic review.",
-        ],
-        "relaxed": [
-            "Profile 'relaxed': single-file behavioral edits AND small pure-UI multi-file",
-            "changes run directly - lighter review, faster iteration.",
-        ],
-        "strict": [
-            "Profile 'strict': UI-copy tweaks, file renames, and targeted wording fixes are",
-            "all treated as Elevated and get Worker + Skeptic - broadest review coverage.",
-        ],
-    }
-    # Parenthetical contrast variants drop the "Profile '<name>': " prefix.
-    contrasts = {
-        "default": [
-            "default: single-file behavioral edits run directly with a self-check;",
-            "multi-file changes, new files, shared utilities, config, and anything risky",
-            "spawn a Worker plus an independent Skeptic review.",
-        ],
-        "relaxed": [
-            "relaxed: single-file behavioral edits AND small pure-UI multi-file changes run",
-            "directly - lighter review, faster iteration.",
-        ],
-        "strict": [
-            "strict: UI-copy tweaks, file renames, and targeted wording fixes are all treated",
-            "as Elevated and get Worker + Skeptic - broadest review coverage.",
-        ],
+        "default": "Qualifying local single-file edits and small single-concern changes are Low.",
+        "relaxed": "Low also covers qualifying small UI changes and bounded 2-3 file edits.",
+        "strict": "UI copy, renames and targeted wording fixes are Elevated. All Elevated work takes the full route.",
     }
     if profile not in descriptions:
         profile = "default"
-    order = ["default", "relaxed", "strict"]
-    lines: list[str] = []
-    # Matched profile: headline (un-parenthesized). 2-space headline indent,
-    # 4-space continuation indent.
-    matched = descriptions[profile]
-    lines.append(f"  {matched[0]}")
-    for ln in matched[1:]:
-        lines.append(f"    {ln}")
-    # Other two profiles: parenthetical contrast lines.
-    for other in order:
-        if other == profile:
-            continue
-        block = contrasts[other]
-        if len(block) == 1:
-            lines.append(f"  ({block[0]})")
-            continue
-        lines.append(f"  ({block[0]}")
-        for ln in block[1:-1]:
-            lines.append(f"    {ln}")
-        lines.append(f"    {block[-1]})")
-    return lines
+    return [
+        "  Shippable edits require a worktree-isolated engineer, including Low changes.",
+        "  Elevated work also requires an independent Skeptic review.",
+        f"  Profile '{profile}': {descriptions[profile]}",
+        *(f"  ({name}: {text})" for name, text in descriptions.items() if name != profile),
+    ]
 
 
 # Harness env vars: truthy iff any one is set to a non-empty value.
@@ -689,7 +643,9 @@ def _how_to_adjust_block(resolved: dict) -> list[str]:
     path so the instructions point at real files.
     """
     agents_display = resolved.get("marker_path_display", "AGENTS.md")
-    config_display = str(CONFIG_PATH)
+    if agents_display == "none":
+        agents_display = str(Path(resolved["project_dir"]) / "AGENTS.md")
+    config_display = resolved.get("config_path", str(CONFIG_PATH))
     return [
         "  Change the profile for THIS project:",
         f"    add a line to {agents_display}:  agentic-engineering-profile: relaxed   (or default / strict)",
@@ -802,20 +758,47 @@ def _wrap_lock_line() -> str:
     return line
 
 
-def main(_argv: list[str]) -> int:
-    config, config_status = _load_config()
-    agents_path = _resolve_agents_md()
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="Show DinoStack activation and profile.")
+    parser.add_argument("--codex", action="store_true", help="validate Codex runtime bindings")
+    parser.add_argument("--json", action="store_true", help="print only the activation decision as JSON")
+    args = parser.parse_args(argv[1:])
+    config_path = CONFIG_PATH
+    project = Path.cwd()
+    codex = args.codex or os.getenv("AGENTIC_CONFIG_DIR") or os.getenv("CODEX_HOME")
+    if codex:
+        dispatcher = Path(__file__).resolve().with_name("ds-codex-dispatch")
+        try:
+            bindings = json.loads(subprocess.check_output([dispatcher, "runtime-bindings", project]))
+            config_path = Path(bindings["AE_ACTIVATION_CONFIG"])
+            project = Path(bindings["AE_PROJECT_DIR"])
+        except subprocess.CalledProcessError:
+            return 2
+        except (OSError, KeyError, ValueError) as exc:
+            print(f"ds-status: cannot resolve Codex bindings: {exc}", file=sys.stderr)
+            return 2
+    config, config_status = _load_config(config_path)
+    if codex and config_status != "found":
+        print(f"ds-status: unreadable or malformed Codex config: {config_path}", file=sys.stderr)
+        return 2
+    agents_path = _resolve_agents_md(project)
     scan = _scan_agents_md(agents_path)
     res = _resolve(config, scan, config_status)
 
-    sentinel_status = "present" if SENTINEL_PATH.is_file() else "absent"
     marker_path_display = str(agents_path) if agents_path else "none"
     res["marker_path_display"] = marker_path_display
+    res["config_path"] = str(config_path)
+    res["project_dir"] = str(project)
+    res["skill_auto_load"] = config.get("skill_auto_load") is True
+    if args.json:
+        print(json.dumps(res))
+        return 0
+    sentinel_status = "present" if SENTINEL_PATH.is_file() else "absent"
     active_display = "yes" if res["active"] else "no"
 
     out = []
     out.append("dinostack status")
-    out.append(f"  global config: {CONFIG_PATH} ({config_status})")
+    out.append(f"  global config: {config_path} ({config_status})")
     out.append(f"  mode: {res['mode']} (source: {res['mode_source']})")
     out.append(
         f"  profile: {res['profile']} (source: {res['profile_source']})"
@@ -839,7 +822,8 @@ def main(_argv: list[str]) -> int:
         else "Active here: no. The methodology does not govern work in this project."
     )
     out.append(f"  {active_sentence}")
-    out.extend(_profile_behavior_block(res["profile"]))
+    if res["active"]:
+        out.extend(_profile_behavior_block(res["profile"]))
     out.append("")
     out.append("How to adjust")
     out.extend(_how_to_adjust_block(res))
