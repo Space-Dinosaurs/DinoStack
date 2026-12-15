@@ -4,7 +4,7 @@ Public API: submit and stop read native hook JSON. guard_enabled and
 guard_observation expose configuration and current-session evidence.
 Upstream deps: Python stdlib, Git, memory_discovery's worktree and activation checks.
 Downstream consumers: Codex hooks, ds-continuation, ds-doctor.
-Failure modes: No block on uncertain scope, invalid state or write failure.
+Failure modes: Correction only on uncertain scope. Invalid state or write failure never blocks.
 Performance: Constant-size state reads, atomic replacement and bounded cleanup.
 """
 
@@ -27,33 +27,44 @@ from memory_discovery import CONFIG_LIMIT, ERRORS, _active, _file, worktree
 
 TTL = 86400
 REASON = (
-    "Check the original directive. If authorized work remains, continue it now, "
+    "Check the operator's accepted scope. A promise, example or question grants no authority. "
+    "Correct unsupported commitments without executing them. If authorized work remains, continue it now, "
     "including independent steps while another is blocked. A milestone is not completion. "
     "Respect pauses, cancellation, opt-out, approvals and genuine blockers. "
     "Do not expand scope, authorize additional spend, perform destructive actions or seek extra "
     "permissions based on this reminder. If done or blocked, report that and stop."
 )
+CORRECTION = (
+    "Do not act on an unsupported promise. A question, example or assistant commitment "
+    "is not authorization. Answer the question, correct the commitment or identify the "
+    "specific decision needed. This retry authorizes no changes."
+)
 INSTRUCTION = (
     "Continue the assigned outcome through milestones and side tasks. For multiple steps "
     "track outstanding counts with ds-continuation set --runnable N --blocked M, "
     "update after progress or approval and run ds-continuation done on completion. "
+    "Side tasks preserve prior counts. Clear all counts only when the entire goal is complete. "
     "If unavailable, track in context without requesting privileges. Continue independent "
     "authorized steps. Respect cancellation, pauses and required approvals. "
     "This reminder grants no authority for new scope, spending or destructive actions."
 )
 
 
-def guard_enabled(root: Path) -> bool:
+def _disabled_reason(root):
     try:
         config = json.loads(_file(root, ".agentic/config.json"))
-        return (
-            os.getenv("AE_ABDICATION_GUARD_DISABLE") != "1"
-            and isinstance(config, dict)
-            and config.get("abdication_guard_enabled") is True
-            and _active(root, "codex")
-        )
+        if (os.getenv("AE_ABDICATION_GUARD_DISABLE") == "1" or not isinstance(config, dict)
+                or config.get("abdication_guard_enabled") is not True):
+            return "guard-disabled"
+        return None if _active(root, "codex") else "inactive-project"
+    except FileNotFoundError:
+        return "guard-disabled"
     except ERRORS:
-        return False
+        return "config-unavailable"
+
+
+def guard_enabled(root: Path) -> bool:
+    return _disabled_reason(root) is None
 
 
 def _digest(value):
@@ -172,6 +183,7 @@ def _read(path):
         or type(state.get("started")) is not int
         or any(type(state.get(k)) is not bool for k in ("active", "multi", "tracked", "commit_final"))
         or any(type(state.get(k)) is not int or not 0 <= state[k] <= 1000 for k in ("runnable", "blocked"))
+        or any(type(state.get(k, False)) is not bool for k in ("side", "held", "correction"))
         or state.get("observation") not in ("submitted", "stopped", "block_requested")
     ):
         raise ValueError
@@ -193,19 +205,26 @@ COST = re.compile(
     r"\b(?:budget|quota|costs?|credits?|billing|payment|spend(?:ing)?|rate limit|usage limit|paid)\b|\$\d"
 )
 PAUSE = re.compile(
-    r"\b(?:pause|cancel|hold off|wait (?:for|until) (?:me|my|you|approval|permission|confirmation|authorization)|"
+    r"\b(?:pause|cancel|hold(?: off| on)?|wait (?:for|until) (?:me|my|you|approval|permission|confirmation|authorization)|"
     r"stop(?=[.!?,;]|$)|stop (?:now|here|after|once|working)|"
     r"do not (?:continue|proceed)|don't (?:continue|proceed)|status (?:only|update)|"
-    r"just (?:report|tell|explain)|no (?:changes|further work)|stop there|do not act|opt out)\b|^(?:stop|wait|status)[.!? ]*$"
+    r"just (?:report|tell|explain)|only (?:report|tell|explain)|no (?:changes|further work)|"
+    r"stop there|do not act|opt out|don't (?:act|make changes)|do not make changes)\b|^(?:stop|wait|status)[.!? ]*$"
 )
-RESUME = re.compile(r"^(?:yes[,.]? |please )?(?:approved?|go ahead|continue|resume|proceed|keep going|carry on)\b")
+OPENER = re.compile(r"^(?:(?:yes|yeah|ok(?:ay)?|great|thanks?|thank you|sounds good|(?:very )?cool)[,.! ]+)+")
+RESUME = re.compile(
+    r"^(?:please )?(?:approved?|go ahead|continue|resume|proceed|keep going|carry on|"
+    r"go with your (?:recs|recommendations?))\b"
+)
+REPLACE = re.compile(r"\b(?:instead|replace (?:the |that )?(?:goal|task|request)|new (?:task|goal)|start over)\b")
 SIDE = re.compile(
-    r"\b(?:side task|detour|before (?:continuing|you continue)|in the meantime|while you(?:'re| are) at it)\b"
+    r"\b(?:side task|detour|also|btw|by the way|before (?:continuing|you continue)|"
+    r"in the meantime|while you(?:'re| are) at it)\b"
 )
 REQUEST = re.compile(
     r"^(?:please |can you |could you |would you )*(?:implement|add|create|build|write|fix|"
     r"run|test|check|review|verify|update|upgrade|commit|push|ship|open|complete|finish|"
-    r"deploy|publish|make|change|edit|investigate|debug|resolve|install|refactor|do)\b"
+    r"deploy|publish|make|change|edit|investigate|debug|resolve|install|refactor|export|remove|do(?! you\b))\b"
 )
 MULTI = re.compile(r"\b(?:then|and|after that|followed by|next|finally)\b|[;\n]|\b2[.)] ")
 BLOCKER = re.compile(
@@ -228,11 +247,20 @@ COMPLETE = re.compile(
 )
 PENDING = re.compile(
     r"\b(?:i (?:can|could) (?:continue|proceed|finish|do the rest)|"
-    r"i'll (?:continue|resume|finish|run|push|open|verify|test|check|implement|start)|"
     r"(?:work|tests?|verification|steps?|tasks?|implementation) (?:is |are |still )?(?:pending|remain(?:s|ing)?|left|unfinished)|"
     r"still (?:need|have) to|not yet (?:done|finished|complete|tested|verified)|"
     r"(?:shall i|want me to|should i) (?:continue|proceed|finish)|"
     r"(?:i'm |still )?working on (?:it|this)|still working|in progress|next up)\b|^next:"
+)
+PROMISE = re.compile(
+    r"(?:^|[.!?,;:\n]\s*|\bso )i(?:'ll| will|'m going to) "
+    r"(?:continue|resume|finish|run|push|open|verify|test|check|implement|start|"
+    r"remove|add|update|fix|change|build|create|write|edit|export|deploy|commit|"
+    r"complete|make|review|work|proceed|do|restore|replace|keep|investigate|apply)\b"
+)
+DEFERRED = re.compile(
+    r"\b(?:if you|unless you|once you|when you|after you|pending approval|"
+    r"when approved|if approved|later|tomorrow|next week|optional|next session)\b"
 )
 MILESTONE = re.compile(
     r"(?:status: )?(?:i (?:have )?)?(?:committed(?: locally)?|(?:local )?commit (?:created|complete|done)|"
@@ -245,50 +273,80 @@ MILESTONE = re.compile(
 def _submit(previous, turn, prompt):
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError
-    text = prompt.strip().casefold().replace("’", "'")
-    resume = RESUME.search(text) or SIDE.search(text)
+    text = OPENER.sub("", prompt.strip().casefold().replace("’", "'"))
     boundaries = re.sub(r"\b(?:do not|don't|never) (?:stop|pause|cancel)\b", "", text)
-    active = bool(
-        (resume or REQUEST.search(text))
-        and not (PAUSE.search(boundaries) or CANCEL.search(boundaries) or COST.search(text))
+    resume = bool(RESUME.search(text))
+    cancelled = CANCEL.search(boundaries)
+    held = bool(PAUSE.search(boundaries) or COST.search(text))
+    prior = bool(previous and not cancelled and not REPLACE.search(text))
+    side = bool(prior and (SIDE.search(text) or re.search(r"^(?:please )?export\b", text)))
+    request = REQUEST.search(text) or any(
+        REQUEST.search(part) for part in re.split(r"[.!?]\s+|,\s+", text)[1:] if part.startswith("please ")
     )
-    carry = bool(previous and not CANCEL.search(boundaries) and (resume or not active))
+    if not request and side:
+        request = REQUEST.search(SIDE.sub("", text).lstrip(" ,.:-"))
+    if re.search(r"\b(?:for example|as an example|hypothetically|what if|why did|should we)\b", text):
+        request = False
+    if prior and previous.get("held") and not resume and (side or not request):
+        held = True
+    active = bool(not (held or cancelled) and (resume or request))
+    carry = prior and (resume or side or not active)
     state = dict(
         turn=turn,
         started=int(time.time()),
         observation="submitted",
         active=active,
-        multi=bool(MULTI.search(text)),
+        held=held,
+        correction=not (active or held or cancelled),
+        side=bool(active and side and (previous["runnable"] or previous["blocked"])),
+        multi=bool(active and (resume or MULTI.search(text))),
         commit_final="commit" in text and not MULTI.search(text.rsplit("commit", 1)[-1]),
         tracked=False,
         runnable=0,
         blocked=0,
     )
-    if previous and carry:
-        for key in ("tracked", "runnable", "blocked", "multi", "commit_final"):
+    if carry:
+        for key in ("tracked", "runnable", "blocked", "commit_final"):
             state[key] = previous[key]
+        state["multi"] = previous["multi"] or (resume and previous["active"])
     return state
 
 
-def _unfinished(state, message):
+def _retry(state, message):
     if not isinstance(message, str) or not message.strip() or len(message) > 8192:
-        return False
-    text = message.strip().casefold().replace("’", "'").replace("`", "")
-    if CONDITIONAL_APPROVAL.search(text):
-        return False
-    text, negatives = NEGATIVE_PROGRESS.subn("", text)
-    if negatives and not PENDING.search(text):
-        return False
-    if COMPLETE.search(text) or COST.search(text) or re.search(r"\b(?:paused|cancelled|canceled|aborted)\b", text):
-        return False
+        return None
+    text = message.strip().casefold().replace("’", "'")
+    if CONDITIONAL_APPROVAL.search(text) or COST.search(text):
+        return None
+    text = re.sub(r"\bi(?:'d| had) paused (?:after|when|following)\b", "", text)
+    if re.search(r"\b(?:paused|cancelled|canceled|aborted)\b", text):
+        return None
+    promise = PROMISE.search(text) and not DEFERRED.search(text)
+    if state.get("correction"):
+        if promise and not BLOCKER.search(text):
+            if state["tracked"] and state["runnable"] and re.search(r"\b(?:continue|resume)\b", text):
+                return REASON
+            return CORRECTION
+        return None
+    if not state["active"]:
+        return None
+    text, negatives = NEGATIVE_PROGRESS.subn("", text.replace("`", ""))
+    if COMPLETE.search(text) or (negatives and not PENDING.search(text)):
+        if not state.get("side"):
+            state.update(tracked=True, runnable=0, blocked=0, multi=False)
+            return None
+    if re.search(r"\b(?:please (?:approve|confirm)|need your (?:approval|permission)|awaiting approval)\b", text):
+        return None
     if state["tracked"]:
         # A blocked branch does not erase a separately recorded runnable step.
-        return state["runnable"] > 0 and (state["blocked"] > 0 or not BLOCKER.search(text))
-    if BLOCKER.search(text) or not state["multi"]:
-        return False
-    if state["commit_final"] and "commit" in text and not PENDING.search(text):
-        return False
-    return bool(PENDING.search(text) or MILESTONE.fullmatch(text))
+        return REASON if state["runnable"] and (state["blocked"] or not BLOCKER.search(text)) else None
+    if BLOCKER.search(text):
+        return None
+    if promise:
+        return REASON
+    if not state["multi"] or (state["commit_final"] and "commit" in text and not PENDING.search(text)):
+        return None
+    return REASON if PENDING.search(text) or MILESTONE.fullmatch(text) else None
 
 
 def hook(action, event):
@@ -329,19 +387,24 @@ def hook(action, event):
             if state["active"]:
                 return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": INSTRUCTION}}
             return {}
-        if not state or state["turn"] != turn or state["observation"] != "submitted":
+        if not state or state["turn"] != turn:
+            return {}
+        if state["observation"] != "submitted":
+            if (state["observation"] == "block_requested" and event.get("stop_hook_active") is True
+                    and state["active"] and not state.get("side")):
+                final = event.get("last_assistant_message")
+                if isinstance(final, str) and COMPLETE.fullmatch(final.strip().casefold().rstrip(".!")):
+                    state.update(tracked=True, runnable=0, blocked=0, multi=False)
+                    _save(path, state)
+                    _discard(path, state)
             return {}
         if state["active"]:
             _counts(path, state)
-        block = (
-            event.get("stop_hook_active") is False
-            and state["active"]
-            and _unfinished(state, event.get("last_assistant_message"))
-        )
-        state["observation"] = "block_requested" if block else "stopped"
+        reason = _retry(state, event.get("last_assistant_message")) if event.get("stop_hook_active") is False else None
+        state["observation"] = "block_requested" if reason else "stopped"
         _save(path, state)
         _discard(path, state)
-        return {"decision": "block", "reason": REASON} if block else {}
+        return {"decision": "block", "reason": reason} if reason else {}
 
 
 def cli():
@@ -353,26 +416,37 @@ def cli():
     commands.add_parser("status")
     commands.add_parser("done")
     args = parser.parse_args()
+    reason = "worktree-unavailable"
     try:
         root = worktree(os.getcwd())
-        if not guard_enabled(root):
+        reason = _disabled_reason(root)
+        if reason:
             raise ValueError
+        if not (os.getenv("CODEX_THREAD_ID") or os.getenv("CODEX_SESSION_ID")):
+            reason = "no-session"
+            raise ValueError
+        reason = "profile-unavailable"
         path = _path(root)
+        reason = "state-unavailable" if path.parent.exists() else "no-turn"
         with _lock(path):
             state = _read(path)
             if not state:
+                reason = "expired" if path.exists() else "no-turn"
                 raise ValueError
+            reason = "handoff-unavailable"
             if args.action != "status":
                 if not state["active"]:
+                    reason = "inactive-turn"
                     raise ValueError
-                state.update(tracked=True, runnable=getattr(args, "runnable", 0), blocked=getattr(args, "blocked", 0))
+                if args.action != "done" or not state.get("side"):
+                    state.update(tracked=True, runnable=getattr(args, "runnable", 0), blocked=getattr(args, "blocked", 0))
                 _counts(path, state, write=True)
             elif state["active"]:
                 _counts(path, state)
             print(json.dumps({key: state[key] for key in ("active", "tracked", "runnable", "blocked", "observation")}))
             return 0
     except (*ERRORS, ImportError):
-        print('{"status":"unavailable"}')
+        print(json.dumps({"status": "unavailable", "reason": reason}))
         return 1
 
 

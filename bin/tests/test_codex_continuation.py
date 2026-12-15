@@ -394,3 +394,137 @@ def test_untrusted_count_handoff(project, damage):
             assert result.returncode == 1 and slot.read_bytes() == before
     finally:
         slot.unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("prompt", [
+    "very cool! please proceed. don’t stop unless you hit a real blocker that only I can unblock",
+    "yes, update the vision doc then update the app",
+    "go with your recs",
+    "Please remove both controls.",
+])
+def test_conversational_directives_can_track_and_retry_once(project, prompt):
+    assert submit(prompt)
+    assert cli("status")["active"]
+    assert stop("Vision updated. I’ll update the app next.")["decision"] == "block"
+    assert stop("I'll update the app next.") == {}
+    assert track()["runnable"] == 1
+    cli("done")
+
+
+def test_side_export_done_retains_main_goal_until_main_completion(project):
+    submit("yes, update the vision doc then update the app")
+    track(2, 1)
+    assert submit("I've made more adjustments to the mix btw. Please export the latest mix", turn_id="export")
+    assert cli("status")["runnable"] == 2
+    track(1, 0)
+    done = cli("done")
+    assert (done["runnable"], done["blocked"]) == (2, 1)
+    assert stop("Done.", turn_id="export")["decision"] == "block"
+    assert submit("great. are you still working?", turn_id="check") == {}
+    reply = "I’d paused after completing the Mix 02 export and motion guide integration. I’ll resume from there."
+    assert "authorized work" in stop(reply, turn_id="check")["reason"]
+    submit("Please resume.", turn_id="resume")
+    assert cli("status")["runnable"] == 2
+    cli("done")
+    assert stop("Done.", turn_id="resume") == {}
+    submit("Continue.", turn_id="after")
+    assert cli("status")["runnable"] == 0
+    assert stop("Committed locally.", turn_id="after") == {}
+
+
+@pytest.mark.parametrize("prompt", [
+    "No, I didn't ask for this checkbox or shared context thing. Why did you add this checkbox?",
+    "Could this also use a different renderer?",
+    "For example, I could also export a different version.",
+    "Do you think we should export this?",
+])
+def test_questions_cannot_turn_promises_into_scope(project, prompt):
+    submit()
+    track()
+    assert stop("All requested work complete.") == {}
+    assert submit(prompt, turn_id="question") == {}
+    assert cli("status")["active"] is False
+    assert cli("status")["runnable"] == 0
+    response = stop("I’ll remove both controls and keep context management automatic.", turn_id="question")
+    assert response["decision"] == "block"
+    assert "authorizes no changes" in response["reason"]
+    assert stop("I’ll remove both controls.", turn_id="question") == {}
+
+
+@pytest.mark.parametrize("prompt", ["Please pause.", "Cancel.", "Status only.", "Hold off.", "Do not proceed."])
+def test_explicit_boundaries_precede_promises(project, prompt):
+    submit()
+    track()
+    assert submit(prompt, turn_id="boundary") == {}
+    assert stop("I’ll resume from there.", turn_id="boundary") == {}
+
+
+@pytest.mark.parametrize("message", [
+    "I’ll remove both controls when you approve.",
+    "I’ll update the app tomorrow.",
+    "I’ll check optional extras later.",
+    "I will not remove the controls.",
+    "The example says “I’ll remove both controls.”",
+    "I’ll run it once I have your permission.",
+    "I need your approval. I’ll update the app next.",
+    "I’ll wait for your decision.",
+    "I’m paused. I’ll resume from there.",
+    "Quota exhausted. I’ll update the app next.",
+])
+def test_commitment_false_positives(project, message):
+    submit("Please update the vision doc then update the app")
+    assert stop(message) == {}
+
+
+def test_replacement_never_revives_prior_counts(project):
+    submit()
+    track(3, 1)
+    submit("Please export a draft instead.", turn_id="replace")
+    assert cli("status")["runnable"] == 0
+    assert stop("Done.", turn_id="replace") == {}
+    submit("Please proceed.", turn_id="later")
+    assert cli("status")["runnable"] == 0
+    assert stop("First step done.", turn_id="later") == {}
+
+
+def test_bounded_unavailable_diagnostics(project, monkeypatch):
+    def unavailable(*args):
+        result = subprocess.run([str(CLI), *args], text=True, capture_output=True, timeout=8)
+        assert result.returncode == 1 and not result.stderr
+        payload = json.loads(result.stdout)
+        assert set(payload) == {"status", "reason"} and payload["status"] == "unavailable"
+        return payload["reason"]
+
+    assert unavailable("status") == "no-turn"
+    monkeypatch.delenv("CODEX_THREAD_ID")
+    assert unavailable("status") == "no-session"
+    monkeypatch.setenv("CODEX_THREAD_ID", "test-session")
+    submit("Hold off.")
+    assert unavailable("done") == "inactive-turn"
+    [path] = project.glob("*.json")
+    state = json.loads(path.read_text())
+    state["started"] -= 86401
+    path.write_text(json.dumps(state))
+    assert unavailable("status") == "expired"
+    path.write_text("{")
+    assert unavailable("status") == "state-unavailable"
+    Path("AGENTS.md").write_text("agentic-engineering: opt-out")
+    assert unavailable("status") == "inactive-project"
+    monkeypatch.setenv("AE_ABDICATION_GUARD_DISABLE", "1")
+    assert unavailable("status") == "guard-disabled"
+
+
+def test_resume_then_side_milestone_without_counts(project):
+    assert submit("very cool! please proceed. don’t stop unless you hit a real blocker that only I can unblock")
+    assert stop("Side task complete.")["decision"] == "block"
+    assert stop("Side task complete.") == {}
+
+
+def test_retry_completion_is_not_reopened(project):
+    submit()
+    track()
+    assert stop()["decision"] == "block"
+    assert stop("Done.", active=True) == {}
+    submit("Resume.", turn_id="again")
+    assert cli("status")["runnable"] == 0
+    assert stop("Side task complete.", turn_id="again") == {}
