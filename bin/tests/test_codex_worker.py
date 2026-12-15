@@ -78,6 +78,15 @@ def test_deleted_remote_base_even_with_cached_ref(ready):
     denied(prepare(ready), "missing remote base origin/main")
 
 
+def signed_review(ready, plan):
+    return dict(task="t1", reviewer="skeptic", verdict="approved", open_questions=[],
+                base_commit=git(ready, "rev-parse", "HEAD"),
+                plan_sha256=hashlib.sha256(plan.read_bytes()).hexdigest(),
+                scope=dict(source_ref="ticket:accepted-work", outcome="Private target outcome",
+                           acceptance=["Private criterion"], architecture="preserved",
+                           correction_check="none-applicable"))
+
+
 def test_plan_review_and_revision(ready):
     plan = ready.parent / "plan"
     review = ready.parent / "review"
@@ -85,9 +94,7 @@ def test_plan_review_and_revision(ready):
     denied(prepare(ready, risk="Elevated"), "Architect plan")
     plan.write_text("Build the feature")
     denied(prepare(ready, risk="Elevated", evidence=evidence), "Skeptic sign-off")
-    approval = dict(task="t1", reviewer="skeptic", verdict="approved", open_questions=[],
-                    base_commit=git(ready, "rev-parse", "HEAD"),
-                    plan_sha256=hashlib.sha256(plan.read_bytes()).hexdigest())
+    approval = signed_review(ready, plan)
     for key, value in (("task", "wrong"), ("open_questions", ["why?"]), ("verdict", "rejected")):
         review.write_text(json.dumps({**approval, key: value}))
         denied(prepare(ready, risk="Elevated", evidence=evidence), "approval")
@@ -99,6 +106,61 @@ def test_plan_review_and_revision(ready):
     approved = json.loads(prepare(ready, risk="Elevated", evidence=evidence).stdout)
     plan.write_text("Different scope")
     denied(run(ready, "claim-worker", event=event(ready, approved)), "approval")
+
+
+def test_missing_scope_and_architecture_approval_before_mutation(ready):
+    plan, review = ready.parent / "plan", ready.parent / "review"
+    plan.write_text("Keep the accepted architecture")
+    evidence = ["--plan", plan, "--review", review]
+    approval = signed_review(ready, plan)
+    scope = approval.pop("scope")
+    review.write_text(json.dumps(approval))
+    denied(prepare(ready, risk="Elevated", evidence=evidence), "scope")
+    for field, values in (
+        ("source_ref", (None, " ", "plan:42", "agent:engineer", "ticket:")), ("outcome", (False, "\n")),
+        ("acceptance", ([], "ok", [False], ["one", "  "])),
+        ("correction_check", (None, "unchecked")), ("architecture", (None, "changed")),
+    ):
+        for value in values:
+            review.write_text(json.dumps(dict(approval, scope={**scope, field: value})))
+            denied(prepare(ready, risk="Elevated", evidence=evidence), field)
+    changed = dict(scope, architecture="approved-change")
+    for reference in (None, True, "operator:", "operator: ", "plan:42", "agent:approved"):
+        review.write_text(json.dumps(dict(approval, scope=dict(changed, approval_ref=reference))))
+        denied(prepare(ready, risk="Elevated", evidence=evidence), "approval_ref")
+    denied(prepare(ready, risk="Elevated", evidence=[*evidence, "--single-review"]), "full Elevated")
+    assert not git(ready, "for-each-ref", "refs/remotes/origin")
+    assert not (ready / ".git/dinostack-workers.sqlite3").exists()
+
+
+@pytest.mark.parametrize("correction", ["none-applicable", "memory-verified", "inbox-verified"])
+def test_reviewed_scope_bound_without_storing_text(ready, correction):
+    plan, review = ready.parent / "plan", ready.parent / "review"
+    plan.write_text("Implement the accepted request")
+    approval = signed_review(ready, plan)
+    scope = approval["scope"]
+    scope["correction_check"] = correction
+    if correction != "none-applicable":
+        scope.update(architecture="approved-change", approval_ref="operator:private-decision")
+    review.write_text(json.dumps(approval))
+    result = prepare(ready, risk="Elevated", evidence=["--plan", plan, "--review", review])
+    assert result.returncode == 0, result.stderr
+    payload = event(ready, json.loads(result.stdout))
+    if scope["architecture"] == "approved-change":
+        review.write_text(json.dumps(dict(approval, scope=dict(scope, approval_ref="plan:42"))))
+        denied(run(ready, "claim-worker", event=payload), "approval_ref")
+    for field, value in (("outcome", "A different outcome"), ("acceptance", ["A different check"]),
+                         ("approval_ref", "operator:replacement"), ("base_commit", "changed")):
+        altered = dict(approval, scope={**scope, field: value})
+        if field == "base_commit":
+            altered = dict(approval, base_commit=value)
+        review.write_text(json.dumps(altered))
+        denied(run(ready, "claim-worker", event=payload), "review evidence changed")
+    review.write_text(json.dumps(approval, sort_keys=True, indent=2))
+    assert run(ready, "claim-worker", event=payload).returncode == 0
+    db = (ready / ".git/dinostack-workers.sqlite3").read_bytes()
+    for secret in (b"Private target outcome", b"Private criterion", b"ticket:accepted-work", b"operator:private-decision"):
+        assert secret not in db
 
 
 def test_exclusive_claim_and_release(ready):

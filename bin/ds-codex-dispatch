@@ -362,8 +362,31 @@ def git(path: Path, *args: str) -> str:
     return result.stdout.rstrip("\n")
 
 
+def check_scope(scope: dict) -> None:
+    if not isinstance(scope, dict):
+        fail("missing review scope; record the accepted work before dispatch")
+    source = scope.get("source_ref")
+    if not isinstance(source, str) or not re.fullmatch(r"(?:operator|ticket|decision):\S+", source):
+        fail("review scope requires source_ref identifying an operator, ticket or decision reference")
+    if not isinstance(scope.get("outcome"), str) or not scope["outcome"].strip():
+        fail("review scope requires a nonempty outcome")
+    criteria = scope.get("acceptance")
+    if not isinstance(criteria, list) or not criteria or not all(isinstance(c, str) and c.strip() for c in criteria):
+        fail("review scope requires acceptance as a nonempty list of nonempty strings")
+    if scope.get("correction_check") not in ("none-applicable", "memory-verified", "inbox-verified"):
+        fail("review scope requires correction_check after verifying applicable corrections")
+    if scope.get("architecture") == "approved-change":
+        approval = scope.get("approval_ref")
+        if not isinstance(approval, str) or not re.fullmatch(r"operator:\S+", approval):
+            fail("architecture change requires scope.approval_ref pointing to an explicit operator:<decision>")
+    elif scope.get("architecture") != "preserved":
+        fail("review scope requires architecture preserved or approved-change")
+
+
 def check_evidence(args: dict) -> dict | None:
     if args["single_review"]:
+        if args["review"] or args["plan"]:
+            fail("single review cannot replace a supplied plan or review; use full Elevated dispatch")
         if args["risk"] != "Elevated" or args["role"] != "engineer":
             fail("single review is only available for an eligible Elevated engineer")
         status = subprocess.run([repo_root() / "bin/ds-status", "--codex", "--json"],
@@ -387,7 +410,10 @@ def check_evidence(args: dict) -> dict | None:
             or review.get("plan_sha256") != hashlib.sha256(plan).hexdigest()
             or not review.get("base_commit")):
         fail("missing or stale Skeptic approval for this task and plan; obtain a fresh review")
-    return review
+    check_scope(review.get("scope"))
+    # Recheck the signed-off content at claim without persisting private review text in Git.
+    encoded = json.dumps(review, sort_keys=True, separators=(",", ":")).encode()
+    return {"base_commit": review["base_commit"], "review_sha256": hashlib.sha256(encoded).hexdigest()}
 
 
 def verify_worker(project: Path, args: dict, fetch: bool) -> dict:
@@ -581,6 +607,8 @@ def worker_command(mode: str, root: Path) -> None:
                 db.execute("UPDATE workers SET record=? WHERE token=?", (json.dumps(record), token))
                 return
             current = verify_worker(project, record, fetch=False)
+            if current["approval"] != record["approval"]:
+                fail("review evidence changed after preparation; verify scope and prepare a new dispatch")
             if any(record[key] != value for key, value in current.items()):
                 fail("worker checkout changed after preparation; prepare a new dispatch")
             record.update(session=session, call=call)

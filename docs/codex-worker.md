@@ -17,9 +17,43 @@ reviewed base commit and SHA-256 of the plan's file bytes.
   "verdict": "approved",
   "open_questions": [],
   "base_commit": "<full commit ID of origin/main>",
-  "plan_sha256": "<64 lowercase hex digits>"
+  "plan_sha256": "<64 lowercase hex digits>",
+  "scope": {
+    "source_ref": "ticket:example-42",
+    "outcome": "Allow users to export the current selection",
+    "acceptance": ["The export contains only the selected rows"],
+    "architecture": "preserved",
+    "correction_check": "none-applicable"
+  }
 }
 ```
+
+Use `operator:<ref>`, `ticket:<ref>` or `decision:<ref>` for the accepted
+source. Each reference uses a nonempty identifier without spaces. Summarize
+the outcome and observable acceptance criteria without copying messages or
+private memory. The independent Skeptic checks for missing and unrequested
+behavior against that source. Verify applicable corrections by reading back
+the durable entry before briefing a dependent worker. Record `memory-verified`
+or `inbox-verified`, or `none-applicable` when no correction applies. Resolve
+missing capture before continuing.
+
+Keep the agreed architecture unless the operator explicitly approved a change.
+For an approved substitution, replace the architecture field above with both
+fields below.
+
+```json
+{
+  "architecture": "approved-change",
+  "approval_ref": "operator:decision-17"
+}
+```
+
+The reviewer must verify that the cited operator decision authorizes this
+specific change. An example, question, agent promise or plan alone cannot
+authorize it. An existing explicit decision suffices. The dispatcher checks
+the shape of these attestations before fetching and binds the review to the
+reservation by digest. It cannot authenticate consent. A change to the
+reviewed content requires a new reservation.
 
 ```sh
 "$AE_REPO_DIR/bin/ds-codex-dispatch" prepare-worker \
@@ -31,8 +65,9 @@ reviewed base commit and SHA-256 of the plan's file bytes.
 For Low or Trivial work, set the corresponding risk and omit the two files.
 Only for an eligible Elevated engineer, replace the files with
 `--single-review` to attest that this is initial work without cleanup or a risk
-surface under the methodology's risk rules. Strict profiles require the full
-route. Risk classification, authorship, reviewer independence and the content
+surface under the methodology's risk rules. Architecture changes require full
+Elevated review. The strict profile requires the full route for all Elevated
+work. Risk classification, authorship, reviewer independence and the content
 of the worker instructions remain the conductor's responsibility. Post-change
 Skeptic review is a separate obligation.
 
