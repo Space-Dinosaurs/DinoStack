@@ -278,7 +278,7 @@ def _submit(previous, turn, prompt):
     resume = bool(RESUME.search(text))
     cancelled = CANCEL.search(boundaries)
     held = bool(PAUSE.search(boundaries) or COST.search(text))
-    prior = bool(previous and not cancelled and not REPLACE.search(text))
+    prior = bool(previous and not cancelled)
     side = bool(prior and (SIDE.search(text) or re.search(r"^(?:please )?export\b", text)))
     request = REQUEST.search(text) or any(
         REQUEST.search(part) for part in re.split(r"[.!?]\s+|,\s+", text)[1:] if part.startswith("please ")
@@ -287,6 +287,8 @@ def _submit(previous, turn, prompt):
         request = REQUEST.search(SIDE.sub("", text).lstrip(" ,.:-"))
     if re.search(r"\b(?:for example|as an example|hypothetically|what if|why did|should we)\b", text):
         request = False
+    elif (request and REPLACE.search(text)) or (not text.endswith("?") and REPLACE.match(text.removeprefix("please "))):
+        prior = side = False
     if prior and previous.get("held") and not resume and (side or not request):
         held = True
     active = bool(not (held or cancelled) and (resume or request))
@@ -305,10 +307,12 @@ def _submit(previous, turn, prompt):
         runnable=0,
         blocked=0,
     )
-    if carry:
-        for key in ("tracked", "runnable", "blocked", "commit_final"):
+    if carry and previous["tracked"] and not (previous["runnable"] or previous["blocked"]):
+        # Zero counts close the previous goal. A resume alone supplies no new milestone evidence.
+        state["multi"] = bool(active and MULTI.search(text))
+    elif carry:
+        for key in ("tracked", "runnable", "blocked", "commit_final", "multi"):
             state[key] = previous[key]
-        state["multi"] = previous["multi"] or (resume and previous["active"])
     return state
 
 
@@ -337,6 +341,8 @@ def _retry(state, message):
             return None
     if re.search(r"\b(?:please (?:approve|confirm)|need your (?:approval|permission)|awaiting approval)\b", text):
         return None
+    if state.get("side") and promise and state["blocked"] and not BLOCKER.search(text):
+        return REASON
     if state["tracked"]:
         # A blocked branch does not erase a separately recorded runnable step.
         return REASON if state["runnable"] and (state["blocked"] or not BLOCKER.search(text)) else None

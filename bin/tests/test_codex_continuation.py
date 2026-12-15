@@ -528,3 +528,57 @@ def test_retry_completion_is_not_reopened(project):
     submit("Resume.", turn_id="again")
     assert cli("status")["runnable"] == 0
     assert stop("Side task complete.", turn_id="again") == {}
+
+
+@pytest.mark.parametrize("prompt", [
+    "Also update the dashboard.",
+    "Please export the latest mix.",
+    "go with your recs",
+    "very cool! please proceed. don’t stop unless you hit a real blocker that only I can unblock",
+])
+def test_fresh_commitment_after_completion(project, prompt):
+    submit()
+    track(3, 1)
+    assert stop("All steps complete.") == {}
+    assert submit(prompt, turn_id="new")
+    assert cli("status")["runnable"] == 0
+    assert stop("I’ll update the app next.", turn_id="new")["decision"] == "block"
+
+
+def test_fresh_commitment_after_replacement_done(project):
+    submit()
+    track(3, 1)
+    submit("Please export a draft instead.", turn_id="replace")
+    cli("done")
+    submit("Please proceed.", turn_id="new")
+    assert not cli("status")["tracked"]
+    assert stop("I’ll run the tests.", turn_id="new")["decision"] == "block"
+
+
+def test_independent_side_commitment_with_blocked_parent(project):
+    submit()
+    track(0, 1)
+    assert stop("Waiting for approval.") == {}
+    submit("Also export the report.", turn_id="side")
+    assert stop("I'll export it now.", turn_id="side")["decision"] == "block"
+    cli("done")
+    submit("Continue.", turn_id="later")
+    status = cli("status")
+    assert status["blocked"] == 1 and status["runnable"] == 0
+    assert stop("Waiting for approval.", turn_id="later") == {}
+
+
+@pytest.mark.parametrize("prompt", [
+    "Why not try another renderer instead?",
+    "For example, I could also export a different format instead.",
+    "Should we start over?",
+    "What if we replace the goal?",
+])
+def test_replacement_question_preserves_runnable_goal(project, prompt):
+    submit()
+    track(2, 0)
+    assert submit(prompt, turn_id="question") == {}
+    assert stop("That approach has trade-offs.", turn_id="question") == {}
+    submit("Resume.", turn_id="after")
+    assert cli("status")["runnable"] == 2
+    assert stop("Committed locally.", turn_id="after")["decision"] == "block"
