@@ -150,6 +150,13 @@ if [[ $RC -ne 0 ]]; then
   cat "$FAKE_HOME/.install_out" >&2
 fi
 
+if grep -Fq 'FAIL local_bin_path:' "$FAKE_HOME/.install_out" &&
+   grep -Fq 'export PATH="$HOME/.local/bin:$PATH"' "$FAKE_HOME/.install_out"; then
+  _pass "T2: non-interactive install reports missing PATH and remedy"
+else
+  _fail "T2: missing PATH diagnostic"
+fi
+
 DS_TARGET="$(readlink "$FAKE_HOME/.local/bin/$FIXTURE_NAME" 2>/dev/null || echo "(not a link)")"
 if [[ "$DS_TARGET" == "$FIXTURE_PATH" ]]; then
   _pass "T2: ds-*-prefixed fixture tool symlinked into ~/.local/bin by install.sh"

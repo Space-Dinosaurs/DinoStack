@@ -2,7 +2,7 @@
 """
 Purpose: Static, zero-token command reference for the dinostack
          skill. Prints a fixed inventory of every slash command with a
-         one-line description plus usage patterns, so a developer can
+         one-line description, CLI tools and usage patterns, so a developer can
          discover and recall commands without spending model tokens.
          The CLI for the /ds-help command. Writes nothing.
 
@@ -67,6 +67,29 @@ Audit & improve the methodology
   /ds-representation-audit        Propose prose rewrites where the methodology is unclear or bloated.
   /ds-test-suite-comprehension    Produce a test-gap map for a codebase. (parked)
   /ds-update-agentic-engineering  Edit, sync, build, and commit changes to the methodology itself.
+
+CLI tools
+  Run these in a terminal. DinoStack links them into ~/.local/bin.
+  ds-lane                     Run long or parallel tickets in headless sessions (DS Lane).
+                              ds-lane start <name> <prompt-file>
+                              ds-lane wait <name>
+                              ds-lane help
+  ds-doctor                   Check install health, PATH and which ds-lane will run.
+
+  Setup and status            ds-help ds-status ds-config ds-configure ds-identity ds-disable
+                              ds-update ds-migrate ds-disk ds-agentic-repair
+  Teams and trackers          ds-team ds-models ds-tracker ds-feedback
+  Worktrees                   ds-base-sync ds-branch-prune ds-cleanup-worktrees
+                              ds-resolve-worktree ds-retire-carrier
+  Memory and capture          ds-memory ds-memory-capture ds-memory-delivery ds-memory-shard
+                              ds-learning-shard ds-compression-state-recover
+  Measurement and evaluation  ds-cost ds-eval ds-evaluate ds-calibrate ds-change-delta
+                              ds-hook-fire-report ds-skill-load-rate ds-learnings-retrieval-rate
+                              ds-parse-subagent-usage ds-measure-conductor-tool-calls ds-cache-keepalive-sim
+  Workflow helpers            ds-codex-dispatch ds-codex-session-id ds-continuation ds-defer ds-emit
+                              ds-evidence ds-keepalive-wrap ds-pr-delivery-record ds-qa-evidence-publish
+                              ds-ticket-ci ds-ticket-commit ds-ticket-finish ds-ticket-grant ds-ticket-setup
+                              ds-wrap-acquire-lock ds-wrap-release-lock
 
 Usage patterns
 

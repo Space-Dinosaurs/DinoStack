@@ -58,6 +58,12 @@ _pass() {
 # DinoStack clone; for foreign.md we point at an external file that exists
 # outside any DinoStack path, which must NOT be touched.
 
+setup_lane_path() {
+  mkdir -p "$1/.local/bin" "$2/bin"
+  ln -s "$SCRIPT_DIR/ds-lane" "$2/bin/ds-lane"
+  ln -s "$2/bin/ds-lane" "$1/.local/bin/ds-lane"
+}
+
 setup_fixture() {
   TEMP_HOME="$(mktemp -d)"
   FAKE_REPO="$TEMP_HOME/fake-DinoStack"
@@ -68,6 +74,7 @@ setup_fixture() {
 
   # Create fake git repos
   mkdir -p "$FAKE_REPO/.git" "$FAKE_REPO/.claude/agents"
+  setup_lane_path "$TEMP_HOME" "$FAKE_REPO"
   mkdir -p "$OLD_REPO/.git"
   mkdir -p "$EXTERNAL_DIR"
 
@@ -121,7 +128,7 @@ invoke_doctor() {
   # a session with only CODEX_HOME set would redden this suite.
   (
     HOME="$TEMP_HOME"
-    export HOME
+    export HOME PATH="$HOME/.local/bin:$PATH"
     unset AGENTIC_CONFIG_DIR CLAUDE_CONFIG_DIR CODEX_HOME PI_CODING_AGENT_DIR
     python3 "$DOCTOR" "$@"
   ) > "$TEMP_HOME/.out" 2>&1
@@ -495,6 +502,7 @@ setup_fixture_stale() {
   OLD_REPO="$TEMP_HOME/old-DinoStack"
 
   mkdir -p "$FAKE_REPO/.git" "$FAKE_REPO/.claude/commands"
+  setup_lane_path "$TEMP_HOME" "$FAKE_REPO"
   mkdir -p "$OLD_REPO/.git"
 
   # The old command's content still exists somewhere under a DinoStack path
@@ -1335,6 +1343,7 @@ fi
 T21_HOME="$(mktemp -d)"
 T21_REPO="$T21_HOME/fake-DinoStack"
 mkdir -p "$T21_REPO/.git"
+setup_lane_path "$T21_HOME" "$T21_REPO"
 
 mkdir -p "$T21_HOME/.agentic"
 cat > "$T21_HOME/.agentic/agentic-engineering-config.json" <<EOF
@@ -1346,7 +1355,7 @@ EOF
 t21_invoke() {
   (
     HOME="$T21_HOME"
-    export HOME
+    export HOME PATH="$HOME/.local/bin:$PATH"
     # T21 fixtures are HOME-relative; a real CLAUDE_CONFIG_DIR set in the
     # invoking session (e.g. ~/.claude-spacedinosaurs) would make
     # _config_dir() resolve OUTSIDE T21_HOME and silently scan the real
@@ -1645,7 +1654,8 @@ cat > "$T21_HOME/.claude/settings.json" <<EOF
 EOF
 (
   HOME="$T21_HOME"
-  export HOME
+  export HOME PATH="$HOME/.local/bin:$PATH"
+  unset AGENTIC_CONFIG_DIR CODEX_HOME PI_CODING_AGENT_DIR
   CLAUDE_CONFIG_DIR="$ALT_CONFIG_DIR"
   export CLAUDE_CONFIG_DIR
   python3 "$DOCTOR"
@@ -2413,7 +2423,8 @@ cat > "$TILDE_ALT_CONFIG_DIR/settings.json" <<EOF
 EOF
 (
   HOME="$T21_HOME"
-  export HOME
+  export HOME PATH="$HOME/.local/bin:$PATH"
+  unset AGENTIC_CONFIG_DIR CODEX_HOME PI_CODING_AGENT_DIR
   # HOME-relative "~" literal - expanduser() must resolve it against
   # THIS HOME, not the invoking session's real HOME.
   CLAUDE_CONFIG_DIR="~/tilde-config"

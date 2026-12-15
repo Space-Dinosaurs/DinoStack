@@ -3181,10 +3181,6 @@ PYEOF
 
 # ---------------------------------------------------------------------------
 # Symlink bin/ scripts to ~/.local/bin (PATH-accessible location)
-# Resolution order:
-#   1. If ~/.local/bin exists AND is on PATH -> use it.
-#   2. If ~/.local/bin does NOT exist -> create it, symlink there, print PATH
-#      guidance (skipped in non-TTY contexts).
 # Never uses sudo. Never writes to /usr/local/bin.
 # Idempotent: ln -sfn refreshes existing ae symlinks; skips real non-symlinks.
 # ---------------------------------------------------------------------------
@@ -3192,24 +3188,13 @@ PYEOF
 ae_install_bins() {
   local bin_src="$REPO_DIR/bin"
   local bin_dst="$HOME/.local/bin"
-  local path_created=false
 
   if [[ ! -d "$bin_src" ]]; then
     echo "  [skip] bin/ source directory not found: $bin_src"
     return
   fi
 
-  # Resolve target directory
-  if [[ -d "$bin_dst" ]] && echo ":$PATH:" | grep -q ":$bin_dst:"; then
-    # ~/.local/bin exists and is on PATH - use it directly
-    true
-  else
-    # Create ~/.local/bin if absent
-    if [[ ! -d "$bin_dst" ]]; then
-      mkdir -p "$bin_dst"
-      path_created=true
-    fi
-  fi
+  mkdir -p "$bin_dst"
 
   # Symlink each file in bin/ (skip test directory and non-executable files)
   local linked=0
@@ -3245,16 +3230,6 @@ ae_install_bins() {
       linked=$((linked + 1))
     fi
   done
-
-  if [[ "$path_created" == "true" ]]; then
-    if [[ -t 0 ]] || [[ -r /dev/tty ]]; then
-      echo ""
-      echo "  Created ~/.local/bin and linked agentic binaries."
-      echo "  Add this to your PATH: export PATH=\"\$HOME/.local/bin:\$PATH\""
-      echo "  (add to ~/.zshrc or ~/.bashrc to make it permanent)"
-      echo ""
-    fi
-  fi
 }
 
 echo "Linking bin/ scripts to PATH..."
@@ -3316,3 +3291,17 @@ echo "   10. $REPO_DIR/docs/index.html"
 echo "       - full system architecture reference"
 echo ""
 echo "  Present the list, ask which ones they want to see, open only those."
+
+python3 - "$REPO_DIR" <<'PYEOF'
+import runpy
+import sys
+from pathlib import Path
+
+repo = Path(sys.argv[1])
+script = repo / "bin" / "ds-doctor"
+if script.is_file():
+    doctor = runpy.run_path(str(script))
+    doctor["check_local_bin_on_path"](doctor["Doctor"](repo, fix=False))
+else:
+    print(f"FAIL local_bin_path: cannot verify ds-lane without {script}")
+PYEOF
