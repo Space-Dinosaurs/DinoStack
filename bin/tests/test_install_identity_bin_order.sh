@@ -144,6 +144,12 @@ EOF
     echo "$OUT" >&2
   fi
 
+  if grep -Fq 'OK local_bin_path:' <<< "$OUT" && grep -Fq 'ds-lane resolves to' <<< "$OUT"; then
+    _pass "T2: non-interactive upgrade confirms ds-lane resolution"
+  else
+    _fail "T2: missing ds-lane confirmation"
+  fi
+
   if echo "$OUT" | grep -q 'ds-identity not found on PATH'; then
     _fail "T2: identity setup SKIPPED - install.sh hit the 'ds-identity not found on PATH' branch (regression: identity runs before bins are linked)"
     echo "----- install.sh output -----" >&2

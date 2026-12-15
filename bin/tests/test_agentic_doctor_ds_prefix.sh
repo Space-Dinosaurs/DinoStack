@@ -58,6 +58,7 @@ setup_fixture() {
   REAL_FAKE_REPO="$(python3 -c "import os; print(os.path.realpath('$FAKE_REPO'))")"
 
   mkdir -p "$FAKE_REPO/.git" "$FAKE_REPO/bin"
+  ln -s "$SCRIPT_DIR/ds-lane" "$FAKE_REPO/bin/ds-lane"
 
   # An existing agentic-* tool and a NEW ds-* tool, both real executable files.
   cat > "$FAKE_REPO/bin/agentic-kept" <<'EOF'
@@ -92,8 +93,8 @@ invoke_doctor() {
   # (DS-198 round 3, Skeptic Major 2).
   (
     HOME="$TEMP_HOME"
-    export HOME
-    unset CLAUDE_CONFIG_DIR
+    export HOME PATH="$HOME/.local/bin:$PATH"
+    unset AGENTIC_CONFIG_DIR CLAUDE_CONFIG_DIR CODEX_HOME PI_CODING_AGENT_DIR
     python3 "$DOCTOR" "$@"
   ) > "$TEMP_HOME/.out" 2>&1
   echo $? > "$TEMP_HOME/.exit"

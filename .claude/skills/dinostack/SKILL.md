@@ -3,6 +3,7 @@ name: "dinostack"
 description: >
   Apply when the user mentions any software development work: implementing features, fixing bugs,
   reviewing or refactoring code, debugging, testing, deploying, working with agents or subagents,
+  using DS Lane (ds-lane),
   making architecture decisions, setting up projects, managing dependencies, writing scripts, or
   any task that involves reading, writing, or reasoning about code and systems.
 ---
@@ -60,7 +61,9 @@ in a blocker. Canonical candidate-branch and fail-closed details:
 - `/ds-brief` - interactive planning dialogue; produces the Brief artifact before architect and engineer are spawned. Invoke when operator implies planning intent at session start, or use `/ds-brief --from <path>` to extract a Brief from an existing PRD.
 - `/ds-update` - update an existing dinostack/DinoStack install (or fresh-install if none exists); invoke when the user says "pull and install DinoStack", "update DinoStack", "install the latest DinoStack", "reinstall dinostack", or "update my AE install".
 
-Run `/ds-help` for the full command inventory.
+For long or parallel tickets, **DS Lane** runs headless sessions. When asked to launch one, use `ds-lane start <name> <prompt-file>` (Claude ticket prompts can start with `/ds-implement-ticket <ID>`), then `ds-lane wait <name>`. See `ds-lane help`.
+
+Run `/ds-help` for the full command and CLI tool inventory.
 
 ## Reference Docs (read on trigger - see Protocol Details in METHODOLOGY.md)
 
