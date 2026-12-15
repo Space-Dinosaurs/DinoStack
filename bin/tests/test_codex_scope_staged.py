@@ -108,6 +108,9 @@ def test_staged_side_task_does_not_clear_authorized_counts(guard, staged):
     guard("resume", prompt="Please proceed.")
     cli("set", "--runnable", "0", "--blocked", "0")
     assert guard("resume", message="All steps complete.") == {}
+    guard("fresh", prompt="Please proceed.")
+    assert guard("fresh", message="I’ll run the checks now.")["decision"] == "block"
+    assert cli("status")["runnable"] == 0
 
 
 @non_claude
