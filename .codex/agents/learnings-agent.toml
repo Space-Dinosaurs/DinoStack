@@ -209,6 +209,11 @@ then append the entry beneath `## Entries`.
 
 ### 5. Optionally append to MEMORY.md
 
+For a `standing-correction` event, the standing decision qualifies. Ensure the current
+rule reaches Step 5 even when the KNW already exists. Reuse its ID. Check both memory
+and any pending inbox entry for duplicates. For a changed decision, explicitly name
+the rule it supersedes in the new bullet so older append-only records cannot override it.
+
 After writing to `.agentic/learnings.md`, assess whether the event is **conductor-behavioral**:
 
 - Conductor-behavioral = a rule or constraint the main session must apply regardless of which task is active - a delegation/git-workflow guardrail, a standing operator decision, an always-on convention. Not already captured in MEMORY.md.
@@ -281,7 +286,7 @@ You MUST NOT write to or modify any of the following:
 
 The only files you may write are:
 - `.agentic/learnings.md` (append-only)
-- The project-root `MEMORY.md` (append-only, max 1 entry per event)
+- The project-root `MEMORY.md` or, in compiled mode, `.agentic/memory-capture-inbox.md` (append-only, max 1 entry per event)
 
 ## Rules
 

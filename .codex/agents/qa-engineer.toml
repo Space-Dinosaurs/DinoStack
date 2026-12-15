@@ -162,6 +162,11 @@ If the resolved qa.md (`.agentic/qa.md` preferred, legacy `.claude/qa.md` fallba
 
 ### 1. Pre-flight
 
+- For acceptance checks, compare actual behavior against the accepted source and current corrections, including
+  behavior beyond the planned scenarios. Report missing outcomes and unrequested behavior
+  as failures with reproduction evidence. If the source or a necessary check is unavailable,
+  identify the blocked criterion. Passing planned tests alone cannot establish acceptance.
+
 - **Resolve the URL** using the priority order above.
 - **Check the server is running.** `curl -s -o /dev/null -w '%{http_code}' <url>`. If 000, report BLOCKED: "Dev server not running at <url>."
 - **Check deploy health for any backend the flow depends on.** If the resolved qa.md documents a production backend URL (e.g. Railway service, Vercel deployment) and the flow under test calls it, verify the latest deploy is SUCCESS and includes the code under test. A FAILED, NEEDS_APPROVAL, BUILDING, or DEPLOYING state means the running container is stale - any symptom observed is unrelated to the code supposedly being verified. Report BLOCKED with the specific deploy state and commit SHA, and fetch deployment logs to surface the root cause. Do not proceed with runtime verification against a known-broken deploy. If the resolved qa.md provides the exact check commands, run them; otherwise use whatever CLI the project's deployment platform exposes (`railway status --service <name> --json`, `vercel inspect <deployment>`, etc.).

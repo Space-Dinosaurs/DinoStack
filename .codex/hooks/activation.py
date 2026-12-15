@@ -33,10 +33,11 @@ def guidance(status, raw, cwd):
     print(f"DinoStack config={status['config_path']} mode={status['mode']} marker={status['marker']} "
           f"active=yes profile={status['profile']}", flush=True)
     print("""BEFORE ANY ACTION: classify risk first.
-- Delegate shippable edits to an isolated engineer. Elevated work requires independent Skeptic review.
+- Examples and questions do not authorize changes. Preserve architecture unless the operator approves a change.
+- Verify applicable durable corrections before briefing an isolated engineer. Elevated work requires independent Skeptic review.
 - The conductor handles required planning, review and prepare-worker. Stop on failure. Never share a writer checkout.
-- Use apply_patch for edits with explicit paths inside the assigned checkout.
-- Reserve shell commands for building, testing and inspection.
+- Delegate shippable edits. Use apply_patch inside the assigned checkout. Reserve the shell for builds, tests and inspection.
+- Keep the agreed goal through side tasks. Respect pauses. Report evidence or a specific blocker for each outcome.
 - Low-risk reads, diagnostics and synthesis may proceed directly. When in doubt, classify Elevated.""", flush=True)
     if status["skill_auto_load"]:
         script = Path(__file__).with_name("skill-auto-load-check.sh")

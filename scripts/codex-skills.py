@@ -112,7 +112,12 @@ in the invoking project and do not reserve an implementation checkout.
 5. Load the named role instructions with
    `$AE_REPO_DIR/bin/ds-codex-dispatch agent <role>`.
 6. Reserve the checkout with `$AE_REPO_DIR/bin/ds-codex-dispatch prepare-worker --checkout <absolute-path> --role <role> --task <id> --risk <risk>`.
-   For full Elevated work include `--plan <path> --review <path>`. Use `--single-review` only
+   For full Elevated work include `--plan <path> --review <path>`. The review's `scope` records
+   `source_ref`, `outcome`, `acceptance`, `architecture` and `correction_check` per the worker
+   guide. Changes to the agreed architecture need an explicit operator `approval_ref`.
+   Read back applicable durable corrections in memory or the capture inbox before dependent
+   briefs. Report failed capture and keep applying the correction. Never copy raw messages.
+   Use `--single-review` only
    for an eligible Elevated task. Do not spawn on refusal. Call `spawn_agent` with supported inputs
    (`agent_type`, `task_name`, `message`, and `fork_turns`). Set `agent_type` to the reserved role.
    Start `message` with the complete returned `message_prefix` (beginning `Work only in the pre-created worktree`),
@@ -127,6 +132,11 @@ in the invoking project and do not reserve an implementation checkout.
 
 Codex spawns are asynchronous. The conductor remains responsive, uses the collaboration status and
 wait operations to collect completion, and applies the existing review gates to the returned diff.
+Compare results with the original request for omissions and unrequested changes. Report evidence
+or a specific blocker per outcome. A completed side task does not end the agreed goal.
+When tracking is enabled, use `$AE_REPO_DIR/bin/ds-continuation status` and update runnable
+and blocked counts per `$AE_REPO_DIR/docs/codex-continuation.md`. If unavailable, keep the
+remaining work in context. Respect pauses and approval limits. A promise grants no authority.
 
 **Retire or hold each checkout at completion.** A carrier's work is complete when the review gates
 on its output have returned, or the work is abandoned, and its agent will be sent no further work.

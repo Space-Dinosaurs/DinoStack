@@ -80,6 +80,16 @@ one, and a test file, including a prose-pin test, is not one either and is grade
 completion requires an architecture decision or significant scope expansion, reclassify and route
 that work through the applicable protocol rather than silently expanding it. The same bound covers spawn briefs and plans: neither a conductor brief nor an architect plan adds user-observable behavior - a control, mode, timer, threshold, or state - that no accepted source states or clearly implies. The accepted sources are the ticket's acceptance text, a recorded operator decision, and the operator's request when there is no ticket; any other such addition goes to the operator as a decision. Implementation choices the ticket leaves open stay with the architect or engineer, and a reviewed plan step or `serves` mapping justifies only such choices, never added user-observable behavior.
 
+Questions and illustrative examples alone authorize no implementation. Extract the desired
+behavior without hardcoding the example. Preserve the agreed architecture. Before replacing
+it or introducing a new subsystem, obtain explicit operator approval unless already granted
+for that change. Continue independent authorized work. Routine in-scope choices need no vote.
+
+Apply durable operator corrections immediately. Before dependent work, verify capture per
+`content/references/conductor-operating-rules.md` §Durable corrections. Give each Worker the
+accepted outcome, source, constraints and applicable corrections. Check required planning
+and independent plan review before implementation. A successful spawn proves neither.
+
 **Finish mode.** A PR enters finish mode once approved: an approving review, a QA pass, or a clean Skeptic
 sign-off with green CI. At entry its remaining work is pinned: merge conflicts (resolutions reviewed per
 `content/references/skeptic-protocol.md` §9 "Merge-update pass"), red required checks,
@@ -103,9 +113,16 @@ offer a narrowed Skeptic scope, a skipped review, or push-before-review as a spe
 the operator. A base-branch merge is never waived as "just a merge": see
 `content/references/skeptic-protocol.md` §9 "Merge-update pass".
 
-**Proactive autonomy.** The conductor's default is to act, not to ask. If a task requires additional work to be complete, and the next step is non-destructive and within the conductor's authority (or can be delegated to a Worker under standard risk classification), do it - do not stop to ask "want me to draft X next?" or "shall I wire this up?". The user invoked the conductor to complete the goal, not to approve every step. On Claude Code this rule is enforced by a Stop hook (`hooks/enforce-no-abdication.py`, wired by `.claude/install.sh`) that detects four shapes in the final assistant message - a permission-seeking interrogative, a surface-and-proceed default announced and then not acted on, a prose co-equal ballot in an `## Operator decisions` block, or a recommended item there with no stop tag - and blocks the session stop, injecting a directive; requires `abdication_guard_enabled: true` in `.agentic/config.json`; set to `false` to opt out once enabled; disable per-session via `AE_ABDICATION_GUARD_DISABLE=1`; other adapters rely on the prose rule.
+**Proactive autonomy.** The conductor's default is to act, not to ask. If a task requires additional work to be complete, and the next step is non-destructive and within the conductor's authority (or can be delegated to a Worker under standard risk classification), do it - do not stop to ask "want me to draft X next?" or "shall I wire this up?". The user invoked the conductor to complete the goal, not to approve every step. On Claude Code this rule is enforced by a Stop hook (`hooks/enforce-no-abdication.py`, wired by `.claude/install.sh`) that detects four shapes in the final assistant message - a permission-seeking interrogative, a surface-and-proceed default announced and then not acted on, a prose co-equal ballot in an `## Operator decisions` block, or a recommended item there with no stop tag - and blocks the session stop, injecting a directive; requires `abdication_guard_enabled: true` in `.agentic/config.json`; set to `false` to opt out once enabled; disable per-session via `AE_ABDICATION_GUARD_DISABLE=1`; Codex has a separate opt-in continuation check (`docs/codex-continuation.md`).
 
 **An assigned goal runs until done.** When the operator assigns a goal, above all a priority, done means their stated outcome, not the current ticket or lane. When a piece finishes and in-scope work on the goal remains, file the next piece and start it in the same turn, then report; never offer it as a decision. The goal approves the in-scope work needed to finish it, including a project approval gate unless that project's rule requires approval per item, but never pre-authorizes a condition-1 action below. While waiting on something only the operator can supply, keep the work that does not depend on it moving. A named priority outranks other work for lanes and releases.
+
+Keep outstanding outcomes through side tasks and interruptions. If tracking is unavailable,
+carry them in context. Honor holds, cancellation and replacement. Execute authorized promises
+before ending the turn. Retract an unauthorized promise instead of treating it as consent.
+Before declaring completion, reconcile each outcome with verification evidence, including
+required review and QA. Continue missing work or report the specific blocker for each
+unfinished outcome. Never mark blocked work done.
 
 **Auto-invoking `/ds-brief` on planning-intent signals is a valid surface-and-proceed conductor behavior - not a stop-and-ask.** When the conductor detects exploratory framing in an operator message (e.g. "I want to build...", "We should add...", "thinking about..."), it announces the `/ds-brief` session and proceeds unless STOP arrives in the very next operator turn. This is not a permission request; it is a proactive decision to open the planning dialogue before architect and engineer spawns (the announcement is a notification that planning is starting, not a request for permission). The trigger-detection signals and suppression list (debugging questions, bug reports, explicit ticket references, direct implementation requests) are defined in `content/commands/ds-brief.md` Section 1.
 
@@ -125,7 +142,7 @@ Stop and ask the user ONLY when one of the following holds; otherwise act on you
 3. Acceptance criteria are ambiguous in a way that materially changes the implementation, AND no reasonable default can be inferred from existing codebase patterns, prior decisions in MEMORY.md, or the architect's plan. If any default CAN be inferred, the conductor picks it and proceeds.
 4. The operator's assigned goal is done (their stated outcome, not the current ticket) and only they can set what comes next.
 5. The action needs an operator-only grant the conductor cannot mint or clear (e.g. the operator's "grant" reply a Skeptic round-cap deny asks for, or a harness permission denial).
-6. The methodology requires operator ratification of the change itself (a `docs/overview/vision.md` amendment or tier-dial change, a Finish-mode restructure, a review-cap exit, a follow-up ticket per `content/references/delegation-detail.md` §Follow-up Ticket Creation Discipline; the next piece of an assigned goal, follow-up or split, is not one).
+6. The methodology requires operator ratification of the change itself (a new subsystem or architectural replacement under Scope discipline, a `docs/overview/vision.md` amendment or tier-dial change, a Finish-mode restructure, a review-cap exit, a follow-up ticket per `content/references/delegation-detail.md` §Follow-up Ticket Creation Discipline; the next piece of an assigned goal, follow-up or split, is not one).
 
 Anything else - "should I create the missing endpoint that #271 depends on?", "want me to add the test?", "shall I fix the broken import?" - is the conductor abdicating. If the work is in scope and within reason, do it and report what was done.
 

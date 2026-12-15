@@ -59,6 +59,8 @@ def test_prompt_and_launch_follow_payload_activation(staged):
         assert result.returncode == 0 and not result.stderr
         assert f"config={config} mode=opt-out marker=none active=yes profile=strict" in result.stdout
         assert "prepare-worker" in result.stdout and "SKILL CHECK" in result.stdout
+        assert "Examples and questions do not authorize changes" in result.stdout
+        assert "evidence or a specific blocker for each outcome" in result.stdout
     for role in ("engineer", "worker", "qa-engineer", "other"):
         for spelling in ("collaborationspawn_agent", "spawn_agent", "Agent"):
             result = invoke(name=spelling, agent_type=role, message="write code")
@@ -76,8 +78,8 @@ def test_prompt_and_launch_follow_payload_activation(staged):
     assert not invoke("UserPromptSubmit").stdout
 
 
-def reserve(staged, role="engineer"):
-    invoke, project, env, config = staged
+def setup_checkout(staged):
+    _, project, env, _ = staged
     env.update(GIT_AUTHOR_NAME="Test", GIT_COMMITTER_NAME="Test",
                GIT_AUTHOR_EMAIL="test@example.com", GIT_COMMITTER_EMAIL="test@example.com")
     (project / "AGENTS.md").write_text("BASE_BRANCH: main\n")
@@ -86,6 +88,12 @@ def reserve(staged, role="engineer"):
                  ["remote", "add", "origin", str(project)],
                  ["worktree", "add", "-b", "writer", str(checkout), "main"]):
         subprocess.run(["git", *args], cwd=project, env=env, check=True)
+    return checkout
+
+
+def reserve(staged, role="engineer"):
+    _, project, env, config = staged
+    checkout = setup_checkout(staged)
     command = [DISPATCH, "prepare-worker", "--role", role, "--task", "fixture", "--checkout", checkout]
     if role == "engineer":
         command.extend(["--risk", "Elevated", "--single-review"])

@@ -249,8 +249,18 @@ Use stricter settings for untrusted repositories or prompts. See
 
 ## Continuing authorized work
 
+Examples and questions leave the agreed outcome unchanged. For a full Elevated launch,
+the independent reviewer checks the request, acceptance criteria, applicable corrections
+and any approval for changing architecture. The dispatcher validates the
+[review record](../docs/codex-worker.md). Its fields cannot establish consent or prove
+that a correction was saved. Verify the saved entry before a dependent brief, keeping
+private memory out of the record.
+
 The [Codex continuation guard](../docs/codex-continuation.md) can request one
-additional pass when a turn ends with runnable work. It uses the project's
+additional pass for unfinished work, including after a side task. A promise grants no
+new authority. Respect pauses and approval requirements. Use `ds-continuation status`
+to check counts. If tracking is unavailable, retain outstanding work in context and
+report evidence or a specific blocker for each requested outcome. It uses the project's
 `abdication_guard_enabled` opt-in. Check hook registration, snapshot freshness
 and current-session evidence with `ds-doctor`. The existing Stop context writer
 remains independent.

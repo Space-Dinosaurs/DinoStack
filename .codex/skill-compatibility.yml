@@ -212,6 +212,16 @@
       "source_token": "content/references/worktree-lifecycle.md"
     },
     {
+      "expected_target": ".claude/install.sh",
+      "generated_token": "$AE_REPO_DIR/.claude/install.sh",
+      "kind": "operational",
+      "occurrence_hash": "169d02cf1083aec6e1666d8fb6f17913c8b79ea3d28536b316f073b48707ae69",
+      "resolution_mode": "validated-repository",
+      "scope": "dinostack-repository",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": ".claude/install.sh"
+    },
+    {
       "expected_target": "content/references/risk-config-and-tiers.md",
       "generated_token": "$AE_REPO_DIR/content/references/risk-config-and-tiers.md",
       "kind": "operational",
@@ -220,16 +230,6 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/risk-config-and-tiers.md"
-    },
-    {
-      "expected_target": "hooks/enforce-no-abdication.py",
-      "generated_token": "$AE_REPO_DIR/hooks/enforce-no-abdication.py",
-      "kind": "operational",
-      "occurrence_hash": "1762fcd1ba21d4c85c67daa6436742d9f77e237956b8281931afad76ae196161",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "hooks/enforce-no-abdication.py"
     },
     {
       "expected_target": "filesystem read",
@@ -972,6 +972,16 @@
       "source_token": "content/references/worktree-lifecycle.md"
     },
     {
+      "expected_target": "hooks/enforce-no-abdication.py",
+      "generated_token": "$AE_REPO_DIR/hooks/enforce-no-abdication.py",
+      "kind": "operational",
+      "occurrence_hash": "630ac43e14f379c977577ab2a2462387b7eadf73ed87dcc491fb5bf7bd5d6b58",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "hooks/enforce-no-abdication.py"
+    },
+    {
       "expected_target": "Task",
       "generated_token": "Task",
       "kind": "semantic-reference",
@@ -1302,16 +1312,6 @@
       "source_token": ".agentic/config.json"
     },
     {
-      "expected_target": "content/references/delegation-detail.md",
-      "generated_token": "$AE_REPO_DIR/content/references/delegation-detail.md",
-      "kind": "operational",
-      "occurrence_hash": "8a3b0f7c1400d7dff9f55e30bef5377f748723e8726d5721edd9ab4efecb7a09",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "content/references/delegation-detail.md"
-    },
-    {
       "expected_target": ".agentic/config.json",
       "generated_token": "$AE_PROJECT_DIR/.agentic/config.json",
       "kind": "operational",
@@ -1330,6 +1330,16 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/delegation-detail.md"
+    },
+    {
+      "expected_target": "content/references/conductor-operating-rules.md",
+      "generated_token": "$AE_REPO_DIR/content/references/conductor-operating-rules.md",
+      "kind": "operational",
+      "occurrence_hash": "90804add48a078790770a455900528776c2819ab43fab163efbc9c3513ea8067",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "content/references/conductor-operating-rules.md"
     },
     {
       "expected_target": "content/references/planning-artifacts.md",
@@ -1470,6 +1480,16 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/delegation-detail.md"
+    },
+    {
+      "expected_target": ".agentic/config.json",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/config.json",
+      "kind": "operational",
+      "occurrence_hash": "aaa14b7f11a7f85ba8bdb48e311f74f90b6acb112899f38e5752bb8c931e8527",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": ".agentic/config.json"
     },
     {
       "expected_target": "content/commands/ds-skeptic.md",
@@ -1782,16 +1802,6 @@
       "source_token": "Bash"
     },
     {
-      "expected_target": ".claude/install.sh",
-      "generated_token": "$AE_REPO_DIR/.claude/install.sh",
-      "kind": "operational",
-      "occurrence_hash": "cb4c53c0b82011ffb387c0f9a637f186274497b2919ee7e14f6189bc739d2d77",
-      "resolution_mode": "validated-repository",
-      "scope": "dinostack-repository",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": ".claude/install.sh"
-    },
-    {
       "expected_target": "Agent",
       "generated_token": "Agent",
       "kind": "semantic-reference",
@@ -2092,16 +2102,6 @@
       "source_token": "**Writer scope: `.agentic/events.jsonl` has five writers** - the conductor (appends per orchestration boundary), two mid-turn spawn hooks (`hooks/pre-tool-use-spawn-emit.js`: `spawn_start`; `hooks/subagent-stop-spawn-emit.js`: `spawn_complete`, DS-160), the advisory Stop hook `hooks/conductor-overreach-nudge.js` (`conductor_overreach`, only on `ratio_trigger`), and `bin/ds-agentic-repair --fix` (operator-invoked, not a hook - dedup-appends a phantom tree's events.jsonl, order-preserving). Append-only writes (not turn timing) give safety; only these hooks write on subagents' behalf. Other `.agentic/` files: qa.md, tasks.jsonl by conductor; `loop-state-<LOOP_KEY>.json`/legacy `loop-state.json` by conductor + Stop hook (liveness refresh) + SessionEnd hook (interrupted-mark)."
     },
     {
-      "expected_target": ".agentic/config.json",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/config.json",
-      "kind": "operational",
-      "occurrence_hash": "e351468300bc1dc2b8e49365b0978f87ddba430ef3aab2209a9e1b2dfc5f5b7a",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": ".agentic/config.json"
-    },
-    {
       "expected_target": "content/references/task-state-file.md",
       "generated_token": "$AE_REPO_DIR/content/references/task-state-file.md",
       "kind": "operational",
@@ -2163,7 +2163,7 @@
     },
     {
       "expected_target": "spawn_agent",
-      "generated_token": "**Codex spawn contract.** Delegate with `spawn_agent` only. Before any spawn that needs an\nisolated checkout, run the following from the invoked project root (`$AE_PROJECT_DIR`).\nUse the explicit role for read-only agents and project capture (`learnings-agent`,\n`learning-extractor`, `wrap-ticket`). Those roles retain their own output restrictions\nin the invoking project and do not reserve an implementation checkout.\n\n1. Read `$AE_REPO_DIR/docs/codex-worker.md`. Classify the task, complete applicable planning and\n   Skeptic review, then run `git fetch origin`. Stop on any failure. Never use the shared checkout\n   as a fallback. A commented marker is inert. Check `$AE_REPO_DIR/bin/ds-status --codex`.\n2. Resolve `BASE_BRANCH` with\n   `$AE_REPO_DIR/bin/ds-codex-dispatch base-branch \"$AE_PROJECT_DIR\"`. This applies the\n   canonical precedence: exactly one dedicated unfenced whole-line `BASE_BRANCH:` declaration in\n   project `AGENTS.md` (with an optional Markdown list prefix and optional `Declaration:` prefix),\n   then local `develop`, then local `development`. Multiple matching declarations are rejected as\n   ambiguous. If none exists, the helper fails closed; ask the operator whether to use `main`\n   (recommended, falling back to `master`) or establish a develop-based workflow, exactly as\n   required by the base-branch resolution protocol.\n3. Choose a unique branch and absolute worktree path beneath `$AE_PROJECT_DIR/.agentic/worktrees/`.\n4. For a new branch run `git worktree add \"$AE_PROJECT_DIR/.agentic/worktrees/<branch>\" -b \"<branch>\" \"origin/$BASE_BRANCH\"`.\n   For a pre-seeded or rework ticket, use the designated branch at its fetched origin tip\n   and pass `--ticket-branch <branch>` to prepare-worker. Bind any review to that tip.\n5. Load the named role instructions with\n   `$AE_REPO_DIR/bin/ds-codex-dispatch agent <role>`.\n6. Reserve the checkout with `$AE_REPO_DIR/bin/ds-codex-dispatch prepare-worker --checkout <absolute-path> --role <role> --task <id> --risk <risk>`.\n   For full Elevated work include `--plan <path> --review <path>`. Use `--single-review` only\n   for an eligible Elevated task. Do not spawn on refusal. Call `spawn_agent` with supported inputs\n   (`agent_type`, `task_name`, `message`, and `fork_turns`). Set `agent_type` to the reserved role.\n   Start `message` with the complete returned `message_prefix` (beginning `Work only in the pre-created worktree`),\n   then a newline, the loaded instructions and execution contract. The conductor handles the\n   reservation and review records automatically. The trusted hooks check the launch and bind\n   the child to its checkout. Use `apply_patch` for source edits with absolute paths inside that\n   checkout, including both ends of a move. Set the worktree explicitly for builds, tests and\n   inspection. Never edit the conductor checkout or start another worker from a worker.\n7. After the worker finishes or a launch fails without starting a worker, run\n   `$AE_REPO_DIR/bin/ds-codex-dispatch release-worker <dispatch_id>`. Keep active reservations\n   until the worker has stopped.\n\nCodex spawns are asynchronous. The conductor remains responsive, uses the collaboration status and\nwait operations to collect completion, and applies the existing review gates to the returned diff.\n\n**Retire or hold each checkout at completion.** A carrier's work is complete when the review gates\non its output have returned, or the work is abandoned, and its agent will be sent no further work.\nThen run `$AE_REPO_DIR/bin/ds-retire-carrier <absolute-path>`; it removes only the checkout, never\nthe branch, or records a hold whose revisit event you act on. Never wait for ticket completion or PR\nmerge.\n\nClaude hook payload fields and Claude Task behavior do not apply on Codex.",
+      "generated_token": "**Codex spawn contract.** Delegate with `spawn_agent` only. Before any spawn that needs an\nisolated checkout, run the following from the invoked project root (`$AE_PROJECT_DIR`).\nUse the explicit role for read-only agents and project capture (`learnings-agent`,\n`learning-extractor`, `wrap-ticket`). Those roles retain their own output restrictions\nin the invoking project and do not reserve an implementation checkout.\n\n1. Read `$AE_REPO_DIR/docs/codex-worker.md`. Classify the task, complete applicable planning and\n   Skeptic review, then run `git fetch origin`. Stop on any failure. Never use the shared checkout\n   as a fallback. A commented marker is inert. Check `$AE_REPO_DIR/bin/ds-status --codex`.\n2. Resolve `BASE_BRANCH` with\n   `$AE_REPO_DIR/bin/ds-codex-dispatch base-branch \"$AE_PROJECT_DIR\"`. This applies the\n   canonical precedence: exactly one dedicated unfenced whole-line `BASE_BRANCH:` declaration in\n   project `AGENTS.md` (with an optional Markdown list prefix and optional `Declaration:` prefix),\n   then local `develop`, then local `development`. Multiple matching declarations are rejected as\n   ambiguous. If none exists, the helper fails closed; ask the operator whether to use `main`\n   (recommended, falling back to `master`) or establish a develop-based workflow, exactly as\n   required by the base-branch resolution protocol.\n3. Choose a unique branch and absolute worktree path beneath `$AE_PROJECT_DIR/.agentic/worktrees/`.\n4. For a new branch run `git worktree add \"$AE_PROJECT_DIR/.agentic/worktrees/<branch>\" -b \"<branch>\" \"origin/$BASE_BRANCH\"`.\n   For a pre-seeded or rework ticket, use the designated branch at its fetched origin tip\n   and pass `--ticket-branch <branch>` to prepare-worker. Bind any review to that tip.\n5. Load the named role instructions with\n   `$AE_REPO_DIR/bin/ds-codex-dispatch agent <role>`.\n6. Reserve the checkout with `$AE_REPO_DIR/bin/ds-codex-dispatch prepare-worker --checkout <absolute-path> --role <role> --task <id> --risk <risk>`.\n   For full Elevated work include `--plan <path> --review <path>`. The review's `scope` records\n   `source_ref`, `outcome`, `acceptance`, `architecture` and `correction_check` per the worker\n   guide. Changes to the agreed architecture need an explicit operator `approval_ref`.\n   Read back applicable durable corrections in memory or the capture inbox before dependent\n   briefs. Report failed capture and keep applying the correction. Never copy raw messages.\n   Use `--single-review` only\n   for an eligible Elevated task. Do not spawn on refusal. Call `spawn_agent` with supported inputs\n   (`agent_type`, `task_name`, `message`, and `fork_turns`). Set `agent_type` to the reserved role.\n   Start `message` with the complete returned `message_prefix` (beginning `Work only in the pre-created worktree`),\n   then a newline, the loaded instructions and execution contract. The conductor handles the\n   reservation and review records automatically. The trusted hooks check the launch and bind\n   the child to its checkout. Use `apply_patch` for source edits with absolute paths inside that\n   checkout, including both ends of a move. Set the worktree explicitly for builds, tests and\n   inspection. Never edit the conductor checkout or start another worker from a worker.\n7. After the worker finishes or a launch fails without starting a worker, run\n   `$AE_REPO_DIR/bin/ds-codex-dispatch release-worker <dispatch_id>`. Keep active reservations\n   until the worker has stopped.\n\nCodex spawns are asynchronous. The conductor remains responsive, uses the collaboration status and\nwait operations to collect completion, and applies the existing review gates to the returned diff.\nCompare results with the original request for omissions and unrequested changes. Report evidence\nor a specific blocker per outcome. A completed side task does not end the agreed goal.\nWhen tracking is enabled, use `$AE_REPO_DIR/bin/ds-continuation status` and update runnable\nand blocked counts per `$AE_REPO_DIR/docs/codex-continuation.md`. If unavailable, keep the\nremaining work in context. Respect pauses and approval limits. A promise grants no authority.\n\n**Retire or hold each checkout at completion.** A carrier's work is complete when the review gates\non its output have returned, or the work is abandoned, and its agent will be sent no further work.\nThen run `$AE_REPO_DIR/bin/ds-retire-carrier <absolute-path>`; it removes only the checkout, never\nthe branch, or records a hold whose revisit event you act on. Never wait for ticket completion or PR\nmerge.\n\nClaude hook payload fields and Claude Task behavior do not apply on Codex.",
       "kind": "operational",
       "occurrence_hash": "ea591c4035712ac8748b8bef63adf2f409324cbc5e2cf46ff418fe6ed852c723",
       "resolution_mode": "codex-spawn-contract",
@@ -2306,6 +2306,16 @@
       "generated_token": "$AE_REPO_DIR/content/references/delegation-detail.md",
       "kind": "operational",
       "occurrence_hash": "f67cb4e77c0bb490bc0238715dc9a167945dde2e29a52e5ccf0b27bd41340093",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "content/references/delegation-detail.md"
+    },
+    {
+      "expected_target": "content/references/delegation-detail.md",
+      "generated_token": "$AE_REPO_DIR/content/references/delegation-detail.md",
+      "kind": "operational",
+      "occurrence_hash": "f70c6fd5f51cf3c122a59420ebaeb26fb724afe5e049662f2b322862a5680dd1",
       "resolution_mode": "validated-repository",
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
