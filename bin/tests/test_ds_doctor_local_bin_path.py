@@ -127,4 +127,8 @@ def test_lane_discovery_in_installed_guidance_and_help():
     cli = help_text.split("\nCLI tools\n")[1].split("\nUsage patterns\n")[0]
     for phrase in ("DS Lane", "ds-lane start <name> <prompt-file>", "ds-lane wait <name>", "ds-lane help"):
         assert phrase in skill and phrase in cli
-    assert {p.name for p in _BIN.glob("ds-*") if p.is_file()} <= set(cli.split())
+    tools = subprocess.check_output(
+        ["git", "ls-files", "--", ":(glob)ds-*"], cwd=_BIN, text=True,
+    ).splitlines()
+    assert "ds-lane" in tools
+    assert set(tools) <= set(cli.split())
