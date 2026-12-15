@@ -582,3 +582,40 @@ def test_replacement_question_preserves_runnable_goal(project, prompt):
     submit("Resume.", turn_id="after")
     assert cli("status")["runnable"] == 2
     assert stop("Committed locally.", turn_id="after")["decision"] == "block"
+
+
+@pytest.mark.parametrize("release", [True, False])
+def test_bounded_private_lock_contention(tmp_path, monkeypatch, release):
+    import fcntl
+    import runpy
+    from types import SimpleNamespace
+
+    monkeypatch.syspath_prepend(str(HOOK.parent))
+    guard = runpy.run_path(str(HOOK))
+    slot = tmp_path / "slots" / "turn.json"
+    slot.parent.mkdir(mode=0o700)
+    fd = os.open(slot.parent, os.O_RDONLY | os.O_DIRECTORY)
+    delays = []
+
+    def backoff(seconds):
+        delays.append(seconds)
+        assert sum(delays) < 0.5
+        if release:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        clock = SimpleNamespace(monotonic=lambda: sum(delays), sleep=backoff)
+        monkeypatch.setitem(guard["_counts"].__globals__, "time", clock)
+        monkeypatch.setitem(guard["_counts"].__globals__, "_handoff", lambda *_: slot)
+        state = {"runnable": 1, "blocked": 0}
+        if release:
+            guard["_counts"](None, state, write=True)
+            assert json.loads(slot.read_text())["runnable"] == 1
+            assert len(delays) == 1
+        else:
+            with pytest.raises(BlockingIOError):
+                guard["_counts"](None, state, write=True)
+            assert delays and not slot.exists()
+    finally:
+        os.close(fd)

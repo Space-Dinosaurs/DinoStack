@@ -97,8 +97,17 @@ def _lock(path, create=False):
         info = os.fstat(fd)
         if info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError
-        # Serialize across atomic replacements, including concurrent Stop deliveries.
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Unrelated profiles briefly share the same per-user handoff directory lock.
+        deadline = time.monotonic() + 0.1
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise
+                time.sleep(min(0.005, remaining))
         yield
     finally:
         os.close(fd)
