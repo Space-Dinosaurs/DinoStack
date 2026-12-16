@@ -2929,6 +2929,13 @@ cat > "$T23_HOME/.agentic/agentic-engineering-config.json" <<EOF
 }
 EOF
 
+# The check reads project-scope settings relative to the cwd, so every run
+# starts in a scratch project outside this checkout (whose own
+# .claude/settings.local.json would otherwise decide the result).
+T23_PROJ="$T23_HOME/proj"
+mkdir -p "$T23_PROJ"
+T23_CWD="$T23_PROJ"
+
 t23_invoke() {
   # unset the four config-dir vars: same leak invoke_doctor()/t20_invoke() guard
   # against (DS-198 round 3, Skeptic Major 2).
@@ -2936,6 +2943,7 @@ t23_invoke() {
     HOME="$T23_HOME"
     export HOME
     unset AGENTIC_CONFIG_DIR CLAUDE_CONFIG_DIR CODEX_HOME PI_CODING_AGENT_DIR
+    cd "$T23_CWD" || exit 99
     python3 "$DOCTOR" "$@"
   ) > "$T23_HOME/.out" 2>&1
   echo $? > "$T23_HOME/.exit"
@@ -3038,6 +3046,79 @@ if echo "$OUT" | grep -q "^SKIP output_style_selected:.*unreadable/unparseable";
   _pass "T23g output_style_selected: unparseable settings.json -> SKIP"
 else
   _fail "T23g output_style_selected: unparseable settings.json should be SKIP\n$OUT"
+fi
+
+# 23h-23l use the shipped style's frontmatter (name: DinoStack), which is the
+# value /config writes and the one Claude Code matches case-sensitively.
+printf -- '---\nname: DinoStack\ndescription: test\n---\n\nbody\n' > "$T23_HOME/.claude/output-styles/dinostack.md"
+
+# 23h: user scope selects it -> OK, reported as a global selection.
+echo '{"outputStyle": "DinoStack"}' > "$T23_HOME/.claude/settings.json"
+t23_invoke
+OUT=$(cat "$T23_HOME/.out")
+if echo "$OUT" | grep -q "^OK output_style_selected:.*(user) selects the DinoStack output style - selected globally"; then
+  _pass "T23h output_style_selected: user-scope outputStyle=DinoStack -> OK (global)"
+else
+  _fail "T23h output_style_selected: user-scope selection should be OK and global\n$OUT"
+fi
+
+# 23i: no scope selects it (user file present, project files present
+# without the key) -> WARN naming the files it checked.
+echo '{"env": {"SOME_UNRELATED_OPERATOR_KEY": "keep-me"}}' > "$T23_HOME/.claude/settings.json"
+mkdir -p "$T23_PROJ/.claude"
+echo '{"permissions": {"allow": []}}' > "$T23_PROJ/.claude/settings.local.json"
+t23_invoke
+OUT=$(cat "$T23_HOME/.out")
+if echo "$OUT" | grep -q "^WARN output_style_selected:.*no settings file in scope.*sets outputStyle.*settings.local.json"; then
+  _pass "T23i output_style_selected: no scope sets outputStyle -> WARN listing checked files"
+else
+  _fail "T23i output_style_selected: unselected everywhere should WARN\n$OUT"
+fi
+
+# 23j: project-local selection, user scope silent -> OK for this project.
+echo '{"outputStyle": "DinoStack"}' > "$T23_PROJ/.claude/settings.local.json"
+t23_invoke
+OUT=$(cat "$T23_HOME/.out")
+if echo "$OUT" | grep -q "^OK output_style_selected:.*(project local) selects the DinoStack output style - selected for this project" \
+   && ! echo "$OUT" | grep -q "^WARN output_style_selected:"; then
+  _pass "T23j output_style_selected: project-local selection -> OK, no false WARN"
+else
+  _fail "T23j output_style_selected: project-local selection must not WARN\n$OUT"
+fi
+
+# 23k: the case-mismatched value Claude Code would not match -> WARN that
+# says why.
+echo '{"outputStyle": "dinostack"}' > "$T23_PROJ/.claude/settings.local.json"
+t23_invoke
+OUT=$(cat "$T23_HOME/.out")
+if echo "$OUT" | grep -q "^WARN output_style_selected:.*'dinostack'.*case-sensitively"; then
+  _pass "T23k output_style_selected: case-mismatched outputStyle -> WARN naming the case rule"
+else
+  _fail "T23k output_style_selected: lowercase value should WARN on case\n$OUT"
+fi
+rm "$T23_PROJ/.claude/settings.local.json"
+
+# 23l: run from a subdirectory of a linked git worktree. Claude Code reads
+# the project-local file at the MAIN checkout's root, so that is where the
+# selection lives.
+T23_GIT="$T23_HOME/repo"
+mkdir -p "$T23_GIT/.claude"
+env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$T23_GIT" init -q
+env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR \
+  git -C "$T23_GIT" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false \
+  commit -q --allow-empty -m init
+env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR \
+  git -C "$T23_GIT" worktree add -q "$T23_HOME/wt" 2>/dev/null
+echo '{"outputStyle": "DinoStack"}' > "$T23_GIT/.claude/settings.local.json"
+mkdir -p "$T23_HOME/wt/sub"
+T23_CWD="$T23_HOME/wt/sub"
+t23_invoke
+T23_CWD="$T23_PROJ"
+OUT=$(cat "$T23_HOME/.out")
+if echo "$OUT" | grep -q "^OK output_style_selected:.*repo/.claude/settings.local.json (project local) selects the DinoStack"; then
+  _pass "T23l output_style_selected: linked worktree reads the main checkout's settings.local.json"
+else
+  _fail "T23l output_style_selected: worktree run should find the main checkout's selection\n$OUT"
 fi
 
 rm -rf "$T23_HOME"

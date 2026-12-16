@@ -35,7 +35,8 @@ Purpose: Inspect global dinostack install health and (with --fix)
          (~/.claude/output-styles/dinostack.md) is not stale relative to
          repo_dir's built copy - see check_output_style_staleness,
          (DS-ANSWERFIRST) that an INSTALLED dinostack output style is
-         actually SELECTED in ~/.claude/settings.json - a different axis
+         actually SELECTED for a session started in the cwd (managed,
+         project-local, shared-project or user settings) - a different axis
          from staleness, since a style the harness was never told to use
          is injected nowhere however current its bytes are; see
          check_output_style_selection, and
@@ -77,10 +78,10 @@ Purpose: Inspect global dinostack install health and (with --fix)
          repair: it prints the actionable operator instruction (run
          /config in Claude Code, choose DinoStack) and leaves the WARN
          standing, the same posture --fix takes on a half_applied hooks
-         snapshot. ~/.claude/settings.json's `outputStyle` key is NEVER
-         written by this tool in any mode - a session-wide operator
-         preference is not a DinoStack-owned artifact, and settings.json
-         additionally holds unrelated operator configuration; the
+         snapshot. The `outputStyle` key is NEVER written by this tool in
+         any mode, in any settings file - an operator preference is not a
+         DinoStack-owned artifact, and those files additionally hold
+         unrelated operator configuration; the
          byte-identity assertion across --fix in
          bin/tests/test_agentic_doctor.sh is the regression guard on that.
          (Note this is a narrower rule than the settings.json HOOK-PATH
@@ -186,14 +187,18 @@ Failure modes: missing config -> falls back to ~/DinoStack; no crash. Missing
                block the rest of doctor's findings, and must never report a
                check that did not run as confirmed current).
                check_output_style_selection (DS-ANSWERFIRST): READ-ONLY on
-               ~/.claude/settings.json in every mode, --fix included. Both
-               absent-precondition paths are SKIP, never WARN: the style not
-               installed (nothing to select), and settings.json absent,
-               unreadable, unparseable, or not a JSON object (the selection
-               is undeterminable, and guessing would WARN a possibly
-               correctly-configured machine). Installed with
-               outputStyle != "dinostack" (including an absent key, which
-               reads as None) -> WARN, never FAIL: a non-blocking advisory
+               every settings file in every mode, --fix included. It resolves
+               the effective outputStyle for a session started in cwd across
+               managed, project-local, shared-project and user settings,
+               highest precedence first. Both absent-precondition paths are
+               SKIP, never WARN: the style not installed (nothing to select),
+               and no settings file in any scope, or a file at or above the
+               deciding scope unreadable, unparseable, or not a JSON object
+               (the selection is undeterminable, and guessing would WARN a
+               possibly correctly-configured machine). Installed with an
+               effective outputStyle that is not exactly the style's name
+               ("DinoStack"; matching is case-sensitive), including no scope
+               setting the key -> WARN, never FAIL: a non-blocking advisory
                whose repair is the operator's to perform via /config, so it
                must not fail doctor's exit. --fix prints the instruction and
                LEAVES the finding, mirroring the half_applied hooks-snapshot
@@ -1744,6 +1749,96 @@ def check_output_style_staleness(doc: Doctor) -> None:
         doc.refresh_stale_copy("output_style", src, dst)
 
 
+_MANAGED_SETTINGS_DIRS = {
+    "darwin": Path("/Library/Application Support/ClaudeCode"),
+    "linux": Path("/etc/claude-code"),
+}
+
+
+def _output_style_name(style_file: Path) -> str:
+    """The name Claude Code knows a custom output style by: the frontmatter
+    `name` field, else the file name without `.md`."""
+    try:
+        lines = style_file.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return style_file.stem
+    if not lines or lines[0].strip() != "---":
+        return style_file.stem
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        key, sep, value = line.partition(":")
+        if sep and key.strip() == "name":
+            value = value.strip().strip("'\"")
+            if value:
+                return value
+    return style_file.stem
+
+
+def _git_main_checkout_root(cwd: Path) -> Path | None:
+    """Root of the main checkout for the repository containing cwd (a linked
+    worktree resolves to its main checkout), or None outside a git repo."""
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(cwd), "rev-parse", "--show-toplevel", "--git-common-dir"],
+            capture_output=True, text=True, timeout=10,
+            env=_scrubbed_git_env(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = (result.stdout or "").splitlines()
+    if result.returncode != 0 or len(lines) < 2:
+        return None
+    toplevel = Path(lines[0])
+    common = Path(os.path.join(str(cwd), lines[1]))
+    if common.name == ".git":
+        return Path(os.path.realpath(str(common.parent)))
+    return Path(os.path.realpath(str(toplevel)))
+
+
+def _output_style_settings_sources(cwd: Path) -> list[tuple[str, Path]]:
+    """Settings files that can set `outputStyle` for a Claude Code session
+    started in cwd, highest precedence first, per Claude Code's settings docs
+    (managed > project local > shared project > user). Within managed,
+    `managed-settings.d/*.json` merge after `managed-settings.json` in
+    alphabetical order, so the last drop-in wins. The project-local file lives
+    at the main checkout root, except outside git or when that root is the
+    home directory; a legacy copy in cwd is still read, below the root one.
+    MDM profiles, server-managed settings and `--settings` are not files
+    ds-doctor can see.
+    """
+    sources: list[tuple[str, Path]] = []
+    managed = _MANAGED_SETTINGS_DIRS.get(sys.platform)
+    if managed is not None:
+        dropins = managed / "managed-settings.d"
+        if dropins.is_dir():
+            for p in sorted(dropins.glob("*.json"), reverse=True):
+                if not p.name.startswith("."):
+                    sources.append(("managed", p))
+        sources.append(("managed", managed / "managed-settings.json"))
+
+    root = _git_main_checkout_root(cwd)
+    if root is not None and root != Path(os.path.realpath(str(_home()))):
+        sources.append(("project local", root / ".claude" / "settings.local.json"))
+    sources.append(("project local", cwd / ".claude" / "settings.local.json"))
+    user = _settings_path()
+    shared = cwd / ".claude" / "settings.json"
+    if os.path.realpath(str(shared)) != os.path.realpath(str(user)):
+        sources.append(("shared project", shared))
+    sources.append(("user", user))
+
+    seen: set[str] = set()
+    unique: list[tuple[str, Path]] = []
+    for scope, p in sources:
+        key = os.path.realpath(str(p))
+        if key not in seen:
+            seen.add(key)
+            unique.append((scope, p))
+    return unique
+
+
 def check_output_style_selection(doc: Doctor) -> None:
     """WARN when the `dinostack` output style is INSTALLED but not
     SELECTED (DS-ANSWERFIRST). Sibling of `check_output_style_staleness`
@@ -1754,70 +1849,110 @@ def check_output_style_selection(doc: Doctor) -> None:
 
     The specific failure this catches: `.claude/install.sh` copies the style
     to `~/.claude/output-styles/dinostack.md` unconditionally, but never
-    writes `outputStyle` to `~/.claude/settings.json` - so on a machine that
-    has run the installer and never opened `/config`, the style has never
-    been active. DS-171 retired three turn-shape hook checks on the premise
+    writes `outputStyle` to any settings file - so on a machine that has run
+    the installer and never opened `/config`, the style has never been
+    active. DS-171 retired three turn-shape hook checks on the premise
     that this style was a live always-injected substitute for them; it was
     not, and those rules ran nowhere until DS-ANSWERFIRST restored one of
     them to the hook. Nothing surfaced that gap for the whole interval.
+
+    Selection is resolved for a session started in ds-doctor's cwd, across
+    every settings file `_output_style_settings_sources` lists; the highest
+    precedence file that sets `outputStyle` decides. `/config` and
+    `/output-style` save to the project-local file, so a selection made there
+    applies to that project only, not globally. Claude Code matches the
+    `outputStyle` value against the style's name case-sensitively, and the
+    name is the installed file's frontmatter `name` (`DinoStack`), not its
+    file name.
 
     Retirement condition (Pillar 8): this check retires if selection ever
     becomes something the installer performs or the harness defaults, at
     which point the unselected state stops being reachable.
 
-    **This function NEVER writes `~/.claude/settings.json`, in `--fix` or in
-    any other mode. That is non-negotiable, not an unimplemented feature.**
-    Selecting an output style is an operator preference over their whole
-    Claude Code session, not a DinoStack-owned artifact, and `settings.json`
-    holds unrelated operator configuration this tool has no mandate to
-    rewrite. `--fix` therefore prints the actionable instruction and LEAVES
-    the finding standing - the same posture `check_hooks_snapshot_staleness`
-    takes on `half_applied`, where the repair is real but is the operator's
-    to perform. `bin/tests/test_agentic_doctor.sh` asserts the file is
+    **This function NEVER writes any settings file, in `--fix` or in any
+    other mode. That is non-negotiable, not an unimplemented feature.**
+    Selecting an output style is an operator preference, not a
+    DinoStack-owned artifact, and those files hold unrelated operator
+    configuration this tool has no mandate to rewrite. `--fix` therefore
+    prints the actionable instruction and LEAVES the finding standing - the
+    same posture `check_hooks_snapshot_staleness` takes on `half_applied`,
+    where the repair is real but is the operator's to perform.
+    `bin/tests/test_agentic_doctor.sh` asserts `~/.claude/settings.json` is
     byte-identical (sha256) across a `--fix` run; that assertion is the
     regression guard on this paragraph.
 
     SKIP, not WARN, on both absent-precondition paths: the style not being
-    installed at all (there is nothing to select), and settings.json being
-    absent or unparseable (the selection cannot be determined, and guessing
-    would be a false WARN on a machine that may well be configured).
+    installed at all (there is nothing to select), and the selection being
+    undeterminable - no settings file present in any scope, or a file at or
+    above the deciding scope unreadable, unparseable, or not a JSON object
+    (guessing would be a false WARN on a machine that may well be
+    configured).
     """
     installed = _config_dir() / "output-styles" / "dinostack.md"
-    settings = _settings_path()
 
     if not installed.is_file():
         doc.skip("output_style_selected", installed, "style not installed; nothing to select")
         return
-    if not settings.is_file():
-        doc.skip("output_style_selected", settings, "settings.json not present")
+
+    name = _output_style_name(installed)
+    cwd = Path.cwd()
+    user_settings = _settings_path()
+    sources = _output_style_settings_sources(cwd)
+    present = [(scope, p) for scope, p in sources if p.is_file()]
+    if not present:
+        doc.skip("output_style_selected", user_settings, "settings.json not present in any scope")
         return
 
-    try:
-        with open(settings, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception as exc:
-        doc.skip("output_style_selected", settings, f"settings.json unreadable/unparseable: {exc}")
-        return
-    if not isinstance(data, dict):
-        doc.skip("output_style_selected", settings, "settings.json is not a JSON object")
+    decided: tuple[str, Path, object] | None = None
+    for scope, p in present:
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception as exc:
+            doc.skip("output_style_selected", p, f"{scope} settings unreadable/unparseable: {exc}")
+            return
+        if not isinstance(data, dict):
+            doc.skip("output_style_selected", p, f"{scope} settings is not a JSON object")
+            return
+        if "outputStyle" in data:
+            decided = (scope, p, data["outputStyle"])
+            break
+
+    if decided is not None and decided[2] == name:
+        scope, p, _ = decided
+        if scope == "user":
+            where = "selected globally (the user default for every project that does not set its own)"
+        elif scope == "managed":
+            where = "selected by managed policy"
+        else:
+            where = f"selected for this project ({cwd}) only, not globally"
+        doc.ok("output_style_selected", f"{p} ({scope}) selects the {name} output style - {where}")
         return
 
-    selected = data.get("outputStyle")
-    if selected == "dinostack":
-        doc.ok("output_style_selected", f"{settings} selects the dinostack output style")
-        return
+    if decided is None:
+        state = "no settings file in scope for {} sets outputStyle (checked: {})".format(
+            cwd, ", ".join(str(p) for _, p in present)
+        )
+    else:
+        scope, p, selected = decided
+        state = f"the effective outputStyle for {cwd} is {selected!r}, from {p} ({scope})"
+        if isinstance(selected, str) and selected.lower() == name.lower():
+            state += f"; Claude Code matches the value case-sensitively against the style name {name!r}"
 
     doc.warn(
         "output_style_selected",
-        "{} is installed but {} has outputStyle={!r} - the style is injected "
-        "nowhere until it is selected. Fix it yourself in Claude Code: run "
-        "/config and choose DinoStack. ds-doctor will not write settings.json, "
-        "in --fix or otherwise (see check_output_style_selection's docstring). "
+        "{} is installed but {} - the style is not injected into sessions "
+        "started here until it is selected. Fix it yourself in Claude Code: "
+        "run /config and choose {} (saves to this project's "
+        ".claude/settings.local.json), or set \"outputStyle\": {} in {} to "
+        "select it for every project. ds-doctor will not write settings.json "
+        "or settings.local.json, in --fix or otherwise (see "
+        "check_output_style_selection's docstring). "
         "Note the turn-shape rules do NOT depend on this: their always-loaded "
         "carrier is the kernel paragraph in "
         "content/sections/02-delegation.md, and the zero-warrant check is "
         "enforced by hooks/enforce-turn-shape.py on its own.".format(
-            installed, settings, selected
+            installed, state, name, json.dumps(name), user_settings
         ),
     )
 
