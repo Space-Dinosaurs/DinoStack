@@ -3,6 +3,13 @@
 
 # Changelog
 
+## 2026-12-15
+
+### Uncategorized
+
+- **#1146** [Make DS Lane discoverable and report missing or shadowed CLI installs](https://github.com/Space-Dinosaurs/DinoStack/pull/1146) - tyson-solara6
+- **#1145** [Enforce Codex worker boundaries and preserve approved task scope through completion](https://github.com/Space-Dinosaurs/DinoStack/pull/1145) - tyson-solara6
+
 ## 2026-12-13
 
 ### Fixes
@@ -2484,10 +2491,6 @@
 
 ## 2026-04-30
 
-### Breaking Changes
-
-- **#23** [split agent-methodology.md into composable sections (Wave 1)](https://github.com/Space-Dinosaurs/DinoStack/pull/23) - tyson-solara6
-
 ### Features
 
 - **#36** [canonical Confidence values (auto-harness +0.07)](https://github.com/Space-Dinosaurs/DinoStack/pull/36) - tyson-solara6
@@ -2495,7 +2498,6 @@
 - **#32** [first-activation notice + /agentic-status + /agentic-disable (Gap 3)](https://github.com/Space-Dinosaurs/DinoStack/pull/32) - tyson-solara6
 - **#31** [Skeptic calibration drift detection (Gap 2)](https://github.com/Space-Dinosaurs/DinoStack/pull/31) - tyson-solara6
 - **#29** [cost & latency observability (Gap 1)](https://github.com/Space-Dinosaurs/DinoStack/pull/29) - tyson-solara6
-- **#22** [add spawn presets feature](https://github.com/Space-Dinosaurs/DinoStack/pull/22) - tyson-solara6
 
 ### Documentation
 
