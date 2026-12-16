@@ -14,9 +14,18 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-const extensionDir = dirname(fileURLToPath(import.meta.url));
-const repoDir = resolve(extensionDir, "../../..");
-const stopContextScript = join(repoDir, "hooks", "stop-context.js");
+// Pi loads the installed index.ts symlink unresolved, so import.meta.url names the link in ~/.pi.
+// Resolve it to the checkout for every checkout-relative path; null when that fails.
+function resolveCheckoutDir(): string | null {
+  try {
+    return resolve(dirname(realpathSync(fileURLToPath(import.meta.url))), "../../..");
+  } catch {
+    return null;
+  }
+}
+
+const checkoutDir = resolveCheckoutDir();
+const stopContextScript = checkoutDir ? join(checkoutDir, "hooks", "stop-context.js") : null;
 
 function sessionIdFromContext(ctx: any): string | null {
   try {
@@ -42,14 +51,15 @@ function transcriptFromContext(ctx: any): any[] {
 }
 
 export default function agenticEngineeringPiExtension(pi: ExtensionAPI) {
-  // Pi loads the installed index.ts symlink unresolved, so a relative import would look beside the link
-  // in ~/.pi, where an install predating the helper has none. Load it from the checkout instead. The
-  // catch keeps a load or registration error in the helper from taking down the other handlers.
-  try {
-    const checkoutDir = resolve(dirname(realpathSync(fileURLToPath(import.meta.url))), "../../..");
-    const helper = join(checkoutDir, ".pi", "extensions", "dinostack", "compact-reload.js");
-    createRequire(import.meta.url)(helper).registerCompactReload(pi, checkoutDir);
-  } catch {}
+  // A relative import would look beside the link in ~/.pi, where an install predating the helper has
+  // none, so load it from the checkout. The catch keeps a load or registration error in the helper
+  // from taking down the other handlers.
+  if (checkoutDir) {
+    try {
+      const helper = join(checkoutDir, ".pi", "extensions", "dinostack", "compact-reload.js");
+      createRequire(import.meta.url)(helper).registerCompactReload(pi, checkoutDir);
+    } catch {}
+  }
 
   pi.on("before_agent_start", async (event) => {
     const prompt = String(event.prompt ?? "").toLowerCase();
@@ -67,7 +77,7 @@ export default function agenticEngineeringPiExtension(pi: ExtensionAPI) {
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {
-    if (!existsSync(stopContextScript)) return;
+    if (!stopContextScript || !existsSync(stopContextScript)) return;
     const cwd = process.cwd();
     const payload = {
       cwd,

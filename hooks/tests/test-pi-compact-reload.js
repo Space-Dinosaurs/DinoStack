@@ -5,7 +5,8 @@
  * Behavioral test: .pi/extensions/dinostack/compact-reload.js against a fake
  * `pi` and the real hooks/compact-skill-reload.py, in a scratch HOME and a
  * scratch git project. The last case loads the installed layout, where only
- * index.ts is linked into ~/.pi, through jiti/static. Pi loads extensions with
+ * index.ts is linked into ~/.pi, through jiti/static, and checks both the
+ * compact reload and session_shutdown's hooks/stop-context.js run. Pi loads extensions with
  * `jiti` on a normal Node runtime and `jiti/static` in bundled builds; both
  * load this layout.
  */
@@ -108,6 +109,16 @@ async function main() {
   assert.strictEqual(pi.sent.length, 1, 'the installed extension queues one reload');
   assert.deepStrictEqual(pi.sent[0].options, { deliverAs: 'steer' });
   console.log('PASS: installed layout with only index.ts linked loads under jiti and queues the reload');
+
+  const shutdown = project('shutdown');
+  process.chdir(shutdown);
+  try {
+    await pi.emit('session_shutdown');
+  } finally {
+    process.chdir(originalCwd);
+  }
+  assert.ok(fs.existsSync(path.join(shutdown, '.agentic', 'context.md')), 'session_shutdown runs hooks/stop-context.js from the checkout');
+  console.log('PASS: installed layout session_shutdown runs stop-context.js from the checkout');
 }
 
 main()
