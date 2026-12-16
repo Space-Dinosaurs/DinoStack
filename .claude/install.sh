@@ -1244,6 +1244,32 @@ upsert_hook(
     "SessionStart project memory discovery",
 )
 
+# Post-compaction skill reload, in its own "compact" block so it fires only on
+# compaction. Guarded form for the same reason as enforce-turn-shape.py above.
+COMPACT_SKILL_RELOAD_CMD = (
+    f"test -f {hooks_root}/hooks/compact-skill-reload.py && "
+    f"python3 {hooks_root}/hooks/compact-skill-reload.py claude || exit 0"
+)
+
+session_start_compact = None
+for block in session_start_list:
+    if block.get("matcher") == "compact":
+        session_start_compact = block
+        break
+
+if session_start_compact is None:
+    session_start_compact = {"matcher": "compact", "hooks": []}
+    session_start_list.append(session_start_compact)
+
+session_start_compact.setdefault("hooks", [])
+
+upsert_hook(
+    session_start_compact["hooks"],
+    "compact-skill-reload.py",
+    {"type": "command", "command": COMPACT_SKILL_RELOAD_CMD, "timeout": 5},
+    "SessionStart post-compaction skill reload",
+)
+
 # ---- PreToolUse background-spawn + orchestrator-singularity + tier hooks ----
 # NOTE - Task/Agent rename: Claude Code renamed the subagent-spawn tool from
 # "Task" to "Agent". We wire BOTH matcher names so the hooks fire under either

@@ -287,8 +287,8 @@ if new_stop_list != stop_list:
 
 # ---- Remove SubagentStop / SessionEnd / SessionStart / UserPromptSubmit / PostToolUse hooks owned here
 # NOTE (Skeptic finding, Minor): subagent-stop-spawn-emit.js,
-# reap-agent-browsers.py, session-start-memory.py, memory_discovery.py, cache-keepalive.py and
-# disk-space-warn.sh are
+# reap-agent-browsers.py, session-start-memory.py, memory_discovery.py,
+# compact-skill-reload.py, cache-keepalive.py and disk-space-warn.sh are
 # the only PreToolUse/PostToolUse/SessionStart/SubagentStop/SessionEnd/
 # UserPromptSubmit-family
 # hooks this script removes; the equivalent
@@ -325,6 +325,7 @@ remove_hook("SubagentStop", "hooks/reap-agent-browsers.py", "reap-agent-browsers
 remove_hook("SessionEnd", "hooks/reap-agent-browsers.py", "reap-agent-browsers.py")
 remove_hook("SessionStart", "hooks/session-start-memory.py", "session-start-memory.py")
 remove_hook("SessionStart", "DINOSTACK_MEMORY_DISCOVERY=claude ", "memory_discovery.py")
+remove_hook("SessionStart", "hooks/compact-skill-reload.py", "compact-skill-reload.py")
 # A live session's keepalive cron outlives this removal; its fires arrive with
 # no gate note and PING_PROMPT asks only for "ok", one request per fire until
 # that session exits.

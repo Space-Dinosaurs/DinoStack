@@ -292,6 +292,7 @@ for _ae_old_name in "${_ae_stale_renamed_prompts[@]}"; do
 done
 
 link_abs "$EXT_SRC/index.ts" "$EXT_DST/index.ts"
+link_abs "$EXT_SRC/compact-reload.js" "$EXT_DST/compact-reload.js"
 
 # ---------------------------------------------------------------------------
 # Install bin/ scripts to ~/.local/bin (no sudo, idempotent, non-TTY safe)

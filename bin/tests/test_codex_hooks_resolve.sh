@@ -17,10 +17,38 @@ events = json.loads(config.read_text())["hooks"]
 scripts = {
     "PreToolUse": {"worker-guard.sh"},
     "PostToolUse": {"worker-guard.sh"},
-    "SessionStart": {"memory-discovery.sh"},
+    "SessionStart": {"memory-discovery.sh", "compact-skill-reload.sh"},
     "UserPromptSubmit": {"risk-reminder.sh", "continuation-submit.sh"},
     "Stop": {"stop-context-codex.js", "continuation-stop.sh"},
 }
+
+matchers = {group.get("matcher"): [hook["command"] for hook in group["hooks"]] for group in events["SessionStart"]}
+assert len(matchers) == len(events["SessionStart"]) == 2, matchers
+assert [c for c in matchers["startup"] if "memory-discovery.sh" in c] == matchers["startup"], matchers
+assert [c for c in matchers["compact"] if "compact-skill-reload.sh" in c] == matchers["compact"], matchers
+
+with tempfile.TemporaryDirectory(prefix="codex compact ") as temp:
+    home = Path(temp).resolve()
+    skill = home / ".agents/skills/dinostack-codex/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("# skill\n")
+    project = home / "project"
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    env = {k: v for k, v in os.environ.items() if k not in ("AGENTIC_CONFIG_DIR", "CODEX_HOME")}
+    env["HOME"] = str(home)
+
+    def reload(**extra):
+        event = {"hook_event_name": "SessionStart", "source": "compact", "cwd": str(project), **extra}
+        result = subprocess.run(["bash", str(repo / ".codex/hooks/compact-skill-reload.sh")], env=env,
+                                input=json.dumps(event), text=True, capture_output=True)
+        assert result.returncode == 0, result
+        return result.stdout
+
+    out = json.loads(reload())["hookSpecificOutput"]
+    assert out["hookEventName"] == "SessionStart", out
+    assert "DINOSTACK COMPACT RELOAD" in out["additionalContext"] and str(skill) in out["additionalContext"], out
+    assert reload(agent_id="child") == "", "a subagent compact payload emitted the reload"
+    assert reload(source="startup") == "", "a startup payload emitted the reload"
 
 with tempfile.TemporaryDirectory(prefix="codex path's ") as temp:
     home = Path(temp).resolve()
@@ -97,5 +125,5 @@ with tempfile.TemporaryDirectory(prefix="codex path's ") as temp:
     link.unlink()
     link.symlink_to(wrong / ".codex/config/hooks.json")
     probe(None)
-    print("PASS: seven registrations, checkout, snapshot, flattened copy, broken and unrelated links, wrong source and key")
+    print("PASS: compact matcher emits for the root session only; eight registrations, checkout, snapshot, flattened copy, broken and unrelated links, wrong source and key")
 PY

@@ -1,20 +1,24 @@
 /**
  * Native Pi extension for dinostack.
  *
- * Adds the two lifecycle behaviors that hook-capable adapters provide:
+ * Adds the lifecycle behaviors that hook-capable adapters provide:
  * - before_agent_start: inject a short risk/methodology reminder
  * - session_shutdown: run the shared stop-context writer best-effort
+ * - session_compact: queue the DinoStack skill reload (compact-reload.js)
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { registerCompactReload } from "./compact-reload.js";
 
 const extensionDir = dirname(fileURLToPath(import.meta.url));
 const repoDir = resolve(extensionDir, "../../..");
 const stopContextScript = join(repoDir, "hooks", "stop-context.js");
+// Pi imports the installed symlink without resolving it, so import.meta.url names ~/.pi, not the checkout.
+const checkoutDir = resolve(dirname(realpathSync(fileURLToPath(import.meta.url))), "../../..");
 
 function sessionIdFromContext(ctx: any): string | null {
   try {
@@ -40,6 +44,8 @@ function transcriptFromContext(ctx: any): any[] {
 }
 
 export default function agenticEngineeringPiExtension(pi: ExtensionAPI) {
+  registerCompactReload(pi, checkoutDir);
+
   pi.on("before_agent_start", async (event) => {
     const prompt = String(event.prompt ?? "").toLowerCase();
     const looksLikeEngineering = /\b(code|implement|fix|debug|test|refactor|review|design|build|feature|bug|adapter|ci|deploy|api|component)\b/.test(prompt);

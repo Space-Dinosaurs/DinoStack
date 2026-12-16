@@ -189,6 +189,11 @@ installed separately:
   a directive to Read the rest in full when small, else grep on demand) to the
   main session's context. Prints `{}`
   otherwise, including when any `CLAUDE.md` still imports `MEMORY.md`.
+- [`compact-skill-reload.py`](../hooks/compact-skill-reload.py)
+  - SessionStart with source `compact` only; never blocks and writes nothing.
+  After a compaction in an active project, adds one line telling the main
+  session to reload the DinoStack skill. Silent in subagents, in inactive
+  projects and on any error.
 - [`cache-keepalive.py`](../hooks/cache-keepalive.py)
   - UserPromptSubmit; never writes. In an attended conductor session it asks
   the model to create one session-only 20-minute cron that keeps the prompt
