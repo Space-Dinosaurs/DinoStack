@@ -47,7 +47,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from memory_discovery import ERRORS, _active, worktree
+try:
+    from memory_discovery import ERRORS, _active, worktree
+except Exception:
+    sys.exit(0)
 
 # Copied from the tuple in memory_discovery.session_start.
 SUBAGENT_KEYS = ("agent_id", "parent_session_id", "parent_id", "subagent_id")

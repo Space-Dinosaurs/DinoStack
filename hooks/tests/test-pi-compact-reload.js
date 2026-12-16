@@ -4,7 +4,8 @@
 /**
  * Behavioral test: .pi/extensions/dinostack/compact-reload.js against a fake
  * `pi` and the real hooks/compact-skill-reload.py, in a scratch HOME and a
- * scratch git project.
+ * scratch git project. The last case loads the installed layout, where only
+ * index.ts is linked into ~/.pi, through jiti/static, the loader Pi uses.
  */
 
 const assert = require('node:assert');
@@ -86,6 +87,25 @@ async function main() {
   assert.strictEqual(pi.sent.length, 0, 'other events send nothing');
   assert.deepStrictEqual(Object.keys(pi.handlers), ['session_compact']);
   console.log('PASS: other events send nothing');
+
+  const { createJiti } = await import('jiti/static');
+  const installed = path.join(home, '.pi', 'agent', 'extensions', 'dinostack');
+  fs.mkdirSync(installed, { recursive: true });
+  fs.symlinkSync(path.join(REPO, '.pi', 'extensions', 'dinostack', 'index.ts'), path.join(installed, 'index.ts'));
+  const factory = await createJiti(__filename, { moduleCache: false }).import(path.join(installed, 'index.ts'), { default: true });
+  assert.strictEqual(typeof factory, 'function', 'installed index.ts loads with only index.ts linked');
+  pi = fakePi();
+  factory(pi);
+  assert.deepStrictEqual(Object.keys(pi.handlers).sort(), ['before_agent_start', 'session_compact', 'session_shutdown']);
+  process.chdir(active);
+  try {
+    await pi.emit('session_compact');
+  } finally {
+    process.chdir(originalCwd);
+  }
+  assert.strictEqual(pi.sent.length, 1, 'the installed extension queues one reload');
+  assert.deepStrictEqual(pi.sent[0].options, { deliverAs: 'steer' });
+  console.log('PASS: installed layout with only index.ts linked loads under jiti and queues the reload');
 }
 
 main()

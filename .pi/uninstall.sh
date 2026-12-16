@@ -69,7 +69,6 @@ fi
 
 if [[ -d "$EXT_DST" ]]; then
   remove_link_if_ours "$EXT_DST/index.ts" "$REPO_DIR/.pi/extensions/dinostack/index.ts"
-  remove_link_if_ours "$EXT_DST/compact-reload.js" "$REPO_DIR/.pi/extensions/dinostack/compact-reload.js"
   if rmdir "$EXT_DST" 2>/dev/null; then
     removed+=("$EXT_DST")
   else

@@ -10,15 +10,13 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { registerCompactReload } from "./compact-reload.js";
 
 const extensionDir = dirname(fileURLToPath(import.meta.url));
 const repoDir = resolve(extensionDir, "../../..");
 const stopContextScript = join(repoDir, "hooks", "stop-context.js");
-// Pi imports the installed symlink without resolving it, so import.meta.url names ~/.pi, not the checkout.
-const checkoutDir = resolve(dirname(realpathSync(fileURLToPath(import.meta.url))), "../../..");
 
 function sessionIdFromContext(ctx: any): string | null {
   try {
@@ -44,7 +42,14 @@ function transcriptFromContext(ctx: any): any[] {
 }
 
 export default function agenticEngineeringPiExtension(pi: ExtensionAPI) {
-  registerCompactReload(pi, checkoutDir);
+  // Pi loads the installed index.ts symlink unresolved, so a relative import would look beside the link
+  // in ~/.pi, where an install predating the helper has none. Load it from the checkout; a missing
+  // helper skips only the reload.
+  try {
+    const checkoutDir = resolve(dirname(realpathSync(fileURLToPath(import.meta.url))), "../../..");
+    const helper = join(checkoutDir, ".pi", "extensions", "dinostack", "compact-reload.js");
+    createRequire(import.meta.url)(helper).registerCompactReload(pi, checkoutDir);
+  } catch {}
 
   pi.on("before_agent_start", async (event) => {
     const prompt = String(event.prompt ?? "").toLowerCase();

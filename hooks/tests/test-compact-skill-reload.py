@@ -127,6 +127,15 @@ try:
     rc, out = run("claude", payload("claude", active), {"CLAUDE_CONFIG_DIR": alt})
     check("claude: CLAUDE_CONFIG_DIR redirects the skill gate", rc == 0 and TOKEN in out)
     os.rename(SKILLS["claude"] + ".off", SKILLS["claude"])
+
+    alone = os.path.join(SCRATCH, "alone")
+    os.makedirs(alone)
+    shutil.copy(HOOK, alone)
+    result = subprocess.run([sys.executable, os.path.join(alone, os.path.basename(HOOK)), "claude"],
+                            input=payload("claude", active), env=dict(os.environ, HOME=HOME),
+                            capture_output=True, text=True, timeout=20)
+    check("missing memory_discovery: exit 0, no stdout, no stderr",
+          result.returncode == 0 and result.stdout == "" and result.stderr == "")
 finally:
     shutil.rmtree(SCRATCH, ignore_errors=True)
 

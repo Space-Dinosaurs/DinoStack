@@ -190,7 +190,8 @@ installed separately:
   main session's context. Prints `{}`
   otherwise, including when any `CLAUDE.md` still imports `MEMORY.md`.
 - [`compact-skill-reload.py`](../hooks/compact-skill-reload.py)
-  - SessionStart with source `compact` only; never blocks and writes nothing.
+  - Runs only after a compaction (Claude Code and Codex SessionStart with source
+  `compact`, Pi `session_compact`); never blocks and writes nothing.
   After a compaction in an active project, adds one line telling the main
   session to reload the DinoStack skill. Silent in subagents, in inactive
   projects and on any error.

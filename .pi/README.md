@@ -48,7 +48,7 @@ Global install writes:
 - `~/.pi/agent/skills/dinostack/METHODOLOGY.md`
 - symlinks from `~/.pi/agent/skills/dinostack/{commands,references,rules,agents}` to this repo's `content/`
 - symlinks from `~/.pi/agent/prompts/*.md` to `.pi/prompts/*.md`
-- symlinks from `~/.pi/agent/extensions/dinostack/{index.ts,compact-reload.js}` to `.pi/extensions/dinostack/`; on `session_compact` the extension queues a message telling the agent to read the installed `SKILL.md` again
+- a symlink from `~/.pi/agent/extensions/dinostack/index.ts` to `.pi/extensions/dinostack/index.ts`; on `session_compact` the extension queues a message telling the agent to read the installed `SKILL.md` again
 - shared activation config at `~/.claude/agentic-engineering.json`
 
 ## Uninstall global install
