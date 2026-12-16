@@ -187,7 +187,9 @@ in a blocker. Canonical candidate-branch and fail-closed details:
 - `$dinostack-codex-brief` - interactive planning dialogue; produces the Brief artifact before architect and engineer are spawned. Invoke when operator implies planning intent at session start, or use `$dinostack-codex-brief --from <path>` to extract a Brief from an existing PRD.
 - manual workflow 'ds-update' via `$AE_REPO_DIR/bin/ds-codex-dispatch command ds-update` - update an existing dinostack/DinoStack install (or fresh-install if none exists); invoke when the user says "pull and install DinoStack", "update DinoStack", "install the latest DinoStack", "reinstall dinostack", or "update my AE install".
 
-Run manual workflow 'ds-help' via `$AE_REPO_DIR/bin/ds-codex-dispatch command ds-help` for the full command inventory.
+For long or parallel tickets, **DS Lane** runs headless sessions. When asked to launch one, use `ds-lane start <name> <prompt-file>` (Claude ticket prompts can start with `$dinostack-codex-implement-ticket <ID>`), then `ds-lane wait <name>`. See `ds-lane help`.
+
+Run manual workflow 'ds-help' via `$AE_REPO_DIR/bin/ds-codex-dispatch command ds-help` for the full command and CLI tool inventory.
 
 ## Reference Docs (read on trigger - see Protocol Details in $AE_CORE_SKILL_ROOT/METHODOLOGY.md)
 

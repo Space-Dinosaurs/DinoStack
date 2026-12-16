@@ -2512,16 +2512,6 @@
       "source_token": "`/ds-update`"
     },
     {
-      "expected_target": "content/commands/ds-help.md",
-      "generated_token": "manual workflow 'ds-help' via `$AE_REPO_DIR/bin/ds-codex-dispatch command ds-help`",
-      "kind": "operational",
-      "occurrence_hash": "9269202547770aa38126763577e96dd15686426e0d5d3ffa2d64f0d1fb3ce479",
-      "resolution_mode": "manual-command-resource",
-      "scope": "dinostack-repository",
-      "source": "content/SKILL.md",
-      "source_token": "`/ds-help`"
-    },
-    {
       "expected_target": "dinostack-codex",
       "generated_token": "$AE_CORE_SKILL_ROOT",
       "kind": "operational",
@@ -2540,6 +2530,16 @@
       "scope": "canonical-source",
       "source": "content/SKILL.md",
       "source_token": "METHODOLOGY.md"
+    },
+    {
+      "expected_target": "dinostack-codex-implement-ticket",
+      "generated_token": "$dinostack-codex-implement-ticket",
+      "kind": "operational",
+      "occurrence_hash": "a49bb94f31af3c7369979fa914d7aceb92dbfadc47ffd5c011425e04a20b8c40",
+      "resolution_mode": "native-skill",
+      "scope": "dinostack-repository",
+      "source": "content/SKILL.md",
+      "source_token": "/ds-implement-ticket"
     },
     {
       "expected_target": ".claude/build.sh",
@@ -2630,6 +2630,16 @@
       "scope": "codex-harness",
       "source": "content/SKILL.md",
       "source_token": "Read"
+    },
+    {
+      "expected_target": "content/commands/ds-help.md",
+      "generated_token": "manual workflow 'ds-help' via `$AE_REPO_DIR/bin/ds-codex-dispatch command ds-help`",
+      "kind": "operational",
+      "occurrence_hash": "f5ba47bcd2e661c84bb6efb4eacfbac4de55a7666389e188204ef2d33ff0312c",
+      "resolution_mode": "manual-command-resource",
+      "scope": "dinostack-repository",
+      "source": "content/SKILL.md",
+      "source_token": "`/ds-help`"
     },
     {
       "expected_target": "bin/ds-memory-shard",
