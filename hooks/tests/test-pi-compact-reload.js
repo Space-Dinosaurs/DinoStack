@@ -5,7 +5,9 @@
  * Behavioral test: .pi/extensions/dinostack/compact-reload.js against a fake
  * `pi` and the real hooks/compact-skill-reload.py, in a scratch HOME and a
  * scratch git project. The last case loads the installed layout, where only
- * index.ts is linked into ~/.pi, through jiti/static, the loader Pi uses.
+ * index.ts is linked into ~/.pi, through jiti/static. Pi loads extensions with
+ * `jiti` on a normal Node runtime and `jiti/static` in bundled builds; both
+ * load this layout.
  */
 
 const assert = require('node:assert');

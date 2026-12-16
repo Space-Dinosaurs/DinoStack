@@ -43,8 +43,8 @@ function transcriptFromContext(ctx: any): any[] {
 
 export default function agenticEngineeringPiExtension(pi: ExtensionAPI) {
   // Pi loads the installed index.ts symlink unresolved, so a relative import would look beside the link
-  // in ~/.pi, where an install predating the helper has none. Load it from the checkout; a missing
-  // helper skips only the reload.
+  // in ~/.pi, where an install predating the helper has none. Load it from the checkout instead. The
+  // catch keeps a load or registration error in the helper from taking down the other handlers.
   try {
     const checkoutDir = resolve(dirname(realpathSync(fileURLToPath(import.meta.url))), "../../..");
     const helper = join(checkoutDir, ".pi", "extensions", "dinostack", "compact-reload.js");
