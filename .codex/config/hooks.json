@@ -51,6 +51,16 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=\"${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-$HOME/.codex}}\"; f=\"$p/hooks.json\"; if [ -L \"$f\" ] && [ -f \"$f\" ] && t=$(realpath \"$f\"); then r=${t%/.codex/config/hooks.json}; if [ \"$t\" != \"$r\" ] && [ -L \"$p/agents\" ] && { [ -f \"$r/.snapshot-meta.json\" ] && python3 -I -c 'import hashlib,json,sys; from pathlib import Path; d,a=map(Path,sys.argv[1:]); b=Path.home().resolve()/\".agentic/hooks-snapshot\"; r=a.resolve(strict=True).parents[1]; k=r.name+\"-\"+hashlib.sha256(str(r).encode()).hexdigest()[:12]; sys.exit(not ((d==b/k or d.parent==b/\".versions\" and d.name.startswith(k+\".\")) and json.loads((d/\".snapshot-meta.json\").read_text())[\"source_repo_dir\"]==str(r)))' \"$r\" \"$p/agents\" 2>/dev/null || { [ -x \"$r/bin/ds-codex-dispatch\" ] && [ \"$p/agents\" -ef \"$r/.codex/agents\" ]; }; }; then s=\"$r/.codex/hooks/compact-skill-reload.sh\"; [ -f \"$s\" ] && [ \"$(realpath \"$s\")\" = \"$s\" ] && exec bash \"$s\"; fi; fi; echo \"DinoStack: missing hook or invalid $f link. Re-run .codex/install.sh for this profile.\" >&2",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PreToolUse": [

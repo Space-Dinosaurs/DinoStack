@@ -2495,6 +2495,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                 "worker-guard.sh",
                 "stop-context-codex.js",
                 "memory-discovery.sh",
+                "compact-skill-reload.sh",
                 "continuation-submit.sh",
                 "continuation-stop.sh",
             ]:

@@ -261,6 +261,11 @@ Key points:
   Read it in full when small, else grep on demand and Read bounded windows) to
   the main session's context at startup, resume, compact and clear.
   It has no config key or kill switch; a repo without the marker is untouched.
+- The installer wires `hooks/compact-skill-reload.py` on SessionStart with
+  matcher `compact`. After a compaction in an active project it adds one line
+  telling the main session to invoke the `dinostack` skill again, because
+  compaction keeps only part of the skill body. It writes nothing and is silent
+  in subagents and inactive projects.
 - The installer wires `hooks/cache-keepalive.py` on UserPromptSubmit (default
   off; see [Cache keepalive](#cache-keepalive)). It never writes; `cache_keepalive:
   true` turns it on, and `AE_CACHE_KEEPALIVE_DISABLE=1` turns it off even then.
