@@ -1,33 +1,8 @@
 'use strict';
 
-// Flat-config port of the former .eslintrc.cjs (eslint@8), which ESLint 9+
-// no longer reads. Scope: hooks/*.js via the hooks/pre-commit lint gate.
+const globals = require('globals');
 
-const nodeGlobals = Object.fromEntries([
-  'AbortController',
-  'AbortSignal',
-  'Buffer',
-  'URL',
-  'URLSearchParams',
-  'TextDecoder',
-  'TextEncoder',
-  '__dirname',
-  '__filename',
-  'clearImmediate',
-  'clearInterval',
-  'clearTimeout',
-  'console',
-  'fetch',
-  'global',
-  'performance',
-  'process',
-  'queueMicrotask',
-  'setImmediate',
-  'setInterval',
-  'setTimeout',
-  'structuredClone',
-].map((name) => [name, 'readonly']));
-
+// Lints hooks/*.js for the hooks/pre-commit gate.
 module.exports = [
   {
     ignores: [
@@ -55,7 +30,7 @@ module.exports = [
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'commonjs',
-      globals: nodeGlobals,
+      globals: globals.node,
     },
     rules: {
       'no-undef': 'error',

@@ -70,6 +70,18 @@ else
 fi
 git -C "$FIXTURE" reset -q --hard HEAD
 
+printf "console.log(crypto.randomUUID(), new Blob([]).size, WebAssembly.Module);\n" >> "$FIXTURE/hooks/sample.js"
+git -C "$FIXTURE" add hooks/sample.js
+if (cd "$FIXTURE" && bash hooks/pre-commit) > "$TMP/node.out" 2>&1 \
+  && grep -q 'eslint passed' "$TMP/node.out"; then
+  echo "PASS: Node globals (crypto, Blob, WebAssembly) pass the eslint step"
+else
+  echo "FAIL: Node globals (crypto, Blob, WebAssembly) blocked by the eslint step" >&2
+  cat "$TMP/node.out" >&2
+  FAIL=1
+fi
+git -C "$FIXTURE" reset -q --hard HEAD
+
 printf "undefinedIdentifier();\n" >> "$FIXTURE/hooks/sample.js"
 git -C "$FIXTURE" add hooks/sample.js
 if (cd "$FIXTURE" && bash hooks/pre-commit) > "$TMP/bad.out" 2>&1; then
