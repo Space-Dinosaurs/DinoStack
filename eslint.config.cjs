@@ -30,7 +30,7 @@ module.exports = [
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'commonjs',
-      globals: globals.node,
+      globals: { ...globals.node, ...globals.es2021 },
     },
     rules: {
       'no-undef': 'error',

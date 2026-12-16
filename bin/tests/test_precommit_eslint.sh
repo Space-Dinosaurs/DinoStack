@@ -82,6 +82,21 @@ else
 fi
 git -C "$FIXTURE" reset -q --hard HEAD
 
+printf "console.log(Temporal.Now, navigator.userAgent);\n" >> "$FIXTURE/hooks/sample.js"
+git -C "$FIXTURE" add hooks/sample.js
+if (cd "$FIXTURE" && bash hooks/pre-commit) > "$TMP/newer.out" 2>&1; then
+  echo "FAIL: globals eslint 8 did not define (Temporal, navigator) were not blocked" >&2
+  FAIL=1
+elif grep -q "'Temporal' is not defined" "$TMP/newer.out" \
+  && grep -q "'navigator' is not defined" "$TMP/newer.out"; then
+  echo "PASS: Temporal and navigator block the commit"
+else
+  echo "FAIL: hook blocked the commit, but not on Temporal and navigator" >&2
+  cat "$TMP/newer.out" >&2
+  FAIL=1
+fi
+git -C "$FIXTURE" reset -q --hard HEAD
+
 printf "undefinedIdentifier();\n" >> "$FIXTURE/hooks/sample.js"
 git -C "$FIXTURE" add hooks/sample.js
 if (cd "$FIXTURE" && bash hooks/pre-commit) > "$TMP/bad.out" 2>&1; then
