@@ -16,16 +16,16 @@
  * fixture in test-state-mark-legacy-active.js both fail. If the fallback
  * default silently changes from 'session' to 'turn', Tests 2 and 3 below
  * (flagless / --cadence=bogus) both fail - this is the one non-reversible
- * direction the plan names: Pi's flagless session_shutdown call would
- * silently stop writing the terminal interrupted-mark.
+ * direction the plan names: a flagless caller would silently stop writing
+ * the terminal interrupted-mark.
  *
  * Test cases:
  *   1. --cadence=turn, matching session_id, active loop-state -> last_updated
  *      ADVANCES, status stays "active" (positive control for the turn
  *      dispatch - proves refreshLiveness actually ran, not just "nothing
  *      changed").
- *   2. flagless invocation (no --cadence arg at all - the Pi session_shutdown
- *      path; also stop-context.js's own historical pre-cadence behavior) ->
+ *   2. flagless invocation (no --cadence arg at all - stop-context.js's own
+ *      historical pre-cadence behavior) ->
  *      status becomes "interrupted" (fallback dispatch is markInterrupted).
  *   3. --cadence=bogus (unrecognized value) -> status becomes "interrupted"
  *      (unrecognized falls back to markInterrupted, same as flagless).
@@ -130,9 +130,9 @@ console.log('\n[1] --cadence=turn + matching session_id: last_updated advances, 
 
 // ---------------------------------------------------------------------------
 // Test 2: flagless invocation (no --cadence arg) -> status becomes
-// "interrupted" (the Pi session_shutdown fallback path).
+// "interrupted" (the fallback path).
 // ---------------------------------------------------------------------------
-console.log('\n[2] flagless invocation (no --cadence arg): status becomes interrupted (Pi fallback path)');
+console.log('\n[2] flagless invocation (no --cadence arg): status becomes interrupted (fallback path)');
 {
   const { tmpDir, fakeHome, projectDir, agenticDir } = makeTmp('ae-cadence-t2-');
   writeLoopState(agenticDir, { status: 'active', session_id: SESSION_ID });

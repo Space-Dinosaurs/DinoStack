@@ -3,13 +3,13 @@
  *
  * Adds the lifecycle behaviors that hook-capable adapters provide:
  * - before_agent_start: inject a short risk/methodology reminder
- * - session_shutdown: run the shared stop-context writer best-effort
+ * - session_shutdown: run the shared stop-context writer best-effort (not on reload)
  * - session_compact: queue the DinoStack skill reload (compact-reload.js)
  */
 
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -26,6 +26,26 @@ function resolveCheckoutDir(): string | null {
 
 const checkoutDir = resolveCheckoutDir();
 const stopContextScript = checkoutDir ? join(checkoutDir, "hooks", "stop-context.js") : null;
+
+// session_shutdown reasons: quit and new end the session; fork and resume replace it while the work
+// may continue elsewhere, so they must not mark loop or batch state interrupted; reload keeps the
+// same session running, so it is skipped.
+const SHUTDOWN_CADENCE = new Map([
+  ["quit", "session"],
+  ["new", "session"],
+  ["fork", "turn"],
+  ["resume", "turn"],
+]);
+
+// In Pi's Bun build process.execPath is the pi binary, which would read the payload as a prompt.
+function nodeInterpreter(): string | null {
+  if (!process.versions.bun) return process.execPath;
+  const name = process.platform === "win32" ? "node.exe" : "node";
+  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+    if (dir && existsSync(join(dir, name))) return join(dir, name);
+  }
+  return null;
+}
 
 function sessionIdFromContext(ctx: any): string | null {
   try {
@@ -76,8 +96,11 @@ export default function agenticEngineeringPiExtension(pi: ExtensionAPI) {
     };
   });
 
-  pi.on("session_shutdown", async (_event, ctx) => {
-    if (!stopContextScript || !existsSync(stopContextScript)) return;
+  pi.on("session_shutdown", async (event, ctx) => {
+    const cadence = SHUTDOWN_CADENCE.get(String(event?.reason));
+    if (!cadence || !stopContextScript || !existsSync(stopContextScript)) return;
+    const node = nodeInterpreter();
+    if (!node) return;
     const cwd = process.cwd();
     const payload = {
       cwd,
@@ -85,7 +108,7 @@ export default function agenticEngineeringPiExtension(pi: ExtensionAPI) {
       transcript: transcriptFromContext(ctx),
     };
 
-    spawnSync(process.execPath, [stopContextScript], {
+    spawnSync(node, [stopContextScript, `--cadence=${cadence}`], {
       input: JSON.stringify(payload),
       encoding: "utf8",
       stdio: ["pipe", "ignore", "ignore"],
