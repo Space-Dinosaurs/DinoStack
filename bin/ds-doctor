@@ -192,8 +192,9 @@ Failure modes: missing config -> falls back to ~/DinoStack; no crash. Missing
                managed, project-local, shared-project and user settings,
                highest precedence first. Both absent-precondition paths are
                SKIP, never WARN: the style not installed (nothing to select),
-               and no settings file in any scope, or a file at or above the
-               deciding scope unreadable, unparseable, or not a JSON object
+               and the cwd unavailable, no settings file in any scope, or a
+               file at or above the deciding scope unreadable, unparseable,
+               or not a JSON object
                (the selection is undeterminable, and guessing would WARN a
                possibly correctly-configured machine). Installed with an
                effective outputStyle that is not exactly the style's name
@@ -1806,6 +1807,9 @@ def _output_style_settings_sources(cwd: Path) -> list[tuple[str, Path]]:
     alphabetical order, so the last drop-in wins. The project-local file lives
     at the main checkout root, except outside git or when that root is the
     home directory; a legacy copy in cwd is still read, below the root one.
+    Claude Code also keeps the local file next to `.claude/settings.json` on
+    Windows and when the repository root or its `.git` or `.claude` entry is
+    not owned by the user; those exceptions are not modeled here.
     MDM profiles, server-managed settings and `--settings` are not files
     ds-doctor can see.
     """
@@ -1883,7 +1887,8 @@ def check_output_style_selection(doc: Doctor) -> None:
 
     SKIP, not WARN, on both absent-precondition paths: the style not being
     installed at all (there is nothing to select), and the selection being
-    undeterminable - no settings file present in any scope, or a file at or
+    undeterminable - the cwd unavailable (deleted), no settings file present
+    in any scope, or a file at or
     above the deciding scope unreadable, unparseable, or not a JSON object
     (guessing would be a false WARN on a machine that may well be
     configured).
@@ -1895,7 +1900,11 @@ def check_output_style_selection(doc: Doctor) -> None:
         return
 
     name = _output_style_name(installed)
-    cwd = Path.cwd()
+    try:
+        cwd = Path.cwd()
+    except OSError as exc:
+        doc.skip("output_style_selected", "cwd", f"current directory unavailable: {exc}")
+        return
     user_settings = _settings_path()
     sources = _output_style_settings_sources(cwd)
     present = [(scope, p) for scope, p in sources if p.is_file()]
@@ -1929,30 +1938,51 @@ def check_output_style_selection(doc: Doctor) -> None:
         doc.ok("output_style_selected", f"{p} ({scope}) selects the {name} output style - {where}")
         return
 
+    value = json.dumps(name)
     if decided is None:
         state = "no settings file in scope for {} sets outputStyle (checked: {})".format(
             cwd, ", ".join(str(p) for _, p in present)
+        )
+        advice = (
+            f"run /config and choose {name} (saves to this project's "
+            f".claude/settings.local.json), or set \"outputStyle\": {value} in "
+            f"{user_settings} to make it the default for projects that do not set "
+            "their own"
         )
     else:
         scope, p, selected = decided
         state = f"the effective outputStyle for {cwd} is {selected!r}, from {p} ({scope})"
         if isinstance(selected, str) and selected.lower() == name.lower():
             state += f"; Claude Code matches the value case-sensitively against the style name {name!r}"
+        if scope == "managed":
+            advice = (
+                f"managed policy in {p} decides it and outranks every user and "
+                "project settings file, so ask whoever manages that policy"
+            )
+        elif scope == "user":
+            advice = (
+                f"run /config and choose {name} (saves to this project's "
+                f".claude/settings.local.json), or set \"outputStyle\": {value} "
+                f"in {p}"
+            )
+        else:
+            advice = (
+                f"run /config and choose {name}, or set \"outputStyle\": {value} "
+                f"in {p}; a value in {user_settings} has no effect here while "
+                "this file sets one"
+            )
 
     doc.warn(
         "output_style_selected",
         "{} is installed but {} - the style is not injected into sessions "
         "started here until it is selected. Fix it yourself in Claude Code: "
-        "run /config and choose {} (saves to this project's "
-        ".claude/settings.local.json), or set \"outputStyle\": {} in {} to "
-        "select it for every project. ds-doctor will not write settings.json "
-        "or settings.local.json, in --fix or otherwise (see "
-        "check_output_style_selection's docstring). "
+        "{}. ds-doctor will not write settings.json or settings.local.json, "
+        "in --fix or otherwise (see check_output_style_selection's docstring). "
         "Note the turn-shape rules do NOT depend on this: their always-loaded "
         "carrier is the kernel paragraph in "
         "content/sections/02-delegation.md, and the zero-warrant check is "
         "enforced by hooks/enforce-turn-shape.py on its own.".format(
-            installed, state, name, json.dumps(name), user_settings
+            installed, state, advice
         ),
     )
 

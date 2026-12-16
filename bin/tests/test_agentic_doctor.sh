@@ -3121,6 +3121,40 @@ else
   _fail "T23l output_style_selected: worktree run should find the main checkout's selection\n$OUT"
 fi
 
+# 23m: a project file outranks the user file. User selects DinoStack, the
+# project-local file selects another style -> WARN that names the deciding
+# file and says the user-scope value has no effect here.
+echo '{"outputStyle": "DinoStack"}' > "$T23_HOME/.claude/settings.json"
+mkdir -p "$T23_PROJ/.claude"
+echo '{"outputStyle": "Explanatory"}' > "$T23_PROJ/.claude/settings.local.json"
+t23_invoke
+OUT=$(cat "$T23_HOME/.out")
+if echo "$OUT" | grep -q "^WARN output_style_selected:.*'Explanatory', from .*proj/.claude/settings.local.json (project local).*has no effect here"; then
+  _pass "T23m output_style_selected: project-local value outranks user scope, advice names the deciding file"
+else
+  _fail "T23m output_style_selected: project-local override should WARN and name the deciding file\n$OUT"
+fi
+rm "$T23_PROJ/.claude/settings.local.json"
+
+# 23n: a deleted cwd must SKIP this check, not crash doctor and abort every
+# later check.
+mkdir -p "$T23_HOME/gone"
+(
+  HOME="$T23_HOME"
+  export HOME
+  unset AGENTIC_CONFIG_DIR CLAUDE_CONFIG_DIR CODEX_HOME PI_CODING_AGENT_DIR
+  cd "$T23_HOME/gone" || exit 99
+  rmdir "$T23_HOME/gone"
+  python3 "$DOCTOR"
+) > "$T23_HOME/.out" 2>&1
+OUT=$(cat "$T23_HOME/.out")
+if echo "$OUT" | grep -q "^SKIP output_style_selected: cwd (current directory unavailable" \
+   && ! echo "$OUT" | grep -q "Traceback"; then
+  _pass "T23n output_style_selected: deleted cwd -> SKIP, doctor keeps running"
+else
+  _fail "T23n output_style_selected: deleted cwd must SKIP without a traceback\n$OUT"
+fi
+
 rm -rf "$T23_HOME"
 
 # ---------------------------------------------------------------------------
