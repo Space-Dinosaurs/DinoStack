@@ -364,6 +364,7 @@ content/references/delegation-detail.md
 content/sections/02-delegation.md
 docs/slides/worktree-lifecycle-slides.html
 docs/slides/worktree-lifecycle-slides.md
+hooks/tests/test-pi-session-shutdown.js
 hooks/tests/test-session-end-wrap-state-mark.js
 hooks/tests/test-state-mark-legacy-active.js
 hooks/tests/test-stop-context-cadence.js
