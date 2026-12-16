@@ -407,6 +407,7 @@
   }
 
   @media (max-width: 720px) {
+    th:first-child, td:first-child, th.ae, td.ae { left: auto; }
     body { font-size: 16px; }
     .hero { padding: 56px 0 40px; }
     .hero h1 { font-size: 32px; }
@@ -575,7 +576,7 @@
   <div class="wrap">
     <h2 class="section-head">Table A &middot; Philosophy &amp; Approach</h2>
     <p class="section-sub">DinoStack is the anchor (first data column, tinted).</p>
-    <div class="table-scroll">
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Table A: Philosophy and approach">
       <table>
         <thead>
           <tr>
@@ -737,7 +738,7 @@
   <div class="wrap">
     <h2 class="section-head">Table B &middot; Outcomes &amp; Economics</h2>
     <p class="section-sub">Where the methodologies pay off and what they cost.</p>
-    <div class="table-scroll">
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Table B: Outcomes and economics">
       <table>
         <thead>
           <tr>
@@ -925,7 +926,7 @@
       <span class="pill partial"><span class="dot"></span>Partial (limited or weaker form)</span>
       <span class="pill dash"><span class="dot"></span>Not present / not addressed</span>
     </div>
-    <div class="table-scroll">
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Table C: Capabilities and features">
       <table>
         <thead>
           <tr>
