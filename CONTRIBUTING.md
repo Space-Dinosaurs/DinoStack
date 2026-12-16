@@ -66,7 +66,7 @@ Exit 2 is deliberately distinct from exit 1: it means no gate ran, so it says no
 |---|---|---|
 | bash >= 5 | macOS ships 3.2, under which `scripts/check-methodology-drift.sh` and `bin/tests/test_update_shared_constants.sh` fail for reasons unrelated to your change (below) | `brew install bash` |
 | node + npm >= 11.19 | `npm` is what `scripts/check-npm-audit.sh` audits with; Node 22's bundled npm 10 reports a false actionable advisory, so match CI's npm | `brew install node`, then `npm install -g npm@11.19.0` if older |
-| `espree`, `jiti` | `hooks/tests/test-stdin-guard.js` loads `espree`, a transitive `eslint` dependency; `hooks/tests/test-pi-compact-reload.js` loads `jiti`, a root devDependency. A `node_modules` from before jiti was added fails that test with "Cannot find module 'jiti/static'" | `npm ci` |
+| `espree`, `jiti`, `eslint` | `hooks/tests/test-stdin-guard.js` loads `espree`, a transitive `eslint` dependency; `hooks/tests/test-pi-compact-reload.js` loads `jiti`, a root devDependency. A `node_modules` from before jiti was added fails that test with "Cannot find module 'jiti/static'". With `eslint` installed, `hooks/pre-commit` lints staged `hooks/*.js` against `eslint.config.cjs` (skipped without it) | `npm ci` |
 | pytest, pytest-timeout, pytest-xdist, pyyaml | `bin/tests/` (run in parallel here, serially in CI), and the adapter build scripts | `pip install pytest pytest-timeout pytest-xdist pyyaml` |
 | zsh | the bash/zsh parity assertions in `test_check_resident_budget.sh` and `test_phase8_telemetry_shell.py` | `brew install zsh` |
 | gitleaks | `test_gitleaks_allowlist_scope.sh` hard-fails without it | `brew install gitleaks` |
