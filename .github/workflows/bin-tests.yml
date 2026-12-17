@@ -174,12 +174,12 @@ jobs:
   # across other dirs (different naming convention, previously unwired anywhere).
   bin-sh-tests:
     runs-on: ubuntu-latest
-    # 42, not the 20 hooks-python-tests carries: the backstop has to sit above
+    # 44, not the 20 hooks-python-tests carries: the backstop has to sit above
     # the step bounds below, or it fires first and the step bounds diagnose
-    # nothing. Those bounds sum to 41 (2 + 10 + 2 + 2 + 25), plus a minute
+    # nothing. Those bounds sum to 43 (2 + 10 + 2 + 2 + 2 + 25), plus a minute
     # for the unbounded checkout and setup-python steps. Move the two
     # together.
-    timeout-minutes: 42
+    timeout-minutes: 44
     env:
       PYTHONUNBUFFERED: '1'
     steps:
@@ -245,6 +245,9 @@ jobs:
           tar -xzf "$tarball" gitleaks
           sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
           gitleaks version
+      - name: npm ci (eslint for test_precommit_eslint.sh)
+        timeout-minutes: 2
+        run: npm ci
       - name: build the adapters once (install.sh's own build, skipped below)
         # The builds .claude/install.sh runs (.cursor only under
         # DS_ALL_HARNESSES=1). Run once here so the shell tests' installs can

@@ -108,7 +108,7 @@ if [ -n "$STAGED_JS" ]; then
     fi
     echo "[pre-commit] eslint passed."
   else
-    echo "[pre-commit] WARNING: eslint not found - skipping JS lint (install: npm install --save-dev eslint@8)."
+    echo "[pre-commit] WARNING: eslint not found - skipping JS lint (install: npm ci)."
   fi
 fi
 
