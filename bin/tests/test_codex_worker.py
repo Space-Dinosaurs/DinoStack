@@ -186,6 +186,50 @@ def test_exclusive_claim_and_release(ready):
     assert git(ready, "status", "--porcelain") == initial == ""
 
 
+def test_launch_denials_are_distinct_safe_and_do_not_consume(ready):
+    reservation = json.loads(prepare(ready).stdout)
+    good = event(ready, reservation)
+    token, message = reservation["dispatch_id"], good["tool_input"]["message"]
+
+    def tool(**fields):
+        return dict(good, tool_input=dict(good["tool_input"], **fields))
+
+    no_message = dict(good, tool_input=dict(agent_type="engineer"))
+    no_session = {key: value for key, value in good.items() if key != "session_id"}
+    cases = (
+        (dict(good, tool_input="opaque"), "not a JSON object"),
+        (dict(good, hook_event_name="PostToolUse"), "expected PreToolUse"),
+        (dict(good, tool_name="shell"), "unrecognized launch tool"),
+        (dict(good, agent_id="child"), "nested launch"),
+        (no_session, "missing Codex launch identity (session_id)"),
+        (dict(good, tool_use_id=""), "missing Codex launch identity (tool_use_id)"),
+        (dict(good, cwd="relative"), "cwd is missing or not absolute"),
+        (dict(good, cwd=str(ready / "missing")), "cwd cannot be resolved"),
+        (dict(good, cwd=str(ready / ".agentic")), "cwd does not match"),
+        (tool(items=[]), "items (list) alongside"),
+        (no_message, "message is missing or not a string"),
+        (tool(message=message.replace("\n", "\\n")), "literal backslash-n"),
+        (tool(message="gAAAA" + "X" * 1607), "no dispatch prefix; run ds-codex-dispatch prepare-worker"),
+        (tool(message=message.replace(token, token.upper())), "malformed dispatch ID"),
+        (tool(message=message.replace(token, "0" * 32)), "unknown worker reservation; run ds-codex-dispatch prepare-worker"),
+        (tool(agent_type="worker"), "role does not match"),
+        (tool(message=message.replace(reservation["checkout"], str(ready))), "message prefix does not match"),
+    )
+    reasons = set()
+    for payload, reason in cases:
+        result = run(ready, "claim-worker", event=payload)
+        denied(result, reason)
+        for private in (token, str(ready), "Implement", "XXXX"):
+            assert private not in result.stderr, (reason, result.stderr)
+        reasons.add(result.stderr)
+    assert len(reasons) == len(cases)
+    denied(run(ready, "bind-worker", event=dict(good, hook_event_name="PostToolUse")), "not been claimed")
+    assert run(ready, "claim-worker", event=good).returncode == 0
+    denied(run(ready, "claim-worker", event=good), "already claimed")
+    assert run(ready, "release-worker", token).returncode == 0
+    denied(run(ready, "claim-worker", event=good), "unknown worker reservation")
+
+
 def test_primary_alias_unrelated_clone_and_dirty_worker(ready):
     trees = ready / ".agentic/worktrees"
     (trees / "alias").symlink_to(ready)

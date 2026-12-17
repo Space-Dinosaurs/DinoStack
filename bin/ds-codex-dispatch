@@ -482,10 +482,57 @@ def prefix(record: dict, token: str) -> str:
             f"DinoStack dispatch {token} task {record['task']} risk {record['risk']}")
 
 
-def host_id(value: str) -> str:
+def host_id(value: str, field: str = "") -> str:
     if not isinstance(value, str) or not value.strip():
-        fail("missing Codex launch identity")
+        fail(f"missing Codex launch identity ({field})" if field else "missing Codex launch identity")
     return value
+
+
+LAUNCH_TOOLS = ("Agent", "spawn_agent", "collaborationspawn_agent")
+
+
+def launch_token(event: object, binding: bool) -> str:
+    """Return the dispatch ID from a root launch event, naming the first failed check.
+
+    Diagnostics carry only fixed text, field names and value types, never event values.
+    """
+    if not isinstance(event, dict) or not isinstance(event.get("tool_input"), dict):
+        fail("worker launch event or its tool_input is not a JSON object")
+    expected = "PostToolUse" if binding else "PreToolUse"
+    if event.get("hook_event_name") != expected:
+        fail(f"worker launch event has the wrong hook phase; expected {expected}")
+    if event.get("tool_name") not in LAUNCH_TOOLS:
+        fail("worker launch event names an unrecognized launch tool")
+    if event.get("agent_id"):
+        fail("nested launch from a child agent; return the request to the root conductor")
+    host_id(event.get("session_id"), "session_id")
+    host_id(event.get("tool_use_id"), "tool_use_id")
+    cwd = event.get("cwd")
+    if not isinstance(cwd, str) or not Path(cwd).is_absolute():
+        fail("worker launch cwd is missing or not absolute")
+    try:
+        resolved = Path(cwd).resolve(strict=True)
+    except OSError:
+        fail("worker launch cwd cannot be resolved")
+    if resolved != Path.cwd():
+        fail("worker launch cwd does not match the dispatcher directory; run the hook from the event cwd")
+    tool = event["tool_input"]
+    if "items" in tool:
+        fail(f"worker launch carries items ({type(tool['items']).__name__}) alongside the message; "
+             "send the prefix and brief in message only and omit items")
+    message = tool.get("message")
+    if not isinstance(message, str):
+        fail("worker launch message is missing or not a string; start it with the prepared message_prefix")
+    match = re.search(r"\nDinoStack dispatch (\S+) task ", message)
+    if not match and re.search(r"\\nDinoStack dispatch \S+ task ", message):
+        fail("worker launch message uses a literal backslash-n separator; "
+             "use a real newline after each prefix line")
+    if not match:
+        fail("worker launch message has no dispatch prefix; run ds-codex-dispatch prepare-worker "
+             "and start the message with its message_prefix verbatim")
+    if not re.fullmatch(r"[0-9a-f]{32}", match[1]):
+        fail("worker launch message has a malformed dispatch ID; copy message_prefix verbatim")
+    return match[1]
 
 
 def child_id(event: dict) -> str:
@@ -562,18 +609,15 @@ def worker_command(mode: str, root: Path) -> None:
         print(bound_checkout(common, json.load(sys.stdin)))
         return
     elif mode in ("claim-worker", "bind-worker"):
-        event = json.load(sys.stdin)
-        session, call = host_id(event["session_id"]), host_id(event["tool_use_id"])
+        try:
+            event = json.load(sys.stdin)
+        except ValueError:
+            fail("worker launch event is not valid JSON")
         binding = mode == "bind-worker"
-        expected = "PostToolUse" if binding else "PreToolUse"
+        token = launch_token(event, binding)
+        session, call = event["session_id"], event["tool_use_id"]
         tool = event["tool_input"]
-        message = tool.get("message", "")
-        match = re.search(r"\nDinoStack dispatch ([0-9a-f]{32}) task ", message)
-        if (not match or "items" in tool or event["hook_event_name"] != expected or event.get("agent_id")
-                or event["tool_name"] not in ("Agent", "spawn_agent", "collaborationspawn_agent")
-                or Path(event["cwd"]).resolve(strict=True) != Path.cwd()):
-            fail("missing or invalid worker reservation; run ds-codex-dispatch prepare-worker")
-        token = match[1]
+        message = tool["message"]
     else:
         if len(sys.argv) != 3:
             fail("usage: release-worker DISPATCH_ID")
@@ -594,12 +638,17 @@ def worker_command(mode: str, root: Path) -> None:
             if not db.execute("DELETE FROM workers WHERE token=?", (token,)).rowcount:
                 fail("unknown worker reservation")
         else:
-            row = db.execute("SELECT record FROM workers WHERE token=? AND claimed=?", (token, int(binding))).fetchone()
+            row = db.execute("SELECT record, claimed FROM workers WHERE token=?", (token,)).fetchone()
             if not row:
-                fail("unknown or already claimed worker reservation")
+                fail("unknown worker reservation; run ds-codex-dispatch prepare-worker")
+            if row[1] != int(binding):
+                fail("worker reservation has not been claimed by a launch" if binding
+                     else "worker reservation already claimed; prepare a new dispatch")
             record = json.loads(row[0])
-            if tool.get("agent_type") != record["role"] or not message.startswith(prefix(record, token) + "\n"):
-                fail("worker role or message prefix does not match reservation")
+            if tool.get("agent_type") != record["role"]:
+                fail("worker role does not match reservation")
+            if not message.startswith(prefix(record, token) + "\n"):
+                fail("worker message prefix does not match reservation")
             if binding:
                 if record.get("session") != session or record.get("call") != call or "agent" in record:
                     fail("unexpected or repeated worker binding")
@@ -622,6 +671,9 @@ if len(sys.argv) > 1 and sys.argv[1] in ("prepare-worker", "claim-worker", "bind
     try:
         worker_command(sys.argv[1], repo_root())
     except (ValueError, OSError, TypeError, KeyError, AttributeError, sqlite3.Error) as exc:
+        if sys.argv[1] in ("claim-worker", "bind-worker"):
+            # Exception text can carry event values or paths.
+            fail(f"invalid worker dispatch ({type(exc).__name__})")
         fail(f"invalid worker dispatch: {exc}")
     raise SystemExit(0)
 
