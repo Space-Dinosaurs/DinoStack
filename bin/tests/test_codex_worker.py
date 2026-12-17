@@ -203,7 +203,7 @@ def test_launch_denials_are_distinct_safe_and_do_not_consume(ready):
         (dict(good, agent_id="child"), "nested launch"),
         (no_session, "missing Codex launch identity (session_id)"),
         (dict(good, tool_use_id=""), "missing Codex launch identity (tool_use_id)"),
-        (dict(good, cwd="relative"), "cwd is missing or not absolute"),
+        (dict(good, cwd=None), "cwd is missing or not a string"),
         (dict(good, cwd=str(ready / "missing")), "cwd cannot be resolved"),
         (dict(good, cwd=str(ready / ".agentic")), "cwd does not match"),
         (tool(items=[]), "items (list) alongside"),
@@ -222,9 +222,13 @@ def test_launch_denials_are_distinct_safe_and_do_not_consume(ready):
         for private in (token, str(ready), "Implement", "XXXX"):
             assert private not in result.stderr, (reason, result.stderr)
         reasons.add(result.stderr)
-    assert len(reasons) == len(cases)
+    for result, reason in ((run(ready, "bind-worker", event=good), "expected PostToolUse"),
+                           (run(ready, "claim-worker"), "not valid JSON")):
+        denied(result, reason)
+        reasons.add(result.stderr)
+    assert len(reasons) == len(cases) + 2
     denied(run(ready, "bind-worker", event=dict(good, hook_event_name="PostToolUse")), "not been claimed")
-    assert run(ready, "claim-worker", event=good).returncode == 0
+    assert run(ready, "claim-worker", event=dict(good, cwd=".")).returncode == 0
     denied(run(ready, "claim-worker", event=good), "already claimed")
     assert run(ready, "release-worker", token).returncode == 0
     denied(run(ready, "claim-worker", event=good), "unknown worker reservation")

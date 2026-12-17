@@ -1,6 +1,7 @@
 """Exercise commands from a staged, trusted Codex hook snapshot."""
 
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -153,3 +154,19 @@ def test_staged_full_elevated_route_binds_patches_and_releases(staged):
     assert patch(project / "outside.txt") == 2
     subprocess.run([DISPATCH, "release-worker", reservation["dispatch_id"]], cwd=project, env=env, check=True)
     assert patch(checkout / "own.txt") == 2
+
+
+def test_dispatcher_timeout_reports_no_path(monkeypatch, tmp_path):
+    spec = importlib.util.spec_from_file_location("activation", REPO / ".codex/hooks/activation.py")
+    activation = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(activation)
+
+    def hang(command, **_):
+        raise subprocess.TimeoutExpired(command, 10)
+
+    monkeypatch.setattr(activation.subprocess, "run", hang)
+    event = dict(tool_name="spawn_agent", hook_event_name="PostToolUse", cwd=str(tmp_path),
+                 tool_input=dict(agent_type="engineer"))
+    with pytest.raises(ValueError) as denial:
+        activation.check_tool(event, b"{}", {}, REPO / "bin")
+    assert str(denial.value) == "ds-codex-dispatch bind-worker timed out"

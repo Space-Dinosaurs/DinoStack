@@ -508,8 +508,8 @@ def launch_token(event: object, binding: bool) -> str:
     host_id(event.get("session_id"), "session_id")
     host_id(event.get("tool_use_id"), "tool_use_id")
     cwd = event.get("cwd")
-    if not isinstance(cwd, str) or not Path(cwd).is_absolute():
-        fail("worker launch cwd is missing or not absolute")
+    if not isinstance(cwd, str):
+        fail("worker launch cwd is missing or not a string")
     try:
         resolved = Path(cwd).resolve(strict=True)
     except OSError:

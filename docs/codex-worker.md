@@ -94,10 +94,10 @@ allowing one asynchronous launch. It does not fetch again.
 Each rejected launch names the failed check: event shape, hook phase, launch
 tool, nested child identity, missing session or call identity, working
 directory, `items`, message type, literal separator, missing prefix, malformed
-or unknown dispatch ID, claim state, role or prefix mismatch. The reason never
-includes event values, paths, the dispatch ID or the brief. A rejected launch
-does not consume the reservation. A message without a
-dispatch prefix and an unknown dispatch ID both direct you to `prepare-worker`.
+or unknown dispatch ID, claim state, role or prefix mismatch. These launch
+checks report no event values, paths, dispatch ID or brief. A rejected launch
+does not consume the reservation. A message without a dispatch prefix and an
+unknown dispatch ID both direct you to `prepare-worker`.
 
 The PostToolUse hook calls `bind-worker` with the matching session and tool call.
 Codex v1 returns the child ID directly. For v2 the hook resolves the task path
