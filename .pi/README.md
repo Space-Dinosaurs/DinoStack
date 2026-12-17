@@ -48,7 +48,7 @@ Global install writes:
 - `~/.pi/agent/skills/dinostack/METHODOLOGY.md`
 - symlinks from `~/.pi/agent/skills/dinostack/{commands,references,rules,agents}` to this repo's `content/`
 - symlinks from `~/.pi/agent/prompts/*.md` to `.pi/prompts/*.md`
-- a symlink from `~/.pi/agent/extensions/dinostack/index.ts` to `.pi/extensions/dinostack/index.ts`; on `session_compact` the extension queues a message telling the agent to read the installed `SKILL.md` again
+- a symlink from `~/.pi/agent/extensions/dinostack/index.ts` to `.pi/extensions/dinostack/index.ts`; on `session_compact` the extension queues a message telling the agent to read the installed `SKILL.md` again, and on `session_shutdown` it runs `hooks/stop-context.js` with Node, which writes session context to the project's `.agentic/context.md` plus per-developer telemetry. Reasons `quit` and `new` also mark an active loop or batch interrupted; `fork` and `resume` do not; `reload` runs nothing
 - shared activation config at `~/.claude/agentic-engineering.json`
 
 ## Uninstall global install

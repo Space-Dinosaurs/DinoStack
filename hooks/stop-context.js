@@ -10,10 +10,9 @@
  *          flag: --cadence=turn (this hook's install.sh-wired default) only
  *          refreshes a liveness timestamp on every turn; the terminal
  *          interrupted-mark now lives on hooks/session-end-wrap.js
- *          (SessionEnd, once per session). --cadence=session (or an
- *          absent/unrecognized flag) preserves this file's pre-existing
- *          behavior for callers, such as Pi's session_shutdown, that invoke
- *          this script directly without the flag. Writes
+ *          (SessionEnd, once per session). --cadence=session (Pi's
+ *          session_shutdown on quit/new; also the fallback for an
+ *          absent/unrecognized flag) marks them interrupted. Writes
  *          per-developer session telemetry via a three-branch identity gate:
  *          confirmed identity -> per-project log + global mirror; provisional
  *          identity or no identity -> pending buffer (~/.agentic/session-log/.pending/).
@@ -341,9 +340,8 @@ const { readStdinGuarded } = require('./lib/stdin-guard.js');
 // fires once per TURN (per the Claude Code Stop-hook docs), not once per
 // session, so its default dispatch is refreshLiveness (--cadence=turn);
 // markInterrupted (--cadence=session) is reserved for the terminal cadence
-// and is also the fallback when --cadence is absent/unrecognized, preserving
-// this file's historical behavior for callers (e.g. Pi's session_shutdown)
-// that invoke this script without the flag.
+// (Pi's session_shutdown passes it on quit/new) and is also the fallback when
+// --cadence is absent/unrecognized, preserving this file's historical behavior.
 const stateMark = require('./lib/state-mark.js');
 
 // ---------------------------------------------------------------------------
@@ -1296,8 +1294,7 @@ async function run() {
   // --- 3a. Dispatch cadence: --cadence=turn -> refreshLiveness (per-turn
   // liveness only, never marks interrupted); --cadence=session or
   // absent/unrecognized -> markInterrupted (today's behavior, preserved as
-  // the fallback for callers such as Pi's session_shutdown that invoke this
-  // script without the flag). See hooks/lib/state-mark.js for both.
+  // the fallback). See hooks/lib/state-mark.js for both.
   const cadenceArg = process.argv.find((a) => a.startsWith('--cadence='));
   const cadence = cadenceArg ? cadenceArg.slice('--cadence='.length) : 'session';
   const stateMarkFn = cadence === 'turn' ? stateMark.refreshLiveness : stateMark.markInterrupted;
