@@ -234,6 +234,18 @@ def test_launch_denials_are_distinct_safe_and_do_not_consume(ready):
     denied(run(ready, "claim-worker", event=good), "unknown worker reservation")
 
 
+def test_bind_exception_reports_type_without_path(ready):
+    reservation = json.loads(prepare(ready).stdout)
+    pre = event(ready, reservation)
+    assert run(ready, "claim-worker", event=pre).returncode == 0
+    missing = ready.parent / "private-transcript.jsonl"
+    post = dict(pre, hook_event_name="PostToolUse", transcript_path=str(missing),
+                tool_response=json.dumps({"task_name": "/root/a"}))
+    result = run(ready, "bind-worker", event=post)
+    denied(result, "invalid worker dispatch (FileNotFoundError)")
+    assert str(missing) not in result.stderr and "private-transcript" not in result.stderr
+
+
 def test_primary_alias_unrelated_clone_and_dirty_worker(ready):
     trees = ready / ".agentic/worktrees"
     (trees / "alias").symlink_to(ready)
