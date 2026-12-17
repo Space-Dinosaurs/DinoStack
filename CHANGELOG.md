@@ -3,6 +3,23 @@
 
 # Changelog
 
+## 2026-12-17
+
+### Uncategorized
+
+- **#1153** [Restore the pre-commit eslint step after the ESLint 10 bump](https://github.com/Space-Dinosaurs/DinoStack/pull/1153) - tyson-solara6
+- **#1152** [Make the Pi extension's session_shutdown handler actually run for installed users](https://github.com/Space-Dinosaurs/DinoStack/pull/1152) - tyson-solara6
+
+## 2026-12-16
+
+### Fixes
+
+- **#1148** [resolve output-style selection across every settings scope](https://github.com/Space-Dinosaurs/DinoStack/pull/1148) - tyson-solara6
+
+### Uncategorized
+
+- **#1149** [Reload the DinoStack skill after context compaction (Claude Code, Codex, Pi)](https://github.com/Space-Dinosaurs/DinoStack/pull/1149) - tyson-solara6
+
 ## 2026-12-15
 
 ### Uncategorized
@@ -2434,17 +2451,9 @@
 
 ## 2026-05-07
 
-### Features
-
-- **#26** [add OpenCode session context plugin and update install script](https://github.com/Space-Dinosaurs/DinoStack/pull/26) - tristanlee85
-
 ### Fixes
 
 - **#56** [add missing step-4-to-quality-gate connector arrow](https://github.com/Space-Dinosaurs/DinoStack/pull/56) - tyson-solara6
-
-### Uncategorized
-
-- **#25** [Move framework update to Node TUI](https://github.com/Space-Dinosaurs/DinoStack/pull/25) - tristanlee85
 
 ## 2026-05-03
 
@@ -2499,14 +2508,9 @@
 - **#31** [Skeptic calibration drift detection (Gap 2)](https://github.com/Space-Dinosaurs/DinoStack/pull/31) - tyson-solara6
 - **#29** [cost & latency observability (Gap 1)](https://github.com/Space-Dinosaurs/DinoStack/pull/29) - tyson-solara6
 
-### Documentation
-
-- **#24** [Path 1 restructure handoff](https://github.com/Space-Dinosaurs/DinoStack/pull/24) - tyson-solara6
-
 ### Maintenance
 
 - **#35** [re-baseline conductor with full 20 fixtures](https://github.com/Space-Dinosaurs/DinoStack/pull/35) - tyson-solara6
 - **#34** [re-baseline debugger with full 5 fixtures](https://github.com/Space-Dinosaurs/DinoStack/pull/34) - tyson-solara6
 - **#30** [sync public docs with cost-observability changes](https://github.com/Space-Dinosaurs/DinoStack/pull/30) - tyson-solara6
 - **#28** [sync public docs and slides with tiered manifest enforcement](https://github.com/Space-Dinosaurs/DinoStack/pull/28) - tyson-solara6
-- **#27** [tiered Skeptic enforcement for module manifests](https://github.com/Space-Dinosaurs/DinoStack/pull/27) - tyson-solara6
