@@ -86,9 +86,18 @@ prepare a fresh worktree and renew any obsolete review. Preserve outstanding wor
 Use the returned `message_prefix` verbatim as the start of the native
 `spawn_agent` message, append a newline and the worker brief, and set
 `agent_type` explicitly to the prepared role. Retain the returned `dispatch_id`.
-The trusted PreToolUse hook calls `claim-worker` with the event on stdin. It
+Omit `items`, even an empty list, and use a real newline rather than a literal
+`\n`. The trusted PreToolUse hook calls `claim-worker` with the event on stdin. It
 rechecks the reservation, evidence, checkout and local tracking ref before
 allowing one asynchronous launch. It does not fetch again.
+
+Each rejected launch names the failed check: event shape, hook phase, launch
+tool, nested child identity, missing session or call identity, working
+directory, `items`, message type, literal separator, missing prefix, malformed
+or unknown dispatch ID, claim state, role or prefix mismatch. These launch
+checks report no event values, paths, dispatch ID or brief. A rejected launch
+does not consume the reservation. A message without a dispatch prefix and an
+unknown dispatch ID both direct you to `prepare-worker`.
 
 The PostToolUse hook calls `bind-worker` with the matching session and tool call.
 Codex v1 returns the child ID directly. For v2 the hook resolves the task path

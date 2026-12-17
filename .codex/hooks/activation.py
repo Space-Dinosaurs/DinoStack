@@ -68,8 +68,13 @@ def check_tool(event, raw, status, helpers):
         raise ValueError("unsupported worker event")
     role = event["tool_input"].get("agent_type")
     if role not in READ_ONLY and role not in PROJECT_CAPTURE:
-        subprocess.run([helpers / "ds-codex-dispatch", operation], cwd=event["cwd"], input=raw,
-                       stdout=subprocess.DEVNULL, check=True, timeout=10)
+        try:
+            result = subprocess.run([helpers / "ds-codex-dispatch", operation], cwd=event["cwd"], input=raw,
+                                    stdout=subprocess.DEVNULL, timeout=10)
+        except subprocess.TimeoutExpired:
+            raise ValueError(f"ds-codex-dispatch {operation} timed out") from None
+        if result.returncode:
+            raise ValueError(f"ds-codex-dispatch {operation} returned exit status {result.returncode}")
 
 
 def main():

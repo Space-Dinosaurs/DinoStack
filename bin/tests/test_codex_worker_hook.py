@@ -1,5 +1,7 @@
 """Exercise commands from a staged, trusted Codex hook snapshot."""
 
+import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -115,3 +117,56 @@ def test_staged_native_launch_claims_once(staged):
     assert invoke(**tool).returncode == 2
     subprocess.run([DISPATCH, "release-worker", reservation["dispatch_id"]], cwd=project,
                    env=env, check=True)
+
+
+def test_staged_full_elevated_route_binds_patches_and_releases(staged):
+    invoke, project, env, config = staged
+    checkout = setup_checkout(staged)
+    config.write_text('{"mode":"opt-out","profile":"default"}')
+    plan, review = project.parent / "plan.md", project.parent / "review.json"
+    plan.write_text("Add own.txt inside the worker checkout")
+    review.write_text(json.dumps(dict(
+        task="fixture", reviewer="skeptic", verdict="approved", open_questions=[],
+        base_commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=project, text=True).strip(),
+        plan_sha256=hashlib.sha256(plan.read_bytes()).hexdigest(),
+        scope=dict(source_ref="ticket:fixture", outcome="Isolated patch", acceptance=["Only own.txt"],
+                   architecture="preserved", correction_check="none-applicable"))))
+    reservation = json.loads(subprocess.check_output(
+        [DISPATCH, "prepare-worker", "--role", "engineer", "--task", "fixture", "--risk", "Elevated",
+         "--plan", plan, "--review", review, "--checkout", checkout], cwd=project, env=env))
+    tool = dict(agent_type="engineer", message=reservation["message_prefix"] + "\nPrivate brief")
+    for fields, reason in ((dict(items=[]), "items (list) alongside"),
+                           (dict(message=tool["message"].replace("\n", "\\n")), "literal backslash-n")):
+        result = invoke(**dict(tool, **fields))
+        assert result.returncode == 2 and reason in result.stderr, result
+        for private in (reservation["dispatch_id"], "Private brief", str(project), str(REPO)):
+            assert private not in result.stderr, result.stderr
+    assert invoke(**tool).returncode == 0
+    child = dict(agent_id="child", agent_type="engineer")
+    bound = invoke("PostToolUse", metadata=dict(tool_response=json.dumps(dict(agent_id="child"))), **tool)
+    assert bound.returncode == 0, bound
+
+    def patch(target):
+        body = f"*** Begin Patch\n*** Add File: {target}\n+hello\n*** End Patch\n"
+        return invoke(name="apply_patch", metadata=child, command=body).returncode
+
+    assert patch(checkout / "own.txt") == 0
+    assert patch(project / "outside.txt") == 2
+    subprocess.run([DISPATCH, "release-worker", reservation["dispatch_id"]], cwd=project, env=env, check=True)
+    assert patch(checkout / "own.txt") == 2
+
+
+def test_dispatcher_timeout_reports_no_path(monkeypatch, tmp_path):
+    spec = importlib.util.spec_from_file_location("activation", REPO / ".codex/hooks/activation.py")
+    activation = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(activation)
+
+    def hang(command, **_):
+        raise subprocess.TimeoutExpired(command, 10)
+
+    monkeypatch.setattr(activation.subprocess, "run", hang)
+    event = dict(tool_name="spawn_agent", hook_event_name="PostToolUse", cwd=str(tmp_path),
+                 tool_input=dict(agent_type="engineer"))
+    with pytest.raises(ValueError) as denial:
+        activation.check_tool(event, b"{}", {}, REPO / "bin")
+    assert str(denial.value) == "ds-codex-dispatch bind-worker timed out"
