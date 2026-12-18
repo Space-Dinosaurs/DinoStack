@@ -424,9 +424,12 @@ echo "OK: no docs/planning/ files are tracked."'
 # Changed paths: commits since the merge base with main, uncommitted edits,
 # and untracked files. A test file is selected when it is itself changed or
 # its text contains a changed path's repo-relative path, its file name, or
-# (for .py/.js) its stem. Known misses, which CI still catches: tests that
-# find their target by directory glob, build its path at runtime, or import
-# it under a name other than its stem.
+# (for .py/.js) its stem. A Markdown file matches only by a repo-relative
+# path with a directory component: root docs and bare .md names appear in
+# dozens of prose-pin tests, which would select most of the suite on every
+# docs-currency edit. Known misses, which CI still catches: those prose-pin
+# tests, and tests that find their target by directory glob, build its path
+# at runtime, or import it under a name other than its stem.
 FAST_NOTE=""
 FAST_SELECTED=""
 FAST_SKIPPED=""
@@ -446,7 +449,8 @@ if [ "$FAST" = 1 ]; then
     FAST_NOTE="--fast: listing changed paths against $_fast_base failed, so every suite ran"
   else
     LC_ALL=C sort -u "$FAST_DIR/all" | grep -v '^$' >"$FAST_DIR/changed"
-    awk '{ print; n = $0; sub(/.*\//, "", n); print n
+    awk '/\.md$/ { if (index($0, "/")) print; next }
+         { print; n = $0; sub(/.*\//, "", n); print n
            if (n ~ /\.(py|js)$/) { s = n; sub(/\.[^.]*$/, "", s); if (s != "") print s } }' \
       "$FAST_DIR/changed" | grep -v '^$' | LC_ALL=C sort -u >"$FAST_DIR/needles"
     FAST_NOTE="--fast: base $_fast_base, $(grep -c . "$FAST_DIR/changed") changed paths"

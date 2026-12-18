@@ -522,6 +522,8 @@ printf 'X = 1\n' > "$FX/bin/tests/helper_mod.py"
 printf 'import helper_mod\n\ndef test_helper():\n    assert helper_mod.X == 1\n' > "$FX/bin/tests/test_uses_helper.py"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$FX/bin/tests/test_stub.sh"
 printf 'def test_stub():\n    assert False\n' > "$FX/bin/tests/test_stub.py"
+printf 'notes\n' > "$FX/NOTES.md"
+printf '#!/usr/bin/env bash\ngrep -q notes NOTES.md\nexit 1\n' > "$FX/bin/tests/test_notes_pin.sh"
 for f in test-stub.js test-wrap-acquire-lock.js test-wrap-release-lock.js; do
   printf 'process.exit(1);\n' > "$FX/hooks/tests/$f"
 done
@@ -531,6 +533,7 @@ printf 'raise SystemExit(1)\n' > "$FX/hooks/tests/test-stub.py"
   && git checkout -qb feature \
   && printf '#!/usr/bin/env bash\necho widget v2\n' > scripts/widget.sh \
   && printf 'X = 1\nY = 2\n' > bin/tests/helper_mod.py \
+  && printf 'notes v2\n' > NOTES.md \
   && git commit -qam change \
   && printf '#!/usr/bin/env bash\nexit 0\n' > bin/tests/test_untracked_new.sh ) >/dev/null 2>&1
 out="$(run_fixture "$FX" --fast)"
@@ -545,6 +548,12 @@ if [ "$rc" -eq 0 ] \
   _pass "--fast selects the referencing, stem-importing and untracked tests, skips the rest, and lists both"
 else
   _fail "--fast expected exit 0 selecting test_widget.sh, test_untracked_new.sh and test_uses_helper.py, got $rc:
+$out"
+fi
+if [ "$rc" -eq 0 ] && ! printf '%s' "$out" | grep -q "test_notes_pin.sh"; then
+  _pass "--fast: a changed root-level .md file does not select a test that names it"
+else
+  _fail "--fast selected test_notes_pin.sh from a root-level NOTES.md change (got $rc):
 $out"
 fi
 out="$(run_fixture "$FX")"
