@@ -517,19 +517,33 @@ def launch_token(event: object, binding: bool) -> str:
     if resolved != Path.cwd():
         fail("worker launch cwd does not match the dispatcher directory; run the hook from the event cwd")
     tool = event["tool_input"]
+    named = "task_name" in tool
     if "items" in tool:
         fail(f"worker launch carries items ({type(tool['items']).__name__}) alongside the message; "
-             "send the prefix and brief in message only and omit items")
+             + ("send the brief in message only and omit items" if named
+                else "send the prefix and brief in message only and omit items"))
     message = tool.get("message")
     if not isinstance(message, str):
-        fail("worker launch message is missing or not a string; start it with the prepared message_prefix")
+        fail("worker launch message is missing or not a string" if named else
+             "worker launch message is missing or not a string; start it with the prepared message_prefix")
+    if named:
+        # Codex v2 messages can arrive encrypted, so the dispatch ID travels in the plaintext task_name.
+        name = tool["task_name"]
+        if not isinstance(name, str) or not name:
+            fail("worker launch task_name is empty or not a string; pass prepare-worker's task_name verbatim")
+        match = re.fullmatch(r"ds_([0-9a-f]{32})", name)
+        if not match:
+            fail("worker launch task_name is not a prepared dispatch name; "
+                 "pass prepare-worker's task_name verbatim")
+        return match[1]
     match = re.search(r"\nDinoStack dispatch (\S+) task ", message)
     if not match and re.search(r"\\nDinoStack dispatch \S+ task ", message):
         fail("worker launch message uses a literal backslash-n separator; "
              "use a real newline after each prefix line")
     if not match:
         fail("worker launch message has no dispatch prefix; run ds-codex-dispatch prepare-worker "
-             "and start the message with its message_prefix verbatim")
+             "and start the message with its message_prefix verbatim, "
+             "or on Codex multi-agent v2 pass its task_name instead")
     if not re.fullmatch(r"[0-9a-f]{32}", match[1]):
         fail("worker launch message has a malformed dispatch ID; copy message_prefix verbatim")
     return match[1]
@@ -617,7 +631,7 @@ def worker_command(mode: str, root: Path) -> None:
         token = launch_token(event, binding)
         session, call = event["session_id"], event["tool_use_id"]
         tool = event["tool_input"]
-        message = tool["message"]
+        named = "task_name" in tool
     else:
         if len(sys.argv) != 3:
             fail("usage: release-worker DISPATCH_ID")
@@ -647,7 +661,7 @@ def worker_command(mode: str, root: Path) -> None:
             record = json.loads(row[0])
             if tool.get("agent_type") != record["role"]:
                 fail("worker role does not match reservation")
-            if not message.startswith(prefix(record, token) + "\n"):
+            if not named and not tool["message"].startswith(prefix(record, token) + "\n"):
                 fail("worker message prefix does not match reservation")
             if binding:
                 if record.get("session") != session or record.get("call") != call or "agent" in record:
@@ -664,7 +678,7 @@ def worker_command(mode: str, root: Path) -> None:
             db.execute("UPDATE workers SET claimed=1, record=? WHERE token=?", (json.dumps(record), token))
     if mode == "prepare-worker":
         print(json.dumps(dict(dispatch_id=token, checkout=record["checkout"],
-                              message_prefix=prefix(record, token))))
+                              message_prefix=prefix(record, token), task_name="ds_" + token)))
 
 
 if len(sys.argv) > 1 and sys.argv[1] in ("prepare-worker", "claim-worker", "bind-worker", "worker-checkout", "release-worker"):

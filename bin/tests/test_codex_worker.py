@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import sqlite3
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -287,3 +288,91 @@ def test_ticket_must_contain_current_base(ready):
         "commit", "--allow-empty", "-qm", "advance main")
     git(ready, "push", "origin", "main")
     denied(prepare(ready, evidence=["--ticket-branch", "one"]), "must descend")
+
+
+OPAQUE = "gAAAA" + "X" * 1607
+
+
+def named_event(project, reservation, role="engineer", **fields):
+    tool = dict(agent_type=role, task_name=reservation["task_name"], message=OPAQUE)
+    return dict(event(project, reservation, role), tool_input=dict(tool, **fields))
+
+
+def stored(project, token):
+    with sqlite3.connect(project / ".git/dinostack-workers.sqlite3") as db:
+        return json.loads(db.execute("SELECT record FROM workers WHERE token=?", (token,)).fetchone()[0])
+
+
+def test_named_launch_claims_and_binds_without_reading_message(ready):
+    reservation = json.loads(prepare(ready).stdout)
+    assert reservation["task_name"] == "ds_" + reservation["dispatch_id"]
+    pre = named_event(ready, reservation)
+    result = run(ready, "claim-worker", event=pre)
+    assert result.returncode == 0, result.stderr
+    path = "/root/" + reservation["task_name"]
+    transcript = ready.parent / "transcript.jsonl"
+    item = dict(type="SubAgentActivity", kind="started", id="call1", agent_path=path, agent_thread_id="child")
+    transcript.write_text(json.dumps(dict(type="event_msg", payload=dict(thread_id="fixture", item=item))) + "\n")
+    post = dict(pre, hook_event_name="PostToolUse", transcript_path=str(transcript),
+                tool_response=json.dumps({"task_name": path}))
+    result = run(ready, "bind-worker", event=post)
+    assert result.returncode == 0, result.stderr
+    assert stored(ready, reservation["dispatch_id"])["agent"] == "child"
+
+
+def test_named_launch_has_no_message_fallback(ready):
+    reservation = json.loads(prepare(ready).stdout)
+    for value in (None, ""):
+        payload = named_event(ready, reservation, task_name=value,
+                              message=reservation["message_prefix"] + "\nImplement")
+        denied(run(ready, "claim-worker", event=payload), "task_name is empty or not a string")
+    assert run(ready, "claim-worker", event=event(ready, reservation)).returncode == 0
+
+
+def test_named_carrier_selects_only_its_reservation(ready):
+    first = json.loads(prepare(ready).stdout)
+    second = json.loads(prepare(ready, "two").stdout)
+    mixed = named_event(ready, first, message=second["message_prefix"] + "\nImplement")
+    assert run(ready, "claim-worker", event=mixed).returncode == 0
+    assert stored(ready, first["dispatch_id"]).get("session") == "fixture"
+    assert "session" not in stored(ready, second["dispatch_id"])
+    assert run(ready, "claim-worker", event=event(ready, second)).returncode == 0
+
+
+def test_named_denials_are_distinct_safe_and_do_not_consume(ready):
+    reservation = json.loads(prepare(ready).stdout)
+    other = json.loads(prepare(ready, "two").stdout)
+    token, name = reservation["dispatch_id"], reservation["task_name"]
+    claimed = named_event(ready, other)
+    assert run(ready, "claim-worker", event=claimed).returncode == 0
+    groups = (
+        ((dict(task_name=None), dict(task_name=""), dict(task_name=7)), "task_name is empty or not a string"),
+        ((dict(task_name=name.upper()), dict(task_name="ds_" + token.upper()),
+          dict(task_name="ds_" + token[:31]), dict(task_name="tester"), dict(task_name=token),
+          dict(task_name="x" + name + "y")), "task_name is not a prepared dispatch name"),
+        ((dict(task_name="ds_" + "0" * 32),), "unknown worker reservation; run ds-codex-dispatch prepare-worker"),
+        ((dict(agent_type="worker"),), "role does not match"),
+        ((dict(items=[]),), "send the brief in message only and omit items"),
+        ((dict(message=None),), "message is missing or not a string"),
+    )
+    reasons = set()
+    for variants, reason in groups:
+        for fields in variants:
+            result = run(ready, "claim-worker", event=named_event(ready, reservation, **fields))
+            denied(result, reason)
+            reasons.add(result.stderr)
+    result = run(ready, "claim-worker", event=claimed)
+    denied(result, "already claimed")
+    reasons.add(result.stderr)
+    for text in reasons:
+        for private in (token, other["dispatch_id"], str(ready), "XXXX"):
+            assert private not in text, text
+    assert len(reasons) == len(groups) + 1
+    assert run(ready, "claim-worker", event=named_event(ready, reservation)).returncode == 0
+
+
+def test_unprefixed_v1_reason_names_task_name(ready):
+    reservation = json.loads(prepare(ready).stdout)
+    payload = event(ready, reservation)
+    payload["tool_input"]["message"] = OPAQUE
+    denied(run(ready, "claim-worker", event=payload), "on Codex multi-agent v2 pass its task_name instead")

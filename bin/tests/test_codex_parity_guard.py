@@ -30,8 +30,8 @@ def test_host_worker_lifetime(staged, name, role):
     own = Path(reservation["checkout"]) / "new.txt"
     response = dict(agent_id=CHILD)
     if name == "collaborationspawn_agent":
-        tool.update(task_name="tester", fork_turns="none")
-        response = dict(task_name="/root/tester")
+        tool.update(task_name=reservation["task_name"], fork_turns="none")
+        response = dict(task_name="/root/" + reservation["task_name"])
     launch = invoke(name=name, **tool)
     assert launch.returncode == 0, launch.stderr
     assert patch(invoke, own, **child).returncode == 2
