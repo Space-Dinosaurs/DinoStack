@@ -17,10 +17,10 @@ GitHub disallows self-approval and no human reviewer is present). Admin bypass
 defeats `strict`: a behind-base PR can merge without being brought up to date,
 and the resulting squash synthesizes a tree that no run ever evaluated.
 
-**This file is the ONLY site that carries the measurement.** The 15 consolidated
+**This file is the ONLY site that carries the measurement.** The 16 consolidated
 workflows' `on:` comments state the qualitative claim and point here, and
 `verify-merged-tree.yml`'s header does the same, precisely so that re-measuring
-(see the retirement condition) touches one file rather than seventeen. Do not
+(see the retirement condition) touches one file rather than eighteen. Do not
 copy the figures below into a workflow comment.
 
 Measured over the 25 most recent first-parent merges (comparing each squash
@@ -56,14 +56,24 @@ merged trees had never been evaluated by any run**:
 - **`verify-merged-tree.yml` is the single post-merge run**, on
   `push: branches: [main]` + `workflow_dispatch`. Its `needs-full-run` gate job
   (~10 s) compares the pushed commit's tree object against the tree of the
-  merged PR's head commit and sets `run_full`. When the trees match, the whole
-  suite skips - the PR already tested exactly this content. Both tree SHAs and
-  the verdict are printed to the log so the operator can read why it ran or
-  skipped.
+  merged PR's head commit and sets `run_full`. The whole suite skips only when
+  the trees match AND every context in `main`'s required set (listed from
+  `rules/branches/main`, non-empty, and covering every non-matrix job key in
+  `bin-tests.yml` and `hooks-tests.yml`) has a latest check run or status on
+  the PR head that is success, skipped or neutral - the PR already tested AND
+  passed exactly this content. A matching tree alone proves only that a run
+  saw it: an `--admin` merge can land a PR whose required checks were red or
+  still pending. Both listings are paginated; the derived job list can only
+  push the verdict toward running. Both tree SHAs, the context set, the job
+  list, each context's result and the verdict are printed to the log so the
+  operator can read why it ran or skipped. `bin/tests/test_verify_merged_tree_gate.sh`
+  runs the step's own `run:` block against a scratch repo and a stub `gh`.
 
   **The gate fails open, always toward running, on two distinct axes:**
   1. *Inside the script* - any inability to resolve the PR, fetch
-     `refs/pull/N/head`, or read either tree yields `run_full=true`.
+     `refs/pull/N/head`, read either tree, list the required contexts or the
+     head's check runs and statuses, or parse the job keys yields
+     `run_full=true`.
   2. *At the job boundary* - every suite job guards on
      `if: ${{ !cancelled() && (needs.needs-full-run.result != 'success' || needs.needs-full-run.outputs.run_full == 'true') }}`
      (`merged-codex-skill-sync` adds `inputs.all_harnesses &&` after
@@ -75,7 +85,7 @@ merged trees had never been evaluated by any run**:
      would SKIP every suite job instead of running it - inverting the contract
      precisely when the gate is least trustworthy. `!cancelled()` rather than
      `always()`: the same run-on-gate-failure behavior, but an operator/API
-     cancel of the gate does not go on to start all 10 suite jobs. The
+     cancel of the gate does not go on to start all 13 suite jobs. The
      `${{ }}` wrapper is mandatory, not cosmetic - a bare leading `!` opens a
      YAML tag and `if: !cancelled() && ...` is a scanner error.
 
@@ -119,7 +129,7 @@ merged trees had never been evaluated by any run**:
 
 ## What is in the full suite
 
-Every check the 15 consolidated workflows ran, because on a behind-base merged
+Every check the 16 consolidated workflows ran, because on a behind-base merged
 tree **any** of them can flip - including the ones whose verdict looks like a
 pure function of a single file. `check-skill-embed-budget`'s CEILING is measured
 over a `SKILL.md` generated from all of `content/**`: two PRs each adding
@@ -133,25 +143,27 @@ symlinks-relative guards, which audit a landed SHA), `merged-methodology-drift`,
 `merged-agent-fragment-sync`, `merged-slides-sync` (incl. the advisory overflow
 check), `merged-codex-skill-sync` (only with `all_harnesses`), `merged-budget-gates` (all 7; the 4 non-Claude ones only with `all_harnesses`),
 `merged-content-guards`, `merged-wrap-lock-tests`, `merged-hooks-js-tests`,
-`merged-hooks-sh-tests`.
+`merged-hooks-sh-tests`, `merged-python-bin-tests`, `merged-hooks-python-tests`,
+`merged-bin-sh-tests`.
 
-The three hook-test jobs are kept separate rather than folded into one, mirroring
-`hooks-tests.yml`: `bin/tests/test_discovery_zero_match_guard_spec.py` keys
+The test jobs are kept separate rather than folded into one, mirroring
+`hooks-tests.yml` and `bin-tests.yml`: `bin/tests/test_discovery_zero_match_guard_spec.py` keys
 `LIVE_GUARD_SITES` on `(file, job)`, so two discovery loops sharing a job collapse
 to a single pin and either loop's zero-match guard can then be deleted with the
-spec still green. One loop per job means one pin per loop.
+spec still green. One loop per job means one pin per loop, which is also why each
+job's `list_*` failure handler does not repeat the guard phrase.
 
 `merged-slides-sync` runs the overflow checks *after* `build-slides.sh`, so it
 measures regenerated HTML where `slides-sync.yml` measures the committed HTML.
 Equivalent in practice: the drift step reddens first whenever the two differ.
 
-**Known gap - `bin-tests.yml`.** Its three suites (`python-bin-tests`,
-`hooks-python-tests`, `bin-sh-tests`, the last run by the
-`bin-sh-tests-shard` matrix) are *not* in the suite. That file is owned
-by a separate change and **still carries its own `push: branches: [main]`
-trigger**, so its post-merge coverage is currently intact and nothing is lost.
-When that trigger is dropped, those three jobs must be added here in the same
-change - otherwise three required contexts lose behind-base coverage.
+**`bin-tests.yml`'s three suites.** `merged-python-bin-tests` runs the single
+`python3 -m pytest bin/tests/` line and the `--collect-only -q` floors read from
+`bin-tests.yml` (as `scripts/check-local.sh` does), failing unless exactly one
+pytest line and at least 5 floors are found. `merged-hooks-python-tests` and
+`merged-bin-sh-tests` loop over `list_hooks_py_tests` and `list_bin_sh_tests`;
+the latter runs the list serially in one job rather than across the PR's four
+shards, since nobody waits on a post-merge run.
 
 ## Pillar 8 record
 
@@ -275,5 +287,5 @@ loops are *not* consolidated (see `merged-hooks-js-tests`).
   ways: 1,236 s to 706 s, every file exit 0 with identical PASS-line counts.
   The CI effect is to be re-measured with `bash scripts/ci-step-durations.sh`
   once runs with the variable set have accumulated. `adapter-sync.yml` still
-  gates the build output. `verify-merged-tree.yml` has no matching job (the
-  known gap above), so nothing is mirrored there.
+  gates the build output. `verify-merged-tree.yml`'s `merged-bin-sh-tests`
+  does the same.

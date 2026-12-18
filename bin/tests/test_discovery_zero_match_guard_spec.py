@@ -132,6 +132,9 @@ LIVE_GUARD_SITES = frozenset(
         # separate jobs so each guard is individually pinned.
         (".github/workflows/verify-merged-tree.yml", "merged-hooks-js-tests"),
         (".github/workflows/verify-merged-tree.yml", "merged-hooks-sh-tests"),
+        (".github/workflows/verify-merged-tree.yml", "merged-python-bin-tests"),
+        (".github/workflows/verify-merged-tree.yml", "merged-hooks-python-tests"),
+        (".github/workflows/verify-merged-tree.yml", "merged-bin-sh-tests"),
         ("hooks/tests/test-hooks-pep604-guard.py", "hook_files"),
         ("hooks/tests/test-hooks-pep604-guard.py", "test_files"),
         (
