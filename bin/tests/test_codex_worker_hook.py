@@ -119,6 +119,17 @@ def test_staged_native_launch_claims_once(staged):
                    env=env, check=True)
 
 
+def test_staged_named_launch_claims_once(staged):
+    invoke, project, env, _ = staged
+    reservation = reserve(staged)
+    tool = dict(agent_type="engineer", task_name=reservation["task_name"], message="gAAAA" + "X" * 1607)
+    result = invoke(**tool)
+    assert result.returncode == 0 and not result.stderr, result
+    assert invoke(**tool).returncode == 2
+    subprocess.run([DISPATCH, "release-worker", reservation["dispatch_id"]], cwd=project,
+                   env=env, check=True)
+
+
 def test_staged_full_elevated_route_binds_patches_and_releases(staged):
     invoke, project, env, config = staged
     checkout = setup_checkout(staged)

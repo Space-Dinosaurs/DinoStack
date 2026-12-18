@@ -69,7 +69,9 @@ in the invoking project and do not reserve an implementation checkout.
    Use `--single-review` only
    for an eligible Elevated task. Do not spawn on refusal. Call `spawn_agent` with supported inputs
    (`agent_type`, `task_name`, `message`, and `fork_turns`). Set `agent_type` to the reserved role.
-   Start `message` with the complete returned `message_prefix` (beginning `Work only in the pre-created worktree`),
+   On multi-agent v2 (`spawn_agent` takes `task_name`), set `task_name` to the returned `task_name` verbatim
+   and put the checkout path, loaded instructions and execution contract in `message`.
+   Otherwise start `message` with the complete returned `message_prefix` (beginning `Work only in the pre-created worktree`),
    then a newline, the loaded instructions and execution contract. The conductor handles the
    reservation and review records automatically. The trusted hooks check the launch and bind
    the child to its checkout. Use `apply_patch` for source edits with absolute paths inside that

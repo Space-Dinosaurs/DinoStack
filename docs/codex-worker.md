@@ -83,21 +83,34 @@ fetching, verifies a clean linked worktree on a dedicated branch at that
 revision and reserves it in the common Git directory. If the base moved,
 prepare a fresh worktree and renew any obsolete review. Preserve outstanding work.
 
-Use the returned `message_prefix` verbatim as the start of the native
-`spawn_agent` message, append a newline and the worker brief, and set
-`agent_type` explicitly to the prepared role. Retain the returned `dispatch_id`.
-Omit `items`, even an empty list, and use a real newline rather than a literal
-`\n`. The trusted PreToolUse hook calls `claim-worker` with the event on stdin. It
-rechecks the reservation, evidence, checkout and local tracking ref before
-allowing one asynchronous launch. It does not fetch again.
+The launch carries the dispatch ID in one of two places, chosen by whether the
+`spawn_agent` input has a `task_name` key:
+
+- Codex multi-agent v2 (`spawn_agent` takes `task_name`): set `task_name` to the
+  returned `task_name` (`ds_` and the dispatch ID) verbatim and put the checkout
+  path and worker brief in `message`. Codex can deliver `message` to the hook
+  encrypted, so on this path the hook never reads or decodes `message`; it only
+  checks that it is a string. Authorization rests on the plaintext `task_name`,
+  the role, and the session and tool call recorded at claim. An empty,
+  non-string or malformed `task_name` is denied with no fallback to `message`.
+- Otherwise (no `task_name` key, as on v1): use the returned `message_prefix`
+  verbatim as the start of `message`, append a newline and the worker brief.
+  Use a real newline rather than a literal `\n`.
+
+Set `agent_type` explicitly to the prepared role and retain the returned
+`dispatch_id`. Omit `items`, even an empty list. The trusted PreToolUse hook
+calls `claim-worker` with the event on stdin. It rechecks the reservation,
+evidence, checkout and local tracking ref before allowing one asynchronous
+launch. It does not fetch again.
 
 Each rejected launch names the failed check: event shape, hook phase, launch
 tool, nested child identity, missing session or call identity, working
-directory, `items`, message type, literal separator, missing prefix, malformed
-or unknown dispatch ID, claim state, role or prefix mismatch. These launch
-checks report no event values, paths, dispatch ID or brief. A rejected launch
-does not consume the reservation. A message without a dispatch prefix and an
-unknown dispatch ID both direct you to `prepare-worker`.
+directory, `items`, message type, empty or non-string `task_name`, a `task_name`
+that is not a prepared dispatch name, literal separator, missing prefix,
+malformed or unknown dispatch ID, claim state, role or prefix mismatch. These
+launch checks report no event values, paths, dispatch ID, `task_name` or brief.
+A rejected launch does not consume the reservation. A message without a dispatch
+prefix and an unknown dispatch ID both direct you to `prepare-worker`.
 
 The PostToolUse hook calls `bind-worker` with the matching session and tool call.
 Codex v1 returns the child ID directly. For v2 the hook resolves the task path

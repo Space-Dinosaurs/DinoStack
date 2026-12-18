@@ -669,6 +669,7 @@ class CodexSkillGenerationTests(unittest.TestCase):
         self.assertIn("`develop`, then local", generated)
         self.assertIn("`development`", generated)
         self.assertIn("Work only in the pre-created worktree", generated)
+        self.assertIn("returned `task_name` verbatim", generated)
         for token in ("prepare-worker --checkout", "--ticket-branch <branch>", "message_prefix",
                       "Use `apply_patch` for source edits with absolute paths",
                       "release-worker", "ds-status --codex"):
