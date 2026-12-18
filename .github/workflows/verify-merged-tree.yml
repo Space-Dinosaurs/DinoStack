@@ -16,14 +16,20 @@ name: verify-merged-tree
 # evaluation the merged tree ever received. The figures, the PR numbers, and
 # the method are deliberately NOT restated here - .github/workflows/AGENTS.md
 # is the single site that carries them, so re-measuring (which the retirement
-# condition anticipates) touches one file rather than seventeen.
+# condition anticipates) touches one file rather than eighteen.
+#
+# The same bypass also lets a PR merge while a required check on its head
+# is red, pending or missing, so a matching tree alone does not prove the
+# content passed.
 #
 # So the post-merge run stays. What changes is that it is now ONE workflow
 # that asks first whether the merged tree differs from the tree already
-# tested on the PR, and skips the whole suite when it does not. On an
-# up-to-date merge that is a ~10-second gate job instead of ~19 duplicate
-# workflow runs; on a behind-base merge it is the full evaluation that
-# nothing else would perform.
+# tested on the PR, and whether every required check passed on that PR
+# head, and skips the whole suite only when the tree matches and the checks
+# passed. On an up-to-date merge with green checks that is a ~10-second gate
+# job instead of ~19 duplicate workflow runs; on a behind-base merge, or one
+# with a red, pending or missing required check, it is the full evaluation
+# that nothing else would perform.
 #
 # Policy, the measurement, the named catch, and the retirement condition:
 # .github/workflows/AGENTS.md
@@ -59,6 +65,8 @@ concurrency:
 permissions:
   contents: read
   pull-requests: read
+  checks: read
+  statuses: read
 
 # Claude Code first (root AGENTS.md): `main` carries a current `.claude` and
 # lets the other adapters lag until the on-demand catch-up chore. Their checks
@@ -76,12 +84,16 @@ jobs:
   # --- The gate -------------------------------------------------------------
   #
   # Compares the tree object of the pushed commit against the tree object of
-  # the merged PR's head commit. Identical trees mean the PR run already
-  # evaluated exactly this content and the suite below is pure duplication.
+  # the merged PR's head commit, then requires every required context on
+  # main (a non-empty set covering every non-matrix job in bin-tests.yml and
+  # hooks-tests.yml) to have passed on that head. Both together mean the PR
+  # run already evaluated and passed exactly this content, and the suite
+  # below is pure duplication.
   #
   # FAIL-OPEN, ALWAYS TOWARD RUNNING, on BOTH axes:
-  #   - inside the script: any inability to resolve the PR, fetch its head, or
-  #     read either tree yields run_full=true;
+  #   - inside the script: any inability to resolve the PR, fetch its head,
+  #     read either tree, list the required contexts or the head's checks, or
+  #     parse the job list yields run_full=true;
   #   - at the job boundary: every suite job below guards on
   #     `${{ !cancelled() && (needs.needs-full-run.result != 'success' || ...) }}`
   #     (merged-codex-skill-sync adds `inputs.all_harnesses &&` after
@@ -91,11 +103,12 @@ jobs:
   #     implicit `success()` and a failed gate would skip everything - the
   #     exact inversion of this contract. `!cancelled()` rather than
   #     `always()`: same run-on-gate-failure behavior, but an operator/API
-  #     cancel does not go on to start all 10 suite jobs.
+  #     cancel does not go on to start all 13 suite jobs.
   # A gate that cannot prove the tree was already tested must not assert that
   # it was, and a gate that never finished has proven nothing.
   #
-  # There are exactly two run_full=false paths: an identical tree pair, and a
+  # There are exactly two run_full=false paths: an identical tree pair whose
+  # PR head passed every required check, and a
   # non-PR direct push touching only UNTESTED_SAFE_PATHS (see that block).
   needs-full-run:
     runs-on: ubuntu-latest
@@ -114,6 +127,7 @@ jobs:
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
           MERGED_SHA: ${{ github.sha }}
           COMMIT_SUBJECT: ${{ github.event.head_commit.message }}
         # `shell: bash {0}` is REQUIRED, not stylistic. GitHub's default for a
@@ -140,7 +154,7 @@ jobs:
             exit 0
           }
 
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
             emit true "manually dispatched - always runs the full suite"
           fi
 
@@ -262,10 +276,93 @@ jobs:
           fi
           echo "PR head tree:  ${head_tree}"
 
-          if [ "${merged_tree}" = "${head_tree}" ]; then
-            emit false "merged tree is byte-identical to the tree PR #${pr} already tested"
+          if [ "${merged_tree}" != "${head_tree}" ]; then
+            emit true "merged tree differs from PR #${pr}'s head tree - this content was never evaluated"
           fi
-          emit true "merged tree differs from PR #${pr}'s head tree - this content was never evaluated"
+
+          # A matching tree proves only that the PR run saw this content, not
+          # that it passed. Skip only when every required context on main
+          # passed on the PR head, and that context set covers every
+          # non-matrix job in bin-tests.yml and hooks-tests.yml.
+          head_sha="$(git rev-parse --verify 'FETCH_HEAD^{commit}' 2>/dev/null)"
+          if [ -z "${head_sha:-}" ]; then
+            emit true "could not read PR #${pr}'s head commit"
+          fi
+          echo "PR head:       ${head_sha}"
+
+          if ! contexts="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/rules/branches/main?per_page=100" \
+                             --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' \
+                             2>/dev/null)"; then
+            emit true "could not list main's required status checks"
+          fi
+          contexts="$(printf '%s\n' "${contexts}" | sed '/^$/d' | LC_ALL=C sort -u)"
+          if [ -z "${contexts}" ]; then
+            emit true "main's rules returned zero required status checks"
+          fi
+          echo "required contexts on main:"
+          printf '%s\n' "${contexts}" | sed 's/^/  /'
+
+          if ! jobs_list="$(yq -N -r '.jobs | to_entries | .[] | select(.value.strategy.matrix == null) | .key' \
+                              .github/workflows/bin-tests.yml .github/workflows/hooks-tests.yml 2>/dev/null)"; then
+            emit true "could not parse the job keys of bin-tests.yml and hooks-tests.yml"
+          fi
+          jobs_list="$(printf '%s\n' "${jobs_list}" | sed '/^$/d' | LC_ALL=C sort -u)"
+          if [ -z "${jobs_list}" ]; then
+            emit true "parsed zero non-matrix jobs from bin-tests.yml and hooks-tests.yml"
+          fi
+          echo "non-matrix jobs in bin-tests.yml and hooks-tests.yml:"
+          printf '%s\n' "${jobs_list}" | sed 's/^/  /'
+          not_required="$(LC_ALL=C comm -23 <(printf '%s\n' "${jobs_list}") <(printf '%s\n' "${contexts}"))"
+          if [ -n "${not_required}" ]; then
+            emit true "job(s) not in main's required contexts: $(printf '%s' "${not_required}" | tr '\n' ' ')"
+          fi
+
+          if ! runs="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${head_sha}/check-runs?per_page=100" \
+                         --jq '.check_runs[] | [.name, (.id | tostring), .status, (.conclusion // "none")] | @tsv' \
+                         2>/dev/null)"; then
+            emit true "could not list the check runs on PR #${pr}'s head"
+          fi
+          if ! statuses="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${head_sha}/statuses?per_page=100" \
+                             --jq '.[] | [.context, (.id | tostring), .state] | @tsv' \
+                             2>/dev/null)"; then
+            emit true "could not list the commit statuses on PR #${pr}'s head"
+          fi
+
+          # Per context, the latest (highest id) check run and the latest
+          # status must each pass when present, and at least one must exist.
+          not_passed=0
+          while IFS= read -r ctx; do
+            run_line="$(printf '%s\n' "${runs}" | CTX="${ctx}" awk -F'\t' \
+                          '$1 == ENVIRON["CTX"] && ($2 + 0) > max { max = $2 + 0; line = $0 } END { print line }')"
+            status_line="$(printf '%s\n' "${statuses}" | CTX="${ctx}" awk -F'\t' \
+                             '$1 == ENVIRON["CTX"] && ($2 + 0) > max { max = $2 + 0; line = $0 } END { print line }')"
+            result="passed"
+            if [ -z "${run_line}" ] && [ -z "${status_line}" ]; then
+              result="no check run or status"
+            fi
+            if [ -n "${run_line}" ]; then
+              run_status="$(printf '%s' "${run_line}" | cut -f3)"
+              run_conclusion="$(printf '%s' "${run_line}" | cut -f4)"
+              case "${run_status}/${run_conclusion}" in
+                completed/success|completed/skipped|completed/neutral) ;;
+                *) result="check run ${run_status}/${run_conclusion}" ;;
+              esac
+            fi
+            if [ -n "${status_line}" ]; then
+              status_state="$(printf '%s' "${status_line}" | cut -f3)"
+              if [ "${status_state}" != "success" ]; then
+                result="status ${status_state}"
+              fi
+            fi
+            echo "  ${ctx}: ${result}"
+            if [ "${result}" != "passed" ]; then
+              not_passed=$((not_passed + 1))
+            fi
+          done <<< "${contexts}"
+          if [ "${not_passed}" -ne 0 ]; then
+            emit true "${not_passed} required context(s) did not pass on PR #${pr}'s head"
+          fi
+          emit false "merged tree is byte-identical to the tree PR #${pr} already tested, and every required check passed on its head"
 
   # --- The full suite -------------------------------------------------------
   #
@@ -284,7 +381,7 @@ jobs:
     # boundary. A gate that did not finish has not proven the tree was tested.
     # `!cancelled()` rather than `always()`: identical run-on-gate-failure
     # behavior, but an operator/API cancel of the gate does not go on to start
-    # all 10 suite jobs.
+    # all 13 suite jobs.
     # Wrapped in `${{ }}` because a bare `!` opens a YAML tag - `if: !cancelled()`
     # is a YAML scanner error, not merely a style choice.
     if: ${{ !cancelled() && (needs.needs-full-run.result != 'success' || needs.needs-full-run.outputs.run_full == 'true') }}
@@ -400,7 +497,7 @@ jobs:
     # boundary. A gate that did not finish has not proven the tree was tested.
     # `!cancelled()` rather than `always()`: identical run-on-gate-failure
     # behavior, but an operator/API cancel of the gate does not go on to start
-    # all 10 suite jobs.
+    # all 13 suite jobs.
     # Wrapped in `${{ }}` because a bare `!` opens a YAML tag - `if: !cancelled()`
     # is a YAML scanner error, not merely a style choice.
     if: ${{ !cancelled() && (needs.needs-full-run.result != 'success' || needs.needs-full-run.outputs.run_full == 'true') }}
@@ -425,7 +522,7 @@ jobs:
     # boundary. A gate that did not finish has not proven the tree was tested.
     # `!cancelled()` rather than `always()`: identical run-on-gate-failure
     # behavior, but an operator/API cancel of the gate does not go on to start
-    # all 10 suite jobs.
+    # all 13 suite jobs.
     # Wrapped in `${{ }}` because a bare `!` opens a YAML tag - `if: !cancelled()`
     # is a YAML scanner error, not merely a style choice.
     if: ${{ !cancelled() && (needs.needs-full-run.result != 'success' || needs.needs-full-run.outputs.run_full == 'true') }}
@@ -460,7 +557,7 @@ jobs:
     # boundary. A gate that did not finish has not proven the tree was tested.
     # `!cancelled()` rather than `always()`: identical run-on-gate-failure
     # behavior, but an operator/API cancel of the gate does not go on to start
-    # all 10 suite jobs.
+    # all 13 suite jobs.
     # Wrapped in `${{ }}` because a bare `!` opens a YAML tag - `if: !cancelled()`
     # is a YAML scanner error, not merely a style choice.
     if: ${{ !cancelled() && (needs.needs-full-run.result != 'success' || needs.needs-full-run.outputs.run_full == 'true') }}
@@ -510,7 +607,7 @@ jobs:
     # boundary. A gate that did not finish has not proven the tree was tested.
     # `!cancelled()` rather than `always()`: identical run-on-gate-failure
     # behavior, but an operator/API cancel of the gate does not go on to start
-    # all 10 suite jobs.
+    # all 13 suite jobs.
     # Wrapped in `${{ }}` because a bare `!` opens a YAML tag - `if: !cancelled()`
     # is a YAML scanner error, not merely a style choice.
     if: ${{ !cancelled() && inputs.all_harnesses && (needs.needs-full-run.result != 'success' || needs.needs-full-run.outputs.run_full == 'true') }}
@@ -565,7 +662,7 @@ jobs:
     # boundary. A gate that did not finish has not proven the tree was tested.
     # `!cancelled()` rather than `always()`: identical run-on-gate-failure
     # behavior, but an operator/API cancel of the gate does not go on to start
-    # all 10 suite jobs.
+    # all 13 suite jobs.
     # Wrapped in `${{ }}` because a bare `!` opens a YAML tag - `if: !cancelled()`
     # is a YAML scanner error, not merely a style choice.
     if: ${{ !cancelled() && (needs.needs-full-run.result != 'success' || needs.needs-full-run.outputs.run_full == 'true') }}
@@ -612,7 +709,7 @@ jobs:
     # boundary. A gate that did not finish has not proven the tree was tested.
     # `!cancelled()` rather than `always()`: identical run-on-gate-failure
     # behavior, but an operator/API cancel of the gate does not go on to start
-    # all 10 suite jobs.
+    # all 13 suite jobs.
     # Wrapped in `${{ }}` because a bare `!` opens a YAML tag - `if: !cancelled()`
     # is a YAML scanner error, not merely a style choice.
     if: ${{ !cancelled() && (needs.needs-full-run.result != 'success' || needs.needs-full-run.outputs.run_full == 'true') }}
@@ -646,7 +743,7 @@ jobs:
     # boundary. A gate that did not finish has not proven the tree was tested.
     # `!cancelled()` rather than `always()`: identical run-on-gate-failure
     # behavior, but an operator/API cancel of the gate does not go on to start
-    # all 10 suite jobs.
+    # all 13 suite jobs.
     # Wrapped in `${{ }}` because a bare `!` opens a YAML tag - `if: !cancelled()`
     # is a YAML scanner error, not merely a style choice.
     if: ${{ !cancelled() && (needs.needs-full-run.result != 'success' || needs.needs-full-run.outputs.run_full == 'true') }}
@@ -680,7 +777,7 @@ jobs:
     # boundary. A gate that did not finish has not proven the tree was tested.
     # `!cancelled()` rather than `always()`: identical run-on-gate-failure
     # behavior, but an operator/API cancel of the gate does not go on to start
-    # all 10 suite jobs.
+    # all 13 suite jobs.
     # Wrapped in `${{ }}` because a bare `!` opens a YAML tag - `if: !cancelled()`
     # is a YAML scanner error, not merely a style choice.
     if: ${{ !cancelled() && (needs.needs-full-run.result != 'success' || needs.needs-full-run.outputs.run_full == 'true') }}
@@ -731,7 +828,7 @@ jobs:
     # boundary. A gate that did not finish has not proven the tree was tested.
     # `!cancelled()` rather than `always()`: identical run-on-gate-failure
     # behavior, but an operator/API cancel of the gate does not go on to start
-    # all 10 suite jobs.
+    # all 13 suite jobs.
     # Wrapped in `${{ }}` because a bare `!` opens a YAML tag - `if: !cancelled()`
     # is a YAML scanner error, not merely a style choice.
     if: ${{ !cancelled() && (needs.needs-full-run.result != 'success' || needs.needs-full-run.outputs.run_full == 'true') }}
@@ -763,3 +860,177 @@ jobs:
             exit 1
           fi
           echo "Ran $count shell hook test files (excludes 1 quarantined pending DS-89)"
+
+  # Mirrors bin-tests.yml's python-bin-tests job. The pytest line and the
+  # collected-count floors are read from bin-tests.yml, never copied, so a
+  # bumped floor there cannot drift from a stale copy here.
+  merged-python-bin-tests:
+    needs: needs-full-run
+    # Same guard as every suite job above; see merged-adapter-sync.
+    if: ${{ !cancelled() && (needs.needs-full-run.result != 'success' || needs.needs-full-run.outputs.run_full == 'true') }}
+    runs-on: ubuntu-latest
+    # Step bounds sum to 32 (2 + 10 + 10 + 10), plus a minute for the
+    # unbounded checkout and setup-python steps. Move the two together.
+    timeout-minutes: 33
+    env:
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: pip install pytest pytest-timeout pytest-xdist pyyaml
+        timeout-minutes: 2
+        run: pip install pytest pytest-timeout pytest-xdist pyyaml
+      - name: install zsh and jq
+        timeout-minutes: 10
+        run: sudo apt-get update && sudo apt-get install -y zsh jq
+      - name: run the pytest line from bin-tests.yml
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          lines="$(grep -E '^[[:space:]]*- run: python3 -m pytest bin/tests/ ' .github/workflows/bin-tests.yml \
+                     | sed 's/^[[:space:]]*- run: //' || true)"
+          n="$(printf '%s\n' "$lines" | grep -c . || true)"
+          if [ "$n" -ne 1 ]; then
+            echo "ERROR: expected exactly 1 'python3 -m pytest bin/tests/' run line in bin-tests.yml, found $n" >&2
+            exit 1
+          fi
+          echo "$lines"
+          bash -e -c "$lines"
+      - name: run the collected-count floors from bin-tests.yml
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          floors="$(grep -F -- '--collect-only -q' .github/workflows/bin-tests.yml | sed 's/^[[:space:]]*//' || true)"
+          count="$(printf '%s\n' "$floors" | grep -c . || true)"
+          if [ "$count" -eq 0 ]; then
+            echo "ERROR: found zero --collect-only floor steps in bin-tests.yml - discovery is broken, not clean" >&2
+            exit 1
+          fi
+          # check-local.sh derives the same 5 from the same grep; fewer means
+          # the extraction lost some.
+          if [ "$count" -lt 5 ]; then
+            echo "ERROR: expected at least 5 --collect-only floor steps in bin-tests.yml, found $count" >&2
+            exit 1
+          fi
+          mapfile -t floor_lines <<< "$floors"
+          for floor in "${floor_lines[@]}"; do
+            echo "$floor"
+            bash -e -o pipefail -c "$floor"
+          done
+          echo "Ran $count collected-count floors"
+
+  # Mirrors bin-tests.yml's hooks-python-tests job, over the file list
+  # scripts/lib/ci-test-discovery.sh derives from that job's glob.
+  merged-hooks-python-tests:
+    needs: needs-full-run
+    # Same guard as every suite job above; see merged-adapter-sync.
+    if: ${{ !cancelled() && (needs.needs-full-run.result != 'success' || needs.needs-full-run.outputs.run_full == 'true') }}
+    runs-on: ubuntu-latest
+    # Step bound 5, plus a minute for the unbounded checkout and
+    # setup-python steps.
+    timeout-minutes: 6
+    env:
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: run Python hook tests
+        timeout-minutes: 5
+        run: |
+          set -e
+          . scripts/lib/ci-test-discovery.sh
+          list="$(list_hooks_py_tests)" || { echo "ERROR: list_hooks_py_tests failed (its own message is above)" >&2; exit 1; }
+          mapfile -t files <<< "$list"
+          count=0
+          for f in "${files[@]}"; do
+            [ -n "$f" ] || continue
+            echo "::group::$f"
+            python3 "$f"
+            echo "::endgroup::"
+            count=$((count+1))
+          done
+          if [ "$count" -eq 0 ]; then
+            echo "ERROR: list_hooks_py_tests listed zero runnable files - discovery is broken, not clean" >&2
+            exit 1
+          fi
+          echo "Ran $count Python hook test files"
+
+  # Mirrors bin-tests.yml's bin-sh-tests-shard matrix as one serial job with
+  # the same setup steps: nobody waits on a post-merge run, so the setup is
+  # paid once rather than per shard.
+  merged-bin-sh-tests:
+    needs: needs-full-run
+    # Same guard as every suite job above; see merged-adapter-sync.
+    if: ${{ !cancelled() && (needs.needs-full-run.result != 'success' || needs.needs-full-run.outputs.run_full == 'true') }}
+    runs-on: ubuntu-latest
+    # Step bounds sum to 58 (2 + 10 + 2 + 2 + 2 + 40), plus a minute for the
+    # unbounded checkout and setup-python steps. Move the two together.
+    timeout-minutes: 59
+    env:
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      # pytest and friends are for test_check_local.sh's toolchain preflight;
+      # see the same step in bin-tests.yml's bin-sh-tests-shard.
+      - name: pip install pytest pytest-timeout pytest-xdist pyyaml
+        timeout-minutes: 2
+        run: pip install pytest pytest-timeout pytest-xdist pyyaml
+      - name: install zsh and tmux
+        timeout-minutes: 10
+        run: sudo apt-get update && sudo apt-get install -y zsh tmux
+      - name: install gitleaks CLI (required by test_gitleaks_allowlist_scope.sh)
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          version="$(grep -E '^[[:space:]]*GITLEAKS_VERSION:' .github/workflows/gitleaks.yml | head -1 | sed -E 's/^[^:]*:[[:space:]]*//')"
+          sha256="$(grep -E '^[[:space:]]*GITLEAKS_SHA256:' .github/workflows/gitleaks.yml | head -1 | sed -E 's/^[^:]*:[[:space:]]*//')"
+          if [ -z "$version" ] || [ -z "$sha256" ]; then
+            echo "ERROR: could not read GITLEAKS_VERSION/GITLEAKS_SHA256 out of .github/workflows/gitleaks.yml" >&2
+            exit 1
+          fi
+          tarball="gitleaks_${version}_linux_x64.tar.gz"
+          url="https://github.com/gitleaks/gitleaks/releases/download/v${version}/${tarball}"
+          curl -sSfL "$url" -o "$tarball"
+          echo "${sha256}  ${tarball}" | sha256sum -c -
+          tar -xzf "$tarball" gitleaks
+          sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+      - name: npm ci (eslint for test_precommit_eslint.sh)
+        timeout-minutes: 2
+        run: npm ci
+      - name: build the adapters once (install.sh's own build, skipped below)
+        timeout-minutes: 2
+        run: |
+          bash .claude/build.sh
+          if [ "${DS_ALL_HARNESSES:-}" = 1 ]; then bash .cursor/build.sh; fi
+      - name: run shell bin tests
+        # Serial; the PR splits the same list across four shards bounded at
+        # 25 each.
+        timeout-minutes: 40
+        env:
+          AE_INSTALL_SKIP_BUILD: '1'
+        run: |
+          set -e
+          . scripts/lib/ci-test-discovery.sh
+          list="$(list_bin_sh_tests)" || { echo "ERROR: list_bin_sh_tests failed (its own message is above)" >&2; exit 1; }
+          mapfile -t files <<< "$list"
+          count=0
+          for f in "${files[@]}"; do
+            [ -n "$f" ] || continue
+            echo "::group::$f"
+            bash "$f"
+            echo "::endgroup::"
+            count=$((count+1))
+          done
+          if [ "$count" -eq 0 ]; then
+            echo "ERROR: list_bin_sh_tests listed zero runnable files - discovery is broken, not clean" >&2
+            exit 1
+          fi
+          echo "Ran $count shell bin test files"

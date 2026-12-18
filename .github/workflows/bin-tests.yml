@@ -1,9 +1,11 @@
 name: bin-tests
 on:
+  # PR-only. The post-merge run is not deleted, it is consolidated into
+  # verify-merged-tree.yml, which re-runs these suites on `main` unless the
+  # merged tree is the PR head's tree and that head passed every required
+  # check. Measurement, policy and retirement (the only site carrying the
+  # figures): .github/workflows/AGENTS.md
   pull_request:
-  push:
-    branches:
-      - main
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

@@ -2,10 +2,12 @@ name: resident-budget
 
 on:
   # PR-only. The post-merge run is not deleted, it is consolidated into
-  # verify-merged-tree.yml, which re-runs this check on `main` only when an
-  # `--admin` merge bypassed the ruleset's up-to-date requirement and landed
-  # a tree no PR run tested. Measurement, policy and retirement (the only
-  # site carrying the figures): .github/workflows/AGENTS.md
+  # verify-merged-tree.yml, which re-runs this check on `main` unless the
+  # merged tree is the PR head's tree and every required check passed on
+  # that head: an `--admin` merge can land a tree no PR run tested, or one
+  # whose required checks were red, pending or missing. Measurement, policy
+  # and retirement (the only site carrying the figures):
+  # .github/workflows/AGENTS.md
   pull_request:
 
 concurrency:
