@@ -14,7 +14,7 @@ permissions:
 # on-demand catch-up chore PR (branch `chore/adapter-catch-up*`) only.
 env:
   DS_ALL_HARNESSES: ${{ startsWith(github.head_ref, 'chore/adapter-catch-up') && '1' || '' }}
-# TIMEOUT POLICY (all three jobs below).
+# TIMEOUT POLICY (every job below).
 #
 # A job's `started_at` is stamped at RUNNER ASSIGNMENT, not at first-step
 # execution, so a job-level `timeout-minutes` can be consumed entirely by queue
@@ -24,10 +24,10 @@ env:
 #
 # So: job-level `timeout-minutes` is a BACKSTOP ONLY, set above the sum of
 # that job's own step bounds (20 on hooks-python-tests, 33 on
-# python-bin-tests, 42 on bin-sh-tests), and every network
-# install/download step and every test-execution step carries its own
-# `timeout-minutes`, which starts when the step starts and is therefore immune
-# to acquisition delay. Do not "fix" a queue-starvation cancellation by raising
+# python-bin-tests, 46 on bin-sh-tests-shard, 7 on bin-sh-tests), and every
+# network install/download step, artifact step and test-execution step
+# carries its own `timeout-minutes`, which starts when the step starts and is
+# therefore immune to acquisition delay. Do not "fix" a queue-starvation cancellation by raising
 # the job timeout alone - that trades a fast silent failure for a slow one and
 # leaves the steps unbounded. `actions/checkout` and `actions/setup-python` are
 # deliberately excluded from this policy: they are cache-backed GitHub-hosted
@@ -67,7 +67,7 @@ jobs:
         # distribution with `bash scripts/ci-step-durations.sh` before
         # changing any value here. This step's own prior, tighter bound
         # (5 minutes) was empirically too tight and failed real runs; this
-        # step (and its sibling in bin-sh-tests, same command, separate
+        # step (and its sibling in bin-sh-tests-shard, same command, separate
         # runner) has also genuinely run past 20 minutes on an apt mirror
         # stall and been killed by the job backstop above rather than its
         # own step bound - a step-level bound turns that into a
@@ -172,14 +172,23 @@ jobs:
   # Discovers and runs shell-based test suites no other workflow covers: the
   # bin/tests/test_*.sh convention plus 4 orphaned *.test.sh files scattered
   # across other dirs (different naming convention, previously unwired anywhere).
-  bin-sh-tests:
+  #
+  # The files are split across the shard matrix below; the required context
+  # is the `bin-sh-tests` job after it, which fails unless every shard
+  # succeeded and the shards between them ran exactly the discovered list.
+  bin-sh-tests-shard:
+    name: bin-sh-tests shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
-    # 44, not the 20 hooks-python-tests carries: the backstop has to sit above
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    # 46, not the 20 hooks-python-tests carries: the backstop has to sit above
     # the step bounds below, or it fires first and the step bounds diagnose
-    # nothing. Those bounds sum to 43 (2 + 10 + 2 + 2 + 2 + 25), plus a minute
-    # for the unbounded checkout and setup-python steps. Move the two
+    # nothing. Those bounds sum to 45 (2 + 10 + 2 + 2 + 2 + 25 + 2), plus a
+    # minute for the unbounded checkout and setup-python steps. Move the two
     # together.
-    timeout-minutes: 44
+    timeout-minutes: 46
     env:
       PYTHONUNBUFFERED: '1'
     steps:
@@ -284,8 +293,14 @@ jobs:
         timeout-minutes: 25
         env:
           AE_INSTALL_SKIP_BUILD: '1'
+          SHARD_INDEX: ${{ strategy.job-index }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
         run: |
           set -e
+          # Outside the checkout, so no test that inspects the working tree
+          # sees it.
+          ran="$RUNNER_TEMP/ran-${SHARD_INDEX}.txt"
+          : > "$ran"
           # bin/tests/test_codex_hooks_resolve.sh is also run by adapter-sync.yml -
           # intentional double coverage, not an exclusion candidate.
           files=(bin/tests/test_*.sh)
@@ -303,23 +318,98 @@ jobs:
             files+=("$f")
           done
           count=0
+          total=0
           for f in "${files[@]}"; do
             case "$f" in
               __no_quarantined_tests_yet__)
                 # QUARANTINE mechanism (precedent: DS-89 in hooks-sh-tests, see
                 # hooks-tests.yml): if a test in this job proves flaky, add a case
                 # arm here matching its path, `continue`, and a one-line reason
-                # comment referencing the tracking ticket.
+                # comment referencing the tracking ticket. Add the same path to
+                # list_bin_sh_tests' quarantine in scripts/lib/ci-test-discovery.sh,
+                # or the bin-sh-tests job reports it as never run.
                 continue
                 ;;
             esac
+            i=$total
+            total=$((total+1))
+            if [ $((i % SHARD_TOTAL)) -ne "$SHARD_INDEX" ]; then
+              continue
+            fi
             echo "::group::$f"
             bash "$f"
             echo "::endgroup::"
+            printf '%s\n' "$f" >> "$ran"
             count=$((count+1))
           done
-          if [ "$count" -eq 0 ]; then
+          if [ "$total" -eq 0 ]; then
             echo "ERROR: discovery matched zero runnable files - discovery is broken, not clean" >&2
             exit 1
           fi
-          echo "Ran $count shell bin test files"
+          echo "Ran $count of $total shell bin test files (shard index $SHARD_INDEX of $SHARD_TOTAL)"
+      - name: upload the list of files this shard ran
+        # overwrite: a re-run attempt of this shard replaces its own earlier
+        # list instead of failing on the existing artifact name.
+        timeout-minutes: 2
+        uses: actions/upload-artifact@v7
+        with:
+          name: bin-sh-ran-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/ran-${{ strategy.job-index }}.txt
+          if-no-files-found: error
+          overwrite: true
+  # The required `bin-sh-tests` context. `always()`, not `!cancelled()`: a
+  # skipped required check counts as passing, so this job must run and fail
+  # whenever the shards did not all succeed, including on cancellation.
+  bin-sh-tests:
+    needs: bin-sh-tests-shard
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    # Step bounds sum to 6 (1 + 1 + 2 + 2), plus a minute for the unbounded
+    # checkout step. Move the two together.
+    timeout-minutes: 7
+    steps:
+      - name: require every shard to have succeeded
+        timeout-minutes: 1
+        env:
+          SHARD_RESULT: ${{ needs.bin-sh-tests-shard.result }}
+        run: |
+          if [ "$SHARD_RESULT" != success ]; then
+            echo "ERROR: bin-sh-tests-shard result is '$SHARD_RESULT', not success" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - name: derive the expected file list
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          . scripts/lib/ci-test-discovery.sh
+          expected="$(list_bin_sh_tests)" || exit 1
+          printf '%s\n' "$expected" > "$RUNNER_TEMP/expected.txt"
+      - name: download every shard's list
+        timeout-minutes: 2
+        uses: actions/download-artifact@v8
+        with:
+          pattern: bin-sh-ran-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/ran
+      - name: compare the files the shards ran against the expected list
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          lists=("$RUNNER_TEMP"/ran/ran-*.txt)
+          if [ "${#lists[@]}" -eq 0 ]; then
+            echo "ERROR: no shard file lists were downloaded" >&2
+            exit 1
+          fi
+          for l in "${lists[@]}"; do
+            echo "$(basename "$l"): $(wc -l < "$l" | tr -d ' ') files"
+          done
+          # No dedupe: a file run by two shards must show up as a difference.
+          cat "${lists[@]}" | LC_ALL=C sort > "$RUNNER_TEMP/actual.txt"
+          echo "actual total: $(wc -l < "$RUNNER_TEMP/actual.txt" | tr -d ' ')"
+          echo "expected total: $(wc -l < "$RUNNER_TEMP/expected.txt" | tr -d ' ')"
+          if ! diff "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"; then
+            echo "ERROR: the shards did not run exactly the expected files once each (< expected only, > ran but not expected or ran twice)" >&2
+            exit 1
+          fi

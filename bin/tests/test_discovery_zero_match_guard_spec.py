@@ -120,7 +120,7 @@ DOCSTRING_REFERENCE_COUNT = 2
 LIVE_GUARD_SITES = frozenset(
     {
         (".github/workflows/bin-tests.yml", "hooks-python-tests"),
-        (".github/workflows/bin-tests.yml", "bin-sh-tests"),
+        (".github/workflows/bin-tests.yml", "bin-sh-tests-shard"),
         (".github/workflows/hooks-tests.yml", "hooks-js-tests"),
         (".github/workflows/hooks-tests.yml", "hooks-sh-tests"),
         # verify-merged-tree.yml re-runs the two hooks-tests.yml discovery

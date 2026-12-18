@@ -145,8 +145,9 @@ spec still green. One loop per job means one pin per loop.
 measures regenerated HTML where `slides-sync.yml` measures the committed HTML.
 Equivalent in practice: the drift step reddens first whenever the two differ.
 
-**Known gap - `bin-tests.yml`.** Its three jobs (`python-bin-tests`,
-`hooks-python-tests`, `bin-sh-tests`) are *not* in the suite. That file is owned
+**Known gap - `bin-tests.yml`.** Its three suites (`python-bin-tests`,
+`hooks-python-tests`, `bin-sh-tests`, the last run by the
+`bin-sh-tests-shard` matrix) are *not* in the suite. That file is owned
 by a separate change and **still carries its own `push: branches: [main]`
 trigger**, so its post-merge coverage is currently intact and nothing is lost.
 When that trigger is dropped, those three jobs must be added here in the same
@@ -249,8 +250,24 @@ loops are *not* consolidated (see `merged-hooks-js-tests`).
   are a backstop set above the sum of that job's own step bounds; network and
   execution steps carry their own).
   `verify-merged-tree.yml` follows it.
-- `bin-tests.yml`'s `bin-sh-tests` job builds `.claude` once (plus `.cursor`
-  under `DS_ALL_HARNESSES`), then runs the
+- `bin-tests.yml` splits the shell bin tests across a four-shard
+  `bin-sh-tests-shard` matrix (file `i` runs on the shard whose
+  `strategy.job-index` is `i % strategy.job-total`), and the required
+  `bin-sh-tests` context is an `if: always()` job after it. That job fails
+  unless every shard succeeded and the shards' uploaded file lists, sorted
+  without dedupe, equal `list_bin_sh_tests` from
+  `scripts/lib/ci-test-discovery.sh`. Pillar 8: named catch - a shard that
+  silently skips, double-runs or never uploads a file, which no single
+  shard's own green result can show; retirement - when the serial suite runs
+  in under 224 s (the `hooks-js-tests` PR median, measured 2026-12-17),
+  return to one serial job and delete the aggregator. Costs: about 2.3
+  extra runner-minutes per PR for the repeated setup, and four runners
+  exposed to the `apt-get install zsh tmux` mirror stall instead of one (each
+  keeps its own step bound). A quarantine arm added to the shard loop must
+  also go into `list_bin_sh_tests`, or the aggregator reports the file as
+  never run.
+- `bin-tests.yml`'s `bin-sh-tests-shard` jobs build `.claude` once each (plus
+  `.cursor` under `DS_ALL_HARNESSES`), then run the
   shell tests with `AE_INSTALL_SKIP_BUILD=1`, as `scripts/check-local.sh` does,
   so `.claude/install.sh` calls in those tests skip their rebuild. Measured
   locally on 2026-10-13 by running that step's loop over the same 81 files both
