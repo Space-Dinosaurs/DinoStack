@@ -61,6 +61,7 @@ def test_prompt_and_launch_follow_payload_activation(staged):
         assert result.returncode == 0 and not result.stderr
         assert f"config={config} mode=opt-out marker=none active=yes profile=strict" in result.stdout
         assert "prepare-worker" in result.stdout and "SKILL CHECK" in result.stdout
+        assert "two-line message_prefix, unchanged" in result.stdout
         assert "Examples and questions do not authorize changes" in result.stdout
         assert "evidence or a specific blocker for each outcome" in result.stdout
     for role in ("engineer", "worker", "qa-engineer", "other"):
@@ -134,12 +135,17 @@ def test_staged_full_elevated_route_binds_patches_and_releases(staged):
     reservation = json.loads(subprocess.check_output(
         [DISPATCH, "prepare-worker", "--role", "engineer", "--task", "fixture", "--risk", "Elevated",
          "--plan", plan, "--review", review, "--checkout", checkout], cwd=project, env=env))
-    tool = dict(agent_type="engineer", message=reservation["message_prefix"] + "\nPrivate brief")
+    tool = dict(agent_type="engineer", task_name="fixture",
+                message=reservation["message_prefix"] + "\nPrivate brief")
     for fields, reason in ((dict(items=[]), "items (list) alongside"),
-                           (dict(message=tool["message"].replace("\n", "\\n")), "literal backslash-n")):
+                           (dict(message=tool["message"].replace("\n", "\\n")), "literal backslash-n"),
+                           (dict(message="Private brief"), "does not start with the message_prefix"),
+                           (dict(message="UHJpdmF0ZSBicmllZg" * 4), "reached the hook encoded"),
+                           (dict(message=tool["message"].split("\n", 1)[1]), "message_prefix is two lines")):
         result = invoke(**dict(tool, **fields))
         assert result.returncode == 2 and reason in result.stderr, result
-        for private in (reservation["dispatch_id"], "Private brief", str(project), str(REPO)):
+        for private in (reservation["dispatch_id"], "Private brief", "UHJpdmF0ZSBicmllZg",
+                        str(project), str(REPO)):
             assert private not in result.stderr, result.stderr
     assert invoke(**tool).returncode == 0
     child = dict(agent_id="child", agent_type="engineer")

@@ -83,9 +83,15 @@ fetching, verifies a clean linked worktree on a dedicated branch at that
 revision and reserves it in the common Git directory. If the base moved,
 prepare a fresh worktree and renew any obsolete review. Preserve outstanding work.
 
-Use the returned `message_prefix` verbatim as the start of the native
-`spawn_agent` message, append a newline and the worker brief, and set
-`agent_type` explicitly to the prepared role. Retain the returned `dispatch_id`.
+The returned `message_prefix` is two lines. Paste both lines unchanged as the
+first characters of the native `spawn_agent` message, then a real newline, then
+the worker brief, and set `agent_type` explicitly to the prepared role. Retain
+the returned `dispatch_id`. Any `agent_type` outside the read-only roles
+(`adr-drift-detector`, `architect`, `debugger`, `dependency-auditor`,
+`goal-condition-evaluator`, `investigator`, `orchestration-planner`,
+`perf-analyst`, `security-auditor`, `skeptic`) and the capture roles
+(`learnings-agent`, `learning-extractor`, `wrap-ticket`) needs `prepare-worker`
+first, including `explorer`, `default` and an omitted `agent_type`.
 Omit `items`, even an empty list, and use a real newline rather than a literal
 `\n`. The trusted PreToolUse hook calls `claim-worker` with the event on stdin. It
 rechecks the reservation, evidence, checkout and local tracking ref before
@@ -93,11 +99,16 @@ allowing one asynchronous launch. It does not fetch again.
 
 Each rejected launch names the failed check: event shape, hook phase, launch
 tool, nested child identity, missing session or call identity, working
-directory, `items`, message type, literal separator, missing prefix, malformed
+directory, `items`, message type, encoded message, literal separator,
+missing prefix, a
+dispatch line not on its own line after the first prefix line, malformed
 or unknown dispatch ID, claim state, role or prefix mismatch. These launch
 checks report no event values, paths, dispatch ID or brief. A rejected launch
 does not consume the reservation. A message without a dispatch prefix and an
-unknown dispatch ID both direct you to `prepare-worker`.
+unknown dispatch ID both direct you to `prepare-worker`. A single-line message
+of more than 64 Base64URL characters is denied as "reached the hook encoded":
+the hook never decodes it, so it cannot verify the dispatch prefix; send the
+prefix and brief as plain text.
 
 The PostToolUse hook calls `bind-worker` with the matching session and tool call.
 Codex v1 returns the child ID directly. For v2 the hook resolves the task path

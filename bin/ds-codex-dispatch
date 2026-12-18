@@ -523,13 +523,21 @@ def launch_token(event: object, binding: bool) -> str:
     message = tool.get("message")
     if not isinstance(message, str):
         fail("worker launch message is missing or not a string; start it with the prepared message_prefix")
+    if re.fullmatch(r"[A-Za-z0-9_-]{65,}={0,2}", message):
+        fail("worker launch message reached the hook encoded, so DinoStack cannot verify the "
+             "dispatch prefix; see docs/codex-worker.md")
     match = re.search(r"\nDinoStack dispatch (\S+) task ", message)
     if not match and re.search(r"\\nDinoStack dispatch \S+ task ", message):
         fail("worker launch message uses a literal backslash-n separator; "
              "use a real newline after each prefix line")
+    if not match and "DinoStack dispatch" not in message:
+        fail("worker launch message does not start with the message_prefix from prepare-worker; "
+             "if you ran prepare-worker, paste both prefix lines unchanged as the first lines of message, "
+             "otherwise this agent_type needs a worker reservation: run ds-codex-dispatch prepare-worker first")
     if not match:
-        fail("worker launch message has no dispatch prefix; run ds-codex-dispatch prepare-worker "
-             "and start the message with its message_prefix verbatim")
+        fail("worker launch message has DinoStack dispatch text that is not on its own line; "
+             "message_prefix is two lines: paste both unchanged at the start of message, "
+             "separated by a real newline")
     if not re.fullmatch(r"[0-9a-f]{32}", match[1]):
         fail("worker launch message has a malformed dispatch ID; copy message_prefix verbatim")
     return match[1]

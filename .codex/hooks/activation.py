@@ -36,6 +36,7 @@ def guidance(status, raw, cwd):
 - Examples and questions do not authorize changes. Preserve architecture unless the operator approves a change.
 - Verify applicable durable corrections before briefing an isolated engineer. Elevated work requires independent Skeptic review.
 - The conductor handles required planning, review and prepare-worker. Stop on failure. Never share a writer checkout.
+- A worker spawn message must begin with prepare-worker's two-line message_prefix, unchanged.
 - Delegate shippable edits. Use apply_patch inside the assigned checkout. Reserve the shell for builds, tests and inspection.
 - Keep the agreed goal through side tasks. Respect pauses. Report evidence or a specific blocker for each outcome.
 - Low-risk reads, diagnostics and synthesis may proceed directly. When in doubt, classify Elevated.""", flush=True)
