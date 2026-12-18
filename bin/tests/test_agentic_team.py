@@ -2400,6 +2400,7 @@ def test_backend_preset_leaves_parent_env_unchanged(monkeypatch, tmp_path):
     )
     assert rc == 0
     assert captured["env"]["ANTHROPIC_BASE_URL"] == "http://localhost:4000"
+    assert captured["env"]["AE_COMPACT_RELOAD_DISABLE"] == "1"
     assert dict(_os.environ) == before
 
 

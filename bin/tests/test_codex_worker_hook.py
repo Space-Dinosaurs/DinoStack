@@ -45,7 +45,8 @@ def staged(tmp_path):
         payload.update(metadata or {})
         groups = [group for group in hooks[event] if re.search(group.get("matcher", ""), name)]
         command, = [hook["command"] for group in groups for hook in group["hooks"]
-                    if "continuation-submit.sh" not in hook["command"]]
+                    if "continuation-submit.sh" not in hook["command"]
+                    and "compact-skill-reload.sh" not in hook["command"]]
         return subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload), cwd=home,
                               capture_output=True, text=True, timeout=15, env=env)
 

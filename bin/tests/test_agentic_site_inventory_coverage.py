@@ -418,6 +418,7 @@ PRIMITIVE_RE = re.compile("|".join(f"(?:{p})" for p in _PRIMITIVE_PATTERNS))
 # candidate scanning) to explicit HOME-variable-reference patterns.
 _HOME_PATTERNS = [
     r"homedir\(",
+    r"Path\.home\(\)",
     r"~/\.agentic",
     r"\$HOME\b",
     r"\$\{HOME\}",

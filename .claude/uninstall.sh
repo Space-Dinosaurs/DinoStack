@@ -326,6 +326,7 @@ remove_hook("SessionEnd", "hooks/reap-agent-browsers.py", "reap-agent-browsers.p
 remove_hook("SessionStart", "hooks/session-start-memory.py", "session-start-memory.py")
 remove_hook("SessionStart", "DINOSTACK_MEMORY_DISCOVERY=claude ", "memory_discovery.py")
 remove_hook("SessionStart", "hooks/compact-skill-reload.py", "compact-skill-reload.py")
+remove_hook("PreToolUse", "hooks/compact-skill-reload.py", "compact-skill-reload.py")
 # A live session's keepalive cron outlives this removal; its fires arrive with
 # no gate note and PING_PROMPT asks only for "ok", one request per fire until
 # that session exits.

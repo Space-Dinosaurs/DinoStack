@@ -190,11 +190,15 @@ installed separately:
   main session's context. Prints `{}`
   otherwise, including when any `CLAUDE.md` still imports `MEMORY.md`.
 - [`compact-skill-reload.py`](../hooks/compact-skill-reload.py)
-  - Runs only after a compaction (Claude Code and Codex SessionStart with source
-  `compact`, Pi `session_compact`); never blocks and writes nothing.
+  - Runs after a compaction (Claude Code and Codex SessionStart with source
+  `compact`, Pi `session_compact`) and on PreToolUse (Claude Code and Codex).
   After a compaction in an active project, adds one line telling the main
-  session to reload the DinoStack skill. Silent in subagents, in inactive
-  projects and on any error.
+  session to reload the DinoStack skill. On Claude Code and Codex it also
+  writes an empty marker `~/.agentic/compact-reload/<session_id>` and denies
+  the main session's first tool call that is not the skill load, once; agent
+  launches are never denied. Markers older than 7 days are pruned. Silent in
+  subagents, in inactive projects, with `AE_COMPACT_RELOAD_DISABLE=1` and on
+  any error.
 - [`cache-keepalive.py`](../hooks/cache-keepalive.py)
   - UserPromptSubmit; never writes. In an attended conductor session it asks
   the model to create one session-only 20-minute cron that keeps the prompt
