@@ -89,8 +89,10 @@ The launch carries the dispatch ID in one of two places, chosen by whether the
 - Codex multi-agent v2 (`spawn_agent` takes `task_name`): set `task_name` to the
   returned `task_name` (`ds_` and the dispatch ID) verbatim and put the checkout
   path and worker brief in `message`. Codex can deliver `message` to the hook
-  encrypted, so on this path the hook never reads or decodes `message`; it only
-  checks that it is a string. Authorization rests on the plaintext `task_name`,
+  encrypted, so on this path the dispatcher (`claim-worker` and `bind-worker`)
+  never reads or decodes `message` beyond checking that it is a string. The
+  shared policy hooks still receive it as the spawn prompt and never decode it.
+  Authorization rests on the plaintext `task_name`,
   the role, and the session and tool call recorded at claim. An empty,
   non-string or malformed `task_name` is denied with no fallback to `message`.
 - Otherwise (no `task_name` key, as on v1): use the returned `message_prefix`

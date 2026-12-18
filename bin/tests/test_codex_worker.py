@@ -347,8 +347,9 @@ def test_named_denials_are_distinct_safe_and_do_not_consume(ready):
     assert run(ready, "claim-worker", event=claimed).returncode == 0
     groups = (
         ((dict(task_name=None), dict(task_name=""), dict(task_name=7)), "task_name is empty or not a string"),
-        ((dict(task_name=name.upper()), dict(task_name="ds_" + token[:31]), dict(task_name="tester"),
-          dict(task_name=token)), "task_name is not a prepared dispatch name"),
+        ((dict(task_name=name.upper()), dict(task_name="ds_" + token.upper()),
+          dict(task_name="ds_" + token[:31]), dict(task_name="tester"), dict(task_name=token),
+          dict(task_name="x" + name + "y")), "task_name is not a prepared dispatch name"),
         ((dict(task_name="ds_" + "0" * 32),), "unknown worker reservation; run ds-codex-dispatch prepare-worker"),
         ((dict(agent_type="worker"),), "role does not match"),
         ((dict(items=[]),), "send the brief in message only and omit items"),
