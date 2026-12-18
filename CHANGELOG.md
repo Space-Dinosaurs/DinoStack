@@ -3,10 +3,20 @@
 
 # Changelog
 
+## 2026-12-18
+
+### Uncategorized
+
+- **#1158** [Let native Codex workers launch when the spawn message is encrypted](https://github.com/Space-Dinosaurs/DinoStack/pull/1158) - tyson-solara6
+- **#1157** [Add check-local.sh --fast to run only the tests a change touches](https://github.com/Space-Dinosaurs/DinoStack/pull/1157) - tyson-solara6
+- **#1156** [Run bin-tests after merge only when the merge needs it](https://github.com/Space-Dinosaurs/DinoStack/pull/1156) - tyson-solara6
+- **#1155** [Run bin-sh-tests across four shards](https://github.com/Space-Dinosaurs/DinoStack/pull/1155) - tyson-solara6
+
 ## 2026-12-17
 
 ### Uncategorized
 
+- **#1154** [Name the failed check when a Codex worker launch is rejected](https://github.com/Space-Dinosaurs/DinoStack/pull/1154) - tyson-solara6
 - **#1153** [Restore the pre-commit eslint step after the ESLint 10 bump](https://github.com/Space-Dinosaurs/DinoStack/pull/1153) - tyson-solara6
 - **#1152** [Make the Pi extension's session_shutdown handler actually run for installed users](https://github.com/Space-Dinosaurs/DinoStack/pull/1152) - tyson-solara6
 
@@ -2503,14 +2513,8 @@
 ### Features
 
 - **#36** [canonical Confidence values (auto-harness +0.07)](https://github.com/Space-Dinosaurs/DinoStack/pull/36) - tyson-solara6
-- **#33** [planning-tier artifacts (Brief / Plan) with verification gate](https://github.com/Space-Dinosaurs/DinoStack/pull/33) - tyson-solara6
-- **#32** [first-activation notice + /agentic-status + /agentic-disable (Gap 3)](https://github.com/Space-Dinosaurs/DinoStack/pull/32) - tyson-solara6
-- **#31** [Skeptic calibration drift detection (Gap 2)](https://github.com/Space-Dinosaurs/DinoStack/pull/31) - tyson-solara6
-- **#29** [cost & latency observability (Gap 1)](https://github.com/Space-Dinosaurs/DinoStack/pull/29) - tyson-solara6
 
 ### Maintenance
 
 - **#35** [re-baseline conductor with full 20 fixtures](https://github.com/Space-Dinosaurs/DinoStack/pull/35) - tyson-solara6
 - **#34** [re-baseline debugger with full 5 fixtures](https://github.com/Space-Dinosaurs/DinoStack/pull/34) - tyson-solara6
-- **#30** [sync public docs with cost-observability changes](https://github.com/Space-Dinosaurs/DinoStack/pull/30) - tyson-solara6
-- **#28** [sync public docs and slides with tiered manifest enforcement](https://github.com/Space-Dinosaurs/DinoStack/pull/28) - tyson-solara6
