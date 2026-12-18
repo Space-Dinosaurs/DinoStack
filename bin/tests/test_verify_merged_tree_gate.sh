@@ -69,6 +69,21 @@ if grep -q '\${{' "$GATE"; then
 fi
 _pass "extracted the gate step ($(wc -l < "$GATE" | tr -d ' ') lines)"
 
+# Run it under the step's own `shell:` key, with {0} as the script path, as
+# the runner does. Without the key the runner's default is `bash -e {0}`,
+# which this test must not silently stand in for.
+STEP_SHELL="$(awk '
+  /^        id: compare$/ { in_step = 1; next }
+  in_step && /^        run: \|$/ { exit }
+  in_step && /^        shell: / { sub(/^        shell: /, ""); print; exit }
+' "$WORKFLOW")"
+if [ -z "$STEP_SHELL" ]; then
+  echo "FAIL: the needs-full-run gate step has no shell: key" >&2
+  exit 1
+fi
+read -r -a SHELL_ARGV <<< "${STEP_SHELL//\{0\}/$GATE}"
+_pass "gate step shell: $STEP_SHELL"
+
 # --- stub gh ----------------------------------------------------------------
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/gh" <<'STUB'
@@ -196,7 +211,7 @@ run_case() {
   : > "$out"
   ( cd "$WORK" && env PATH="$TMP/bin:$PATH" GH_FIXTURE_DIR="$FX" GH_TOKEN=stub \
       GITHUB_OUTPUT="$out" GITHUB_REPOSITORY=owner/repo EVENT_NAME=push \
-      MERGED_SHA="$sha" COMMIT_SUBJECT="$subject" bash "$GATE" ) > "$log" 2>&1
+      MERGED_SHA="$sha" COMMIT_SUBJECT="$subject" "${SHELL_ARGV[@]}" ) > "$log" 2>&1
   got="$(sed -n 's/^run_full=//p' "$out")"
   if [ "$got" = "$want" ] && [ "$(grep -c . "$out")" -eq 1 ]; then
     _pass "$label: run_full=$got $(grep '^verdict:' "$log" | sed 's/^verdict: run_full=[a-z]* //')"
@@ -253,17 +268,17 @@ echo '[]' > "$FX/pulls.1.json"
 touch "$FX/rules.error" "$FX/checks.error" "$FX/statuses.error"
 run_case "7 changelog-only push, no PR" false "$CHANGELOG" "chore(changelog): regenerate from merged PRs"
 
-# 8 (R3-a)
+# 8
 new_case 8; all_green
 echo '[]' > "$FX/statuses.1.json"
 run_case "8 required context (DCO) with no check run and no status" true
 
-# 9 (R3-b)
+# 9
 new_case 9; all_green
 checks 2 "bin-sh-tests:200:completed:failure"
 run_case "9 only failing run for a context is on page 2" true
 
-# 10 (R3-c)
+# 10
 new_case 10a; all_green
 checks 1 "python-bin-tests:10:completed:success" "hooks-python-tests:11:completed:success" \
   "bin-sh-tests:301:completed:failure" "wrap-lock-tests:13:completed:success" \

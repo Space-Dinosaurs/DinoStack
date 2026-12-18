@@ -18,12 +18,18 @@ name: verify-merged-tree
 # is the single site that carries them, so re-measuring (which the retirement
 # condition anticipates) touches one file rather than eighteen.
 #
+# The same bypass also lets a PR merge while a required check on its head
+# is red, pending or missing, so a matching tree alone does not prove the
+# content passed.
+#
 # So the post-merge run stays. What changes is that it is now ONE workflow
 # that asks first whether the merged tree differs from the tree already
-# tested on the PR, and skips the whole suite when it does not. On an
-# up-to-date merge that is a ~10-second gate job instead of ~19 duplicate
-# workflow runs; on a behind-base merge it is the full evaluation that
-# nothing else would perform.
+# tested on the PR, and whether every required check passed on that PR
+# head, and skips the whole suite only when the tree matches and the checks
+# passed. On an up-to-date merge with green checks that is a ~10-second gate
+# job instead of ~19 duplicate workflow runs; on a behind-base merge, or one
+# with a red, pending or missing required check, it is the full evaluation
+# that nothing else would perform.
 #
 # Policy, the measurement, the named catch, and the retirement condition:
 # .github/workflows/AGENTS.md
@@ -911,7 +917,7 @@ jobs:
           mapfile -t floor_lines <<< "$floors"
           for floor in "${floor_lines[@]}"; do
             echo "$floor"
-            bash -e -c "$floor"
+            bash -e -o pipefail -c "$floor"
           done
           echo "Ran $count collected-count floors"
 
