@@ -7,10 +7,9 @@ Purpose: Regression guard for .github/workflows/bin-tests.yml's TIMEOUT
          deliberately exempted by that same policy comment - no stall on
          either has been observed there). `actions/upload-artifact` and
          `actions/download-artifact` steps must carry one too. Parses the
-         YAML and enumerates
-         steps mechanically; never a hand-typed count of how many steps
-         exist (same discipline this repo uses for every other count-sync
-         site - see AGENTS.md's count-sync entries).
+         YAML and enumerates steps mechanically; never a hand-typed count of
+         how many steps exist (same discipline this repo uses for every
+         other count-sync site - see AGENTS.md's count-sync entries).
 
 Test groups:
   1. test_every_run_step_has_timeout_minutes - the real assertion: every

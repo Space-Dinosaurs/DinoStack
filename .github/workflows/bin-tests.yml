@@ -27,9 +27,9 @@ env:
 # python-bin-tests, 46 on bin-sh-tests-shard, 7 on bin-sh-tests), and every
 # network install/download step, artifact step and test-execution step
 # carries its own `timeout-minutes`, which starts when the step starts and is
-# therefore immune to acquisition delay. Do not "fix" a queue-starvation cancellation by raising
-# the job timeout alone - that trades a fast silent failure for a slow one and
-# leaves the steps unbounded. `actions/checkout` and `actions/setup-python` are
+# therefore immune to acquisition delay. Do not "fix" a queue-starvation
+# cancellation by raising the job timeout alone - that trades a fast silent
+# failure for a slow one and leaves the steps unbounded. `actions/checkout` and `actions/setup-python` are
 # deliberately excluded from this policy: they are cache-backed GitHub-hosted
 # actions, not custom network commands, and no stall on either has been
 # observed here.
