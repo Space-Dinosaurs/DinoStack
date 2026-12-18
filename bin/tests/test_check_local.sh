@@ -51,13 +51,14 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GATE="$REPO_ROOT/scripts/check-local.sh"
 LIB="$REPO_ROOT/scripts/lib/ci-test-discovery.sh"
+BUDGET_LIB="$REPO_ROOT/scripts/lib/budget-gate.sh"
 
 PASS=0
 FAIL=0
 _pass() { PASS=$((PASS + 1)); echo "PASS: $1"; }
 _fail() { FAIL=$((FAIL + 1)); echo "FAIL: $1"; }
 
-for f in "$GATE" "$LIB"; do
+for f in "$GATE" "$LIB" "$BUDGET_LIB"; do
   if [ ! -f "$f" ]; then
     echo "FAIL: required input not found: $f"
     exit 1
@@ -228,8 +229,9 @@ EOF
   printf 'stub agent\n' > "$d/content/agents/stub.md"
 
   # One budget gate, discovered the same way check-local.sh discovers them:
-  # any scripts/*.sh whose line 1-column-0 sources the shared library.
-  printf '# stub budget-gate library\n' > "$d/scripts/lib/budget-gate.sh"
+  # any scripts/*.sh whose line 1-column-0 sources the shared library. The
+  # real library, since --fast resolves its base ref through it.
+  cp "$BUDGET_LIB" "$d/scripts/lib/budget-gate.sh"
   {
     printf '#!/usr/bin/env bash\n'
     printf 'source "$(dirname "${BASH_SOURCE[0]}")/lib/budget-gate.sh"\n'
@@ -508,6 +510,83 @@ else
 $out"
 fi
 
+# --fast runs only the tests that reference a changed path. Every unrelated
+# test in the fixture is made to fail, so an exit 0 proves each was skipped;
+# the default run over the same tree must go red, proving the default scope
+# is unchanged.
+FX="$TMPROOT/fast"
+build_fixture "$FX"
+printf '#!/usr/bin/env bash\necho widget\n' > "$FX/scripts/widget.sh"
+printf '#!/usr/bin/env bash\nbash "$(dirname "$0")/../../scripts/widget.sh"\n' > "$FX/bin/tests/test_widget.sh"
+printf 'X = 1\n' > "$FX/bin/tests/helper_mod.py"
+printf 'import helper_mod\n\ndef test_helper():\n    assert helper_mod.X == 1\n' > "$FX/bin/tests/test_uses_helper.py"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$FX/bin/tests/test_stub.sh"
+printf 'def test_stub():\n    assert False\n' > "$FX/bin/tests/test_stub.py"
+printf 'notes\n' > "$FX/NOTES.md"
+printf '#!/usr/bin/env bash\ngrep -q notes NOTES.md\nexit 1\n' > "$FX/bin/tests/test_notes_pin.sh"
+for f in test-stub.js test-wrap-acquire-lock.js test-wrap-release-lock.js; do
+  printf 'process.exit(1);\n' > "$FX/hooks/tests/$f"
+done
+printf '#!/usr/bin/env bash\nexit 1\n' > "$FX/hooks/tests/test-stub.sh"
+printf 'raise SystemExit(1)\n' > "$FX/hooks/tests/test-stub.py"
+( cd "$FX" && git add -A && git commit -qm base && git branch -M main \
+  && git checkout -qb feature \
+  && printf '#!/usr/bin/env bash\necho widget v2\n' > scripts/widget.sh \
+  && printf 'X = 1\nY = 2\n' > bin/tests/helper_mod.py \
+  && printf 'notes v2\n' > NOTES.md \
+  && git commit -qam change \
+  && printf '#!/usr/bin/env bash\nexit 0\n' > bin/tests/test_untracked_new.sh ) >/dev/null 2>&1
+out="$(run_fixture "$FX" --fast)"
+rc=$?
+if [ "$rc" -eq 0 ] \
+   && printf '%s' "$out" | grep -q "bin-sh-tests (2 files)" \
+   && printf '%s' "$out" | grep -qx "  bin/tests/test_widget.sh" \
+   && printf '%s' "$out" | grep -qx "  bin/tests/test_untracked_new.sh" \
+   && printf '%s' "$out" | grep -qx "  bin/tests/test_uses_helper.py" \
+   && printf '%s' "$out" | grep -qx "  wrap-lock-tests (2 files)" \
+   && printf '%s' "$out" | grep -qx "  hooks-js-tests (1 files)"; then
+  _pass "--fast selects the referencing, stem-importing and untracked tests, skips the rest, and lists both"
+else
+  _fail "--fast expected exit 0 selecting test_widget.sh, test_untracked_new.sh and test_uses_helper.py, got $rc:
+$out"
+fi
+if [ "$rc" -eq 0 ] && ! printf '%s' "$out" | grep -q "test_notes_pin.sh"; then
+  _pass "--fast: a changed root-level .md file does not select a test that names it"
+else
+  _fail "--fast selected test_notes_pin.sh from a root-level NOTES.md change (got $rc):
+$out"
+fi
+out="$(run_fixture "$FX")"
+rc=$?
+if [ "$rc" -eq 1 ] && ! printf '%s' "$out" | grep -q "selected tests:"; then
+  _pass "the default run over the same tree still runs every test"
+else
+  _fail "the default run expected exit 1 with no --fast listing, got $rc:
+$out"
+fi
+FX2="$TMPROOT/fast_conftest"
+build_fixture "$FX2"
+( cd "$FX2" && git branch -M main && git checkout -qb feature \
+  && printf '' > bin/tests/conftest.py ) >/dev/null 2>&1
+out="$(run_fixture "$FX2" --fast)"
+rc=$?
+if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q "^==> pytest bin/tests/" \
+   && printf '%s' "$out" | grep -qx "  pytest: all files, because conftest.py changed"; then
+  _pass "--fast: a changed conftest.py runs all of pytest and the listing says so"
+else
+  _fail "--fast with a changed conftest.py expected exit 0, a pytest gate and the all-files listing line, got $rc:
+$out"
+fi
+( cd "$FX" && git branch -qD main ) >/dev/null 2>&1
+out="$(run_fixture "$FX" --fast)"
+rc=$?
+if [ "$rc" -eq 1 ] && printf '%s' "$out" | grep -q "no base ref (origin/main or main) resolves, so every suite ran"; then
+  _pass "--fast with no base ref runs every suite and says why"
+else
+  _fail "--fast without a base ref expected exit 1 naming the fallback, got $rc:
+$out"
+fi
+
 # ---------------------------------------------------------------------------
 # Scenario group B: preflight misses. Each must exit 2, not 1, and run no gate.
 #
@@ -682,12 +761,9 @@ $out"
 fi
 
 # An unknown argument is a usage error, which is also exit 2 (nothing tested).
-# --fast used to be accepted here and was removed: it skipped the adapter-drift
-# detection while measurably saving nothing, so it must now be rejected like
-# any other unknown option rather than silently ignored.
 FX="$TMPROOT/badarg"
 build_fixture "$FX"
-for bad in --nope --fast; do
+for bad in --nope; do
   out="$(run_fixture "$FX" "$bad")"
   rc=$?
   if [ "$rc" -eq 2 ]; then

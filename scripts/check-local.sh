@@ -30,7 +30,11 @@
 #           a gate, and adds no enforcement to retire.
 #
 # Public API:
-#   bash scripts/check-local.sh
+#   bash scripts/check-local.sh [--fast]
+#     --fast - every gate still runs, but the test suites run only the test
+#              files that reference this branch's changed paths (see "--fast
+#              test selection" below). For the end of a unit of work; CI runs
+#              the full set. With no base ref it runs every suite and says so.
 #     exit 0 - every COVERED gate passed (see the NOT-RUN block it prints).
 #     exit 1 - a gate failed.
 #     exit 2 - TOOLCHAIN PREFLIGHT FAILED. Distinct from 1 and never conflated
@@ -77,11 +81,17 @@
 # ---------------------------------------------------------------------------
 set -uo pipefail
 
+FAST=0
 for arg in "$@"; do
   case "$arg" in
+    --fast)
+      FAST=1
+      ;;
     -h|--help)
-      echo "usage: bash scripts/check-local.sh"
+      echo "usage: bash scripts/check-local.sh [--fast]"
       echo "  runs the locally-runnable part of CI's gate set, in CI's order."
+      echo "  --fast runs every gate but only the test files that reference a"
+      echo "  path changed on this branch; CI runs the full set."
       echo "  every run ends with a 'NOT RUN LOCALLY (run in CI)' block naming"
       echo "  the gates it does not cover and their exact commands."
       echo "  exit 0 = every covered gate passed, 1 = a gate failed,"
@@ -89,7 +99,7 @@ for arg in "$@"; do
       exit 0
       ;;
     *)
-      echo "check-local: unknown argument '$arg' (this script takes no options)" >&2
+      echo "check-local: unknown argument '$arg' (options: --fast, --help)" >&2
       exit 2
       ;;
   esac
@@ -298,6 +308,10 @@ _loop_from_discovery() {
 "
     return 0
   fi
+  if [ "$FAST" = 1 ]; then
+    _fast_narrow "$label" "$listing" || return 0
+    listing="$_NARROWED"
+  fi
   _split_lines "$listing"
   _run_file_loop "$label" "$runner" "${_SPLIT[@]}"
 }
@@ -406,6 +420,69 @@ if [ -n "$tracked" ]; then
 fi
 echo "OK: no docs/planning/ files are tracked."'
 
+# --- --fast test selection -------------------------------------------------
+# Changed paths: commits since the merge base with main, uncommitted edits,
+# and untracked files. A test file is selected when it is itself changed or
+# its text contains a changed path's repo-relative path, its file name, or
+# (for .py/.js) its stem. A Markdown file matches only by a repo-relative
+# path with a directory component: root docs and bare .md names appear in
+# dozens of prose-pin tests, which would select most of the suite on every
+# docs-currency edit. Known misses, which CI still catches: those prose-pin
+# tests, and tests that find their target by directory glob, build its path
+# at runtime, or import it under a name other than its stem.
+FAST_NOTE=""
+FAST_SELECTED=""
+FAST_SKIPPED=""
+FAST_UNSELECTED=0
+if [ "$FAST" = 1 ]; then
+  FAST_DIR="$CHECK_LOCAL_TMP/fast"
+  mkdir -p "$FAST_DIR"
+  # shellcheck source=scripts/lib/budget-gate.sh
+  . "$REPO_ROOT/scripts/lib/budget-gate.sh"
+  if ! _fast_base="$(budget_base_resolve "$REPO_ROOT")"; then
+    FAST=0
+    FAST_NOTE="--fast: no base ref (origin/main or main) resolves, so every suite ran"
+  elif ! { git diff --name-only -z --no-renames "$_fast_base...HEAD" \
+           && git diff --name-only -z --no-renames HEAD \
+           && git ls-files -z --others --exclude-standard; } 2>/dev/null \
+         | tr '\0' '\n' >"$FAST_DIR/all"; then
+    FAST=0
+    FAST_NOTE="--fast: listing changed paths against $_fast_base failed, so every suite ran"
+  else
+    LC_ALL=C sort -u "$FAST_DIR/all" | grep -v '^$' >"$FAST_DIR/changed"
+    awk '/\.md$/ { if (index($0, "/")) print; next }
+         { print; n = $0; sub(/.*\//, "", n); print n
+           if (n ~ /\.(py|js)$/) { s = n; sub(/\.[^.]*$/, "", s); if (s != "") print s } }' \
+      "$FAST_DIR/changed" | grep -v '^$' | LC_ALL=C sort -u >"$FAST_DIR/needles"
+    FAST_NOTE="--fast: base $_fast_base, $(grep -c . "$FAST_DIR/changed") changed paths"
+  fi
+fi
+
+_fast_narrow() {
+  # _fast_narrow <label> <newline-list>
+  # Leaves the selected subset of the list in _NARROWED. Returns 1, recording
+  # the suite as skipped, when nothing is selected.
+  local label="$1" total
+  printf '%s\n' "$2" >"$FAST_DIR/candidates"
+  total="$(grep -c . "$FAST_DIR/candidates")"
+  _split_lines "$2"
+  {
+    grep -xF -f "$FAST_DIR/changed" "$FAST_DIR/candidates"
+    grep -lF -f "$FAST_DIR/needles" -- ${_SPLIT[@]+"${_SPLIT[@]}"} /dev/null
+  } >"$FAST_DIR/hits" 2>/dev/null
+  _NARROWED="$(grep -xF -f "$FAST_DIR/hits" "$FAST_DIR/candidates")"
+  if [ -z "$_NARROWED" ]; then
+    FAST_SKIPPED="${FAST_SKIPPED}${label} (${total} files)
+"
+    FAST_UNSELECTED=$((FAST_UNSELECTED + total))
+    return 1
+  fi
+  FAST_SELECTED="${FAST_SELECTED}${_NARROWED}
+"
+  FAST_UNSELECTED=$((FAST_UNSELECTED + total - $(printf '%s\n' "$_NARROWED" | grep -c .)))
+  return 0
+}
+
 # --- python bin tests ------------------------------------------------------
 # Parallel, unlike CI's serial run of the same suite (same tests, same
 # per-test timeout). --dist loadfile keeps each file on one worker: the
@@ -413,9 +490,24 @@ echo "OK: no docs/planning/ files are tracked."'
 # earlier tests built, and test_agentic_migrate.py's apply runs contend for
 # one lock (~/.agentic/.scaffolding-apply.lock) and exit 0 when it is held,
 # so splitting either file across workers fails it.
-_run_gate "pytest bin/tests/" \
-  python3 -m pytest bin/tests/ -q --timeout=60 --timeout-method=thread \
-    -n auto --maxprocesses 8 --dist loadfile
+_PYTEST_TARGETS=(bin/tests/)
+if [ "$FAST" = 1 ]; then
+  if grep -qE '(^|/)conftest\.py$' "$FAST_DIR/changed"; then
+    FAST_SELECTED="${FAST_SELECTED}pytest: all files, because conftest.py changed
+"
+  else
+    _PYTEST_TARGETS=()
+    if _fast_narrow "pytest bin/tests/" "$(ls bin/tests/test_*.py 2>/dev/null)"; then
+      _split_lines "$_NARROWED"
+      _PYTEST_TARGETS=("${_SPLIT[@]}")
+    fi
+  fi
+fi
+if [ "${#_PYTEST_TARGETS[@]}" -gt 0 ]; then
+  _run_gate "pytest bin/tests/" \
+    python3 -m pytest "${_PYTEST_TARGETS[@]}" -q --timeout=60 --timeout-method=thread \
+      -n auto --maxprocesses 8 --dist loadfile
+fi
 
 # --- bin-tests.yml collected-count floors ----------------------------------
 # Derived from the workflow, never hand-copied: each floor lives in exactly
@@ -446,9 +538,13 @@ _loop_from_discovery "hooks-python-tests" python3  list_hooks_py_tests
 # because a separate CI job owns them; excluding them here as well would mean
 # two files behind a required check never run locally at all. Kept literal and
 # adjacent to the exclusion for exactly that reason.
-_run_file_loop "wrap-lock-tests" node \
-  hooks/tests/test-wrap-acquire-lock.js \
-  hooks/tests/test-wrap-release-lock.js
+_WRAP_LOCK_TESTS="hooks/tests/test-wrap-acquire-lock.js
+hooks/tests/test-wrap-release-lock.js"
+if [ "$FAST" != 1 ] || _fast_narrow "wrap-lock-tests" "$_WRAP_LOCK_TESTS"; then
+  [ "$FAST" = 1 ] && _WRAP_LOCK_TESTS="$_NARROWED"
+  _split_lines "$_WRAP_LOCK_TESTS"
+  _run_file_loop "wrap-lock-tests" node "${_SPLIT[@]}"
+fi
 
 # --- budget gates ----------------------------------------------------------
 # Derived, never hand-listed: every scripts/*.sh that sources the shared
@@ -528,6 +624,19 @@ NOTRUN
 }
 
 RUN_END=$(date +%s)
+if [ -n "$FAST_NOTE" ]; then
+  echo
+  echo "$FAST_NOTE"
+  if [ "$FAST" = 1 ]; then
+    echo "selected tests:"
+    printf '%s' "${FAST_SELECTED:-(none)
+}" | sed 's/^/  /'
+    echo "skipped suites (no file selected):"
+    printf '%s' "${FAST_SKIPPED:-(none)
+}" | sed 's/^/  /'
+    echo "$FAST_UNSELECTED test files not selected - CI runs them; bash scripts/check-local.sh runs them locally."
+  fi
+fi
 echo
 echo "total: $((RUN_END - RUN_START))s"
 if [ -n "$FAILED" ]; then
