@@ -258,9 +258,9 @@ loops are *not* consolidated (see `merged-hooks-js-tests`).
   without dedupe, equal `list_bin_sh_tests` from
   `scripts/lib/ci-test-discovery.sh`. Pillar 8: named catch - a shard that
   silently skips, double-runs or never uploads a file, which no single
-  shard's own green result can show; retirement - when the serial suite runs
-  in under 224 s (the `hooks-js-tests` PR median, measured 2026-12-17),
-  return to one serial job and delete the aggregator. Costs: about 2.3
+  shard's own green result can show; retirement - retires once the serial
+  suite runs faster than python-bin-tests (median 289 s, 2026-12-17
+  measurement): return to one serial job and delete the aggregator. Costs: about 2.3
   extra runner-minutes per PR for the repeated setup, and four runners
   exposed to the `apt-get install zsh tmux` mirror stall instead of one (each
   keeps its own step bound). A quarantine arm added to the shard loop must
