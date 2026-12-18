@@ -18,7 +18,10 @@ One command runs the locally-runnable part of CI's gate set, in CI's order:
 
 ```bash
 bash scripts/check-local.sh   # exit 0 = every covered gate passed, 1 = a gate failed, 2 = toolchain preflight failed
+bash scripts/check-local.sh --fast   # same gates and exit codes, but only the tests your change touches
 ```
+
+**At the end of a unit of work, run `--fast`; CI runs the full set.** `--fast` still runs every gate (builds, drift diffs, floors, budget and standalone gates), but narrows the test suites to the files that reference your change. Changed paths are the commits since the merge base with `origin/main` (or `main`), uncommitted edits, and untracked files. A test file is selected when it is itself changed, or its text contains a changed path's repo-relative path, its file name, or, for `.py` and `.js`, its stem. A changed `conftest.py` selects the whole pytest suite. The run ends by listing the selected tests and the suites it skipped. With no resolvable base ref it runs every suite and says so. It misses tests that find their target by directory glob, build its path at runtime, or import it under another name; CI catches those. Run the full command when you want the whole local set.
 
 **It does not run everything, and it tells you so.** Three gates are excluded on cost, not because they are optional, and every run ends with a `NOT RUN LOCALLY (run in CI)` block naming them with their exact commands: the full Codex skill suite (`codex-skill-sync`, part of the catch-up chore below), the slide build and its overflow checks (`slides-sync`, described under [Editing content](#editing-content) below), and the gitleaks full-history scan. A green run means the covered set passed. It does not mean CI will be green. Run the excluded ones by hand when your change touches what they cover.
 
