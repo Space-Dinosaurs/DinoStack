@@ -337,7 +337,6 @@ jobs:
               continue
             fi
             echo "::group::$f"
-            if [ "$GITHUB_RUN_ATTEMPT" = 1 ] && [ "$f" = bin/tests/test_ci_test_discovery.sh ]; then echo "EXPERIMENT v: failing on attempt 1"; exit 1; fi
             bash "$f"
             echo "::endgroup::"
             printf '%s\n' "$f" >> "$ran"
