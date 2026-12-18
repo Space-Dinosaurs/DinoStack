@@ -564,6 +564,19 @@ else
   _fail "the default run expected exit 1 with no --fast listing, got $rc:
 $out"
 fi
+FX2="$TMPROOT/fast_conftest"
+build_fixture "$FX2"
+( cd "$FX2" && git branch -M main && git checkout -qb feature \
+  && printf '' > bin/tests/conftest.py ) >/dev/null 2>&1
+out="$(run_fixture "$FX2" --fast)"
+rc=$?
+if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q "^==> pytest bin/tests/" \
+   && printf '%s' "$out" | grep -qx "  pytest: all files, because conftest.py changed"; then
+  _pass "--fast: a changed conftest.py runs all of pytest and the listing says so"
+else
+  _fail "--fast with a changed conftest.py expected exit 0, a pytest gate and the all-files listing line, got $rc:
+$out"
+fi
 ( cd "$FX" && git branch -qD main ) >/dev/null 2>&1
 out="$(run_fixture "$FX" --fast)"
 rc=$?

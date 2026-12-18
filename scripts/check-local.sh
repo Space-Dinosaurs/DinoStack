@@ -442,9 +442,10 @@ if [ "$FAST" = 1 ]; then
   if ! _fast_base="$(budget_base_resolve "$REPO_ROOT")"; then
     FAST=0
     FAST_NOTE="--fast: no base ref (origin/main or main) resolves, so every suite ran"
-  elif ! { git diff --name-only --no-renames "$_fast_base...HEAD" \
-           && git diff --name-only --no-renames HEAD \
-           && git ls-files --others --exclude-standard; } >"$FAST_DIR/all" 2>/dev/null; then
+  elif ! { git diff --name-only -z --no-renames "$_fast_base...HEAD" \
+           && git diff --name-only -z --no-renames HEAD \
+           && git ls-files -z --others --exclude-standard; } 2>/dev/null \
+         | tr '\0' '\n' >"$FAST_DIR/all"; then
     FAST=0
     FAST_NOTE="--fast: listing changed paths against $_fast_base failed, so every suite ran"
   else
@@ -490,11 +491,16 @@ _fast_narrow() {
 # one lock (~/.agentic/.scaffolding-apply.lock) and exit 0 when it is held,
 # so splitting either file across workers fails it.
 _PYTEST_TARGETS=(bin/tests/)
-if [ "$FAST" = 1 ] && ! grep -qE '(^|/)conftest\.py$' "$FAST_DIR/changed"; then
-  _PYTEST_TARGETS=()
-  if _fast_narrow "pytest bin/tests/" "$(ls bin/tests/test_*.py 2>/dev/null)"; then
-    _split_lines "$_NARROWED"
-    _PYTEST_TARGETS=("${_SPLIT[@]}")
+if [ "$FAST" = 1 ]; then
+  if grep -qE '(^|/)conftest\.py$' "$FAST_DIR/changed"; then
+    FAST_SELECTED="${FAST_SELECTED}pytest: all files, because conftest.py changed
+"
+  else
+    _PYTEST_TARGETS=()
+    if _fast_narrow "pytest bin/tests/" "$(ls bin/tests/test_*.py 2>/dev/null)"; then
+      _split_lines "$_NARROWED"
+      _PYTEST_TARGETS=("${_SPLIT[@]}")
+    fi
   fi
 fi
 if [ "${#_PYTEST_TARGETS[@]}" -gt 0 ]; then
