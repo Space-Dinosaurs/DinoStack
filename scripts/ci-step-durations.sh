@@ -15,7 +15,12 @@
 #             most-recent workflow runs to scan, across ALL conclusions -
 #             success, failure, cancelled, timed_out) defaults to 100.
 #             Prints one line per (job, step) with n / median / p95 / max,
-#             in seconds, to stdout. Exits 0 on success. Exits 1 if `gh` is
+#             in seconds, to stdout. The shards of bin-tests.yml's
+#             bin-sh-tests-shard matrix (job names `bin-sh-tests shard <n>`)
+#             are pooled under `bin-sh-tests shard *`; runs from before the
+#             split still report the serial suite under `bin-sh-tests`, so
+#             read the shard rows when deriving a shard bound. Exits 0 on
+#             success. Exits 1 if `gh` is
 #             unavailable, unauthenticated, or if zero step-duration rows
 #             were collected (a silent empty result must never be read as
 #             "the distribution is empty" - it means collection is broken).
@@ -100,6 +105,7 @@ if [ ! -s "$TMP_ROWS" ]; then
 fi
 
 python3 - "$TMP_ROWS" <<'PYEOF'
+import re
 import sys
 import statistics
 from collections import defaultdict
@@ -125,6 +131,9 @@ with open(path, "r") as f:
             continue
         if dur < 0:
             continue
+        # The shards of one matrix job share their step bounds, so pool
+        # them into one distribution.
+        job = re.sub(r" shard \d+$", " shard *", job)
         rows[(job, step)].append(dur)
 
 if not rows:

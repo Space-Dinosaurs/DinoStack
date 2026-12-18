@@ -8,16 +8,17 @@
 #          named orphans, the quarantine arms, and the zero-count hard-fail
 #          are reproduced, not paraphrased.
 #
-#          This file changes nothing in CI. The workflows remain the
-#          authority; bin/tests/test_ci_test_discovery.sh pins these
-#          functions against a fresh inline re-derivation of each workflow's
-#          loop so the two cannot drift silently.
+#          The workflows remain the authority; bin/tests/test_ci_test_discovery.sh
+#          pins these functions against a fresh inline re-derivation of each
+#          workflow's loop so the two cannot drift silently. One CI job reads
+#          this file: bin-tests.yml's `bin-sh-tests` compares the files its
+#          shards ran against list_bin_sh_tests.
 #
 # Public API (every function prints one repo-relative path per line,
 # LC_ALL=C sorted for determinism - a caller may partition the list on
 # index):
 #   list_bin_sh_tests    - the set .github/workflows/bin-tests.yml's
-#                          bin-sh-tests job runs.
+#                          bin-sh-tests-shard matrix jobs run between them.
 #   list_hooks_js_tests  - the set .github/workflows/hooks-tests.yml's
 #                          hooks-js-tests job runs.
 #   list_hooks_sh_tests  - the set .github/workflows/hooks-tests.yml's
@@ -32,7 +33,8 @@
 #                        network, no python.
 #
 # Downstream consumers: scripts/check-local.sh,
-#                       bin/tests/test_ci_test_discovery.sh.
+#                       bin/tests/test_ci_test_discovery.sh,
+#                       .github/workflows/bin-tests.yml (bin-sh-tests).
 #
 # Failure modes (all print to stderr and return 1):
 #   - A named orphan or quarantine entry does not exist on disk. A renamed
@@ -125,7 +127,7 @@ EOF
 }
 
 # ---------------------------------------------------------------------------
-# .github/workflows/bin-tests.yml :: bin-sh-tests
+# .github/workflows/bin-tests.yml :: bin-sh-tests-shard
 #
 # Verbatim source:
 #   files=(bin/tests/test_*.sh)
