@@ -1506,6 +1506,8 @@ def _cmd_dispatch(args: argparse.Namespace) -> int:
                 worker_env.pop(cred, None)
         worker_env.update(backend_env)
     worker_env["PATH"] = str(shim_dir) + os.pathsep + worker_env.get("PATH", "")
+    # Workers are root sessions to their harness; a compaction must not force them to load the conductor skill.
+    worker_env["AE_COMPACT_RELOAD_DISABLE"] = "1"
 
     # Set harness native-subagent-disable flag when discovery recorded one.
     # In v1 all entries are null, so this is effectively a no-op now.

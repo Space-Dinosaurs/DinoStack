@@ -107,7 +107,9 @@ only the new symlink and move the saved file back. Review changed commands in
 Codex `/hooks` before trusting them, then start a fresh session.
 
 After a root-session compaction in an active project, the SessionStart `compact` hook
-tells Codex to read the installed `dinostack-codex` `SKILL.md` again.
+tells Codex to read the installed `dinostack-codex` `SKILL.md` again, and the PreToolUse
+hook denies the first other root-session tool call once. Agent launches are never denied.
+Trust the new PreToolUse hook in `/hooks` after re-installing.
 
 ### Worker launches and edits
 

@@ -1270,6 +1270,37 @@ upsert_hook(
     "SessionStart post-compaction skill reload",
 )
 
+# Post-compaction skill-load gate. POSIX sh (Claude Code runs hooks under
+# `sh -c`); Python starts only when a pending marker is named in the payload.
+# Lists the directory with ls, not a glob: an empty-dir glob aborts under zsh.
+COMPACT_SKILL_GATE_CMD = (
+    'd="$HOME/.agentic/compact-reload"; '
+    f'[ -d "$d" ] && [ -f {hooks_root}/hooks/compact-skill-reload.py ] || exit 0; '
+    'p=$(cat); for n in $(ls "$d"); do [ -f "$d/$n" ] || continue; '
+    'case $n in *.*) continue;; esac; '
+    f'case $p in *"$n"*) printf \'%s\' "$p" | python3 {hooks_root}/hooks/compact-skill-reload.py claude; exit 0;; esac; '
+    'done; exit 0'
+)
+
+ptu_star = None
+for block in hooks.setdefault("PreToolUse", []):
+    if block.get("matcher") == "*":
+        ptu_star = block
+        break
+
+if ptu_star is None:
+    ptu_star = {"matcher": "*", "hooks": []}
+    hooks["PreToolUse"].append(ptu_star)
+
+ptu_star.setdefault("hooks", [])
+
+upsert_hook(
+    ptu_star["hooks"],
+    "compact-skill-reload.py",
+    {"type": "command", "command": COMPACT_SKILL_GATE_CMD, "timeout": 5},
+    "PreToolUse post-compaction skill-load gate",
+)
+
 # ---- PreToolUse background-spawn + orchestrator-singularity + tier hooks ----
 # NOTE - Task/Agent rename: Claude Code renamed the subagent-spawn tool from
 # "Task" to "Agent". We wire BOTH matcher names so the hooks fire under either

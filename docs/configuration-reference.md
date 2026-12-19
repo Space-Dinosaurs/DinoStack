@@ -142,6 +142,7 @@ Unset by default. Set to `1` to disable the named guard for a session.
 |---|---|---|
 | `AE_ABDICATION_GUARD_DISABLE=1` | guard active | Abdication guard Stop hook (only relevant when `abdication_guard_enabled: true`) |
 | `AE_CACHE_KEEPALIVE_DISABLE=1` | keepalive per `cache_keepalive` (off unless `true`) | Cache keepalive (`hooks/cache-keepalive.py`): no new keepalive cron, and a live one deletes itself at its next warm fire, even when `cache_keepalive: true` |
+| `AE_COMPACT_RELOAD_DISABLE=1` | reload active | Post-compaction skill reload and its one-shot PreToolUse deny (`hooks/compact-skill-reload.py`); `bin/ds-team` sets it for its workers |
 | `AE_BROWSER_REAPER_DISABLE=1` | reaper active | agent-browser reaper SubagentStop/SessionEnd hook (`hooks/reap-agent-browsers.py`), which closes sessions the ending agent provably opened and sweeps orphaned automation Chrome; disabled runs still log `verdict=disabled` to `~/.agentic/browser-reaper.log` |
 | `AE_NESTED_WORKTREE_GUARD_DISABLE=1` | guard active | Nested-worktree-spawn advisory hook (`hooks/enforce-nested-worktree-spawn.py`) |
 | `AE_PLANNING_GUARD_DISABLE=1` | guard active | Planning-artifact spawn advisory hook (`hooks/enforce-planning-artifact-spawn.py`) |
@@ -262,10 +263,15 @@ Key points:
   the main session's context at startup, resume, compact and clear.
   It has no config key or kill switch; a repo without the marker is untouched.
 - The installer wires `hooks/compact-skill-reload.py` on SessionStart with
-  matcher `compact`. After a compaction in an active project it adds one line
-  telling the main session to invoke the `dinostack` skill again, because
-  compaction keeps only part of the skill body. It writes nothing and is silent
-  in subagents and inactive projects.
+  matcher `compact` and on PreToolUse with matcher `*`. After a compaction in an
+  active project it adds one line telling the main session to invoke the
+  `dinostack` skill, because compaction keeps only part of the skill body, and
+  writes an empty marker `~/.agentic/compact-reload/<session_id>`. The main
+  session's first tool call after that which is not the skill load is denied
+  once with the same instruction; agent launches are never denied. Calls issued
+  in the same response as the denied one still run. It is silent in subagents
+  and inactive projects, and `AE_COMPACT_RELOAD_DISABLE=1` turns it off
+  (`bin/ds-team` sets it for its workers).
 - The installer wires `hooks/cache-keepalive.py` on UserPromptSubmit (default
   off; see [Cache keepalive](#cache-keepalive)). It never writes; `cache_keepalive:
   true` turns it on, and `AE_CACHE_KEEPALIVE_DISABLE=1` turns it off even then.

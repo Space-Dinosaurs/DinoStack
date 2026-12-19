@@ -15,7 +15,7 @@ repo = Path(sys.argv[1])
 config = repo / ".codex/config/hooks.json"
 events = json.loads(config.read_text())["hooks"]
 scripts = {
-    "PreToolUse": {"worker-guard.sh"},
+    "PreToolUse": {"worker-guard.sh", "compact-skill-reload.sh"},
     "PostToolUse": {"worker-guard.sh"},
     "SessionStart": {"memory-discovery.sh", "compact-skill-reload.sh"},
     "UserPromptSubmit": {"risk-reminder.sh", "continuation-submit.sh"},
@@ -37,18 +37,35 @@ with tempfile.TemporaryDirectory(prefix="codex compact ") as temp:
     env = {k: v for k, v in os.environ.items() if k not in ("AGENTIC_CONFIG_DIR", "CODEX_HOME")}
     env["HOME"] = str(home)
 
-    def reload(**extra):
-        event = {"hook_event_name": "SessionStart", "source": "compact", "cwd": str(project), **extra}
+    def hook(event):
         result = subprocess.run(["bash", str(repo / ".codex/hooks/compact-skill-reload.sh")], env=env,
                                 input=json.dumps(event), text=True, capture_output=True)
         assert result.returncode == 0, result
         return result.stdout
+
+    def reload(**extra):
+        return hook({"hook_event_name": "SessionStart", "source": "compact", "cwd": str(project), **extra})
+
+    def tool(**extra):
+        return hook({"hook_event_name": "PreToolUse", "session_id": sid, "cwd": str(project),
+                     "tool_name": "exec_command", "tool_input": {"cmd": "ls"}, **extra})
 
     out = json.loads(reload())["hookSpecificOutput"]
     assert out["hookEventName"] == "SessionStart", out
     assert "DINOSTACK COMPACT RELOAD" in out["additionalContext"] and str(skill) in out["additionalContext"], out
     assert reload(agent_id="child") == "", "a subagent compact payload emitted the reload"
     assert reload(source="startup") == "", "a startup payload emitted the reload"
+
+    sid = "codex-session-0001"
+    marker = home / ".agentic/compact-reload" / sid
+    assert tool() == "", "the gate fired with no marker"
+    reload(session_id=sid)
+    assert marker.is_file(), "the compact payload wrote no marker"
+    assert tool(agent_type="engineer") == "" and marker.is_file(), "a subagent call used up the marker"
+    assert tool(session_id="codex-session-0002") == "" and marker.is_file(), "another session used up the marker"
+    deny = json.loads(tool())["hookSpecificOutput"]
+    assert deny["permissionDecision"] == "deny" and str(skill) in deny["permissionDecisionReason"], deny
+    assert not marker.exists() and tool() == "", "the gate denied more than once"
 
 with tempfile.TemporaryDirectory(prefix="codex path's ") as temp:
     home = Path(temp).resolve()
@@ -73,7 +90,7 @@ with tempfile.TemporaryDirectory(prefix="codex path's ") as temp:
                 for hook in group["hooks"]:
                     result = subprocess.run(["/bin/sh", "-c", hook["command"]], env=env, cwd=home,
                                             text=True, capture_output=True)
-                    blocking = event in {"PreToolUse", "PostToolUse"}
+                    blocking = "exit 2" in hook["command"]
                     assert result.returncode == (2 if blocking and not expected else 0), result
                     if expected:
                         script = Path(result.stdout.rstrip("\n"))
@@ -125,5 +142,5 @@ with tempfile.TemporaryDirectory(prefix="codex path's ") as temp:
     link.unlink()
     link.symlink_to(wrong / ".codex/config/hooks.json")
     probe(None)
-    print("PASS: compact matcher emits for the root session only; eight registrations, checkout, snapshot, flattened copy, broken and unrelated links, wrong source and key")
+    print("PASS: compact matcher emits for the root session only; the PreToolUse gate denies the marked root session once; nine registrations, checkout, snapshot, flattened copy, broken and unrelated links, wrong source and key")
 PY

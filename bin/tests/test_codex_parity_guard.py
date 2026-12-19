@@ -55,7 +55,9 @@ def test_host_worker_lifetime(staged, name, role):
 def test_tool_scope_and_inactive_silence(staged):
     invoke, project, env, _ = staged
     hooks = json.loads((Path(env["CODEX_HOME"]) / "hooks.json").read_bytes())["hooks"]
-    assert not any(re.search(group["matcher"], "Bash") for group in hooks["PreToolUse"])
+    guards = [group for group in hooks["PreToolUse"]
+              if not any("compact-skill-reload.sh" in hook["command"] for hook in group["hooks"])]
+    assert not any(re.search(group["matcher"], "Bash") for group in guards)
     assert patch(invoke, "main.py").returncode == 2
     assert patch(invoke, ".agentic/plan.md").returncode == 0
     assert invoke(metadata=dict(agent_id=CHILD), agent_type="architect", message="plan").returncode == 2

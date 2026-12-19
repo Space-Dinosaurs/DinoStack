@@ -1117,7 +1117,7 @@ echo "              adr-drift-detector, adr-generator)"
 echo ""
 if [[ -L "$HOOKS_DST" && "$HOOKS_DST" -ef "$HOOKS_SRC" ]]; then
   echo "  $HOOKS_DST  -> $HOOKS_SRC"
-  echo "    Contains: SessionStart (memory), UserPromptSubmit (risk, skill and continuation), PreToolUse (launch and patch checks), PostToolUse (worker binding), and Stop (context and continuation)"
+  echo "    Contains: SessionStart (memory and post-compaction skill reload), UserPromptSubmit (risk, skill and continuation), PreToolUse (launch and patch checks, post-compaction skill-load check), PostToolUse (worker binding), and Stop (context and continuation)"
   echo "    Review changed commands in Codex /hooks before trusting them."
 fi
 echo ""
