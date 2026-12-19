@@ -14,6 +14,18 @@ Flags:
 
 First time? `ds-update` installs itself to `~/.local/bin/` on your next `./update.sh` or `/ds-update` run; after that it works from anywhere.
 
+## Refreshing an open session
+
+1. Run `ds-update` once to install the new hooks. If you already pulled the change, run `ds-doctor --fix` to sync the local hook snapshot. If your adapter lacks its prompt hook, rerun its installer.
+2. In each open Claude Code or Codex conversation you want to refresh, send **DinoStack refresh** as the entire message. Capitalization and surrounding whitespace are ignored. This works in active projects even with automatic skill reminders or the Codex continuation guard off.
+3. Look for a brief report of what the assistant actually read and any limitations. Send a separate message when you want to resume work.
+
+The prompt asks the assistant to reread installed files from disk. It leaves assignments, approvals, pauses, running workers and other sessions alone. It does not pull updates, change hook registration or reload host settings. Generated adapter files can lag the source tree. A host may still require a restart for new tools or settings.
+
+If an older session lacks the current hook or you get no read report, paste this into the active conversation instead.
+
+> Refresh DinoStack guidance in this conversation only. Reread the trusted installed DinoStack skill, required rules and applicable workflow references from disk now. Use current installed command and role sources for future work, respecting host and user instructions. Preserve the assignment, approvals, pauses and workers. Skip startup actions, installation and updates. Report what you read and any missing or stale sources, then stop without resuming work.
+
 ## TUI updater (`./update.sh`)
 
 Run `./update.sh` for an interactive update. It pulls the latest `main` branch and refreshes selected adapters. Uses a native Node.js TUI - arrow keys to navigate, space to toggle adapters, enter to confirm. The `.claude` adapter is always-on (locked, non-toggleable); the TUI is for selecting ADDITIONAL adapters to refresh. Your selections are saved to `~/.agentic/agentic-engineering-config.json` for future runs. Warnings are shown (but non-blocking) if you're not on `main` or have a dirty working tree. Failed adapter installs are reported at the end without aborting the others.
