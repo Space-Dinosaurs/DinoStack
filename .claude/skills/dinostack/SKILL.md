@@ -935,7 +935,9 @@ git worktree add .agentic/worktrees/<branch-name> -b <branch-name> "origin/$BASE
 
 **Multi-session support:** Multiple Claude Code sessions can work on different features simultaneously. Each session operates on its own branch. Claude Code locks (`git worktree lock`) each isolation worktree. See the `Locked handling:` note in `bin/ds-cleanup-worktrees` for the canonical caveat on lock state.
 
-**Temp-file ownership.** Agents that write temp files are responsible for deleting them in teardown. If a downstream phase consumes the temp files, the consuming phase deletes the originals after consumption.
+**Temp-file ownership.** Create temporary logs, scripts, test fixtures and PR drafts in a private `mktemp -d` outside Git working trees. Record the physical absolute directory and what you create. At teardown, permanently delete only this session's disposable scratch after last use (PR drafts after successful submission). Hand off exact paths and cleanup responsibility for pending files to the last consumer.
+
+First list the whole directory recursively, including hidden entries, in a separate command. Compare against your creations. A ticket prefix proves nothing. Stop on sharing, links, Git metadata, unexpected entries, changed identity or contents, errors or uncertainty. Recheck before each removal. Use `unlink "$file"` per regular file and `rmdir "$dir"` on empty directories deepest first, with exact absolute paths. Never use Trash, globs, recursive deletion or cleanup traps.
 
 **Superseding an open PR's work means close + rebase, never bundle.** If your branch's work makes another open PR's commits unnecessary or subsumed, close that PR citing the superseding one and rebase your branch clean of its commits - do not merge or cherry-pick the superseded PR's commits into your own branch. A branch whose history contains another open PR's head commit is exactly the pattern an advisory review-rigor CI check flags where configured; treat the flag as confirmation to close + rebase, not to proceed. This applies to superseding only - see the rework-rounds bullet immediately below for the same-approach case.
 
