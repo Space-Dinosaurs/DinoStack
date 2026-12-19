@@ -411,6 +411,73 @@ def test_conversational_directives_can_track_and_retry_once(project, prompt):
     cli("done")
 
 
+@pytest.mark.parametrize("retry", [False, True])
+def test_side_export_restores_counts_across_retry(project, retry):
+    submit("yes, update the vision doc then update the app")
+    track(2, 1)
+    assert submit("Please export the latest mix.", turn_id="export")
+    track(1, 0)
+    temporary = cli("status")
+    assert (temporary["runnable"], temporary["blocked"]) == (1, 0)
+    if retry:
+        assert stop("I'll export it now.", turn_id="export")["decision"] == "block"
+        progress = cli("status")
+        assert (progress["runnable"], progress["blocked"]) == (1, 0)
+    done = cli("done")
+    final = stop("Done.", active=retry, turn_id="export")
+    if retry:
+        assert final == {}
+    else:
+        assert final["decision"] == "block"
+    assert submit("Please resume.", turn_id="resume")
+    resumed = cli("status")
+    assert resumed["observation"] == "submitted"
+    assert [(s["runnable"], s["blocked"]) for s in (done, resumed)] == [(2, 1), (2, 1)]
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_explicit_zero_during_export_closes_whole_goal(project, retry):
+    submit()
+    track(2, 1)
+    assert submit("Please export the latest mix.", turn_id="export")
+    track(1, 0)
+    if retry:
+        assert stop("I'll export it now.", turn_id="export")["decision"] == "block"
+    track(0, 0)
+    assert stop("Done.", active=retry, turn_id="export") == {}
+    assert submit("Please resume.", turn_id="resume")
+    resumed = cli("status")
+    assert (resumed["runnable"], resumed["blocked"]) == (0, 0)
+
+
+@pytest.mark.parametrize("inherited", [None, [2], [2, 1, 0], [True, 1], [2, -1], [1001, 0]])
+def test_invalid_inherited_counts_are_rejected(project, inherited):
+    submit()
+    track(2, 1)
+    assert submit("Please export a draft.", turn_id="export")
+    [path] = project.glob("*.json")
+    state = json.loads(path.read_text())
+    state["inherited"] = inherited
+    path.write_text(json.dumps(state))
+    result = subprocess.run([str(CLI), "done"], capture_output=True, timeout=8)
+    assert result.returncode == 1 and json.loads(result.stdout)["reason"] == "state-unavailable"
+
+
+def test_legacy_side_turn_without_snapshot_uses_profile_counts(project):
+    submit()
+    track(2, 1)
+    assert submit("Please export a draft.", turn_id="export")
+    assert stop("I'll export it now.", turn_id="export")["decision"] == "block"
+    [path] = project.glob("*.json")
+    state = json.loads(path.read_text())
+    del state["inherited"]
+    path.write_text(json.dumps(state))
+    track(1, 0)
+    done = cli("done")
+    assert (done["runnable"], done["blocked"]) == (2, 1)
+    assert submit("Resume.", turn_id="resume")
+
+
 def test_side_export_done_retains_main_goal_until_main_completion(project):
     submit("yes, update the vision doc then update the app")
     track(2, 1)
