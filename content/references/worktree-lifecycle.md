@@ -806,7 +806,7 @@ These are authorized once, for every session, and are never an operator choice:
   deliberate defense; no cross-session-branch-skip gate is added, since the
   tool has no visibility into other sessions' branches beyond the locked
   flag.
-- Deleting scratch or temp files and directories the current session itself created outside any git working tree (the system temp directory and the session scratchpad) - never a path it did not create (use `find <dir> -depth -delete`; `rm -rf` is harness-denied).
+- Permanently deleting only verified disposable scratch this session created outside Git working trees, after last use. Follow `conventions.md` §Temp-file ownership for private directories, separate inventory and exact `unlink` and `rmdir` operations. Never use Trash or recursive deletion.
 
 The boundary is unchanged and is not restated here - see §Guardrail: never
 force-override the harness lock above and the Safe boundary paragraph in

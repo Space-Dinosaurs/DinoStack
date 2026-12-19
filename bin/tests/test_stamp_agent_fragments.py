@@ -15,7 +15,9 @@ mirroring LEARNINGS_RETRIEVAL_FILES.
 """
 
 import importlib.util
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -311,6 +313,17 @@ class TestLiveTreeIsStamped(unittest.TestCase):
     def test_resource_teardown_span_file_set_over_full_glob(self):
         self._assert_span_file_set("resource-teardown", RESOURCE_TEARDOWN_FILES)
 
+    def test_scratch_disposal_in_agents_and_claude_skill(self):
+        skill = REPO_DIR / ".claude/skills/dinostack/SKILL.md"
+        policy = skill.read_text().split("**Temp-file ownership.**", 1)[1].split("\n\n**", 1)[0]
+        for text in (policy, self.fragments["resource-teardown"]):
+            for rule in ("private", "mktemp -d", "outside Git working trees", "last use",
+                         "after successful submission", "separate command", "hidden entries",
+                         "Stop on sharing, links, Git metadata, unexpected entries",
+                         'unlink "$file"', 'rmdir "$dir"', "Never use Trash"):
+                self.assertIn(rule, text)
+            self.assertNotIn("-delete", text)
+
     def test_learnings_retrieval_fragment_preserves_silent_degradation(self):
         """The retrieval instruction must stay a silent no-op when there is
         nothing to retrieve. Every worktree-isolated engineer in this repo
@@ -320,6 +333,57 @@ class TestLiveTreeIsStamped(unittest.TestCase):
         body = self.fragments["learnings-retrieval"]
         self.assertIn("silent no-ops", body)
         self.assertIn("no reported gap", body)
+
+
+class TestPrivateDraft(unittest.TestCase):
+    def submit(self, root, setup=""):
+        command = REPO_DIR / ".claude/commands/ds-implement-ticket.md"
+        phase = command.read_text().split("## Phase 9: Open the PR", 1)[1]
+        script = phase.split("```bash\n", 1)[1].split("\n```", 1)[0]
+        stub = """
+        export TMPDIR="$PWD"
+        ds-identity() { return 1; }
+        gh() { printf '%s\\n' "${!#}"; return "$result"; }
+        result=0
+        UNIT_IS_BEHAVIOR_VISIBLE=true
+        QA_EVIDENCE_URLS=('{"criterion_id":"A","result":"PASS","url":"example"}')
+        """
+        return subprocess.run(["bash", "-c", stub + setup + "\n" + script], cwd=root,
+                              capture_output=True, text=True, timeout=10)
+
+    def test_submission_preserves_draft_for_checked_cleanup_or_retry(self):
+        with tempfile.TemporaryDirectory(prefix="pr draft ") as tmp:
+            root = Path(tmp).resolve()
+            failure = self.submit(root, "result=17; UNIT_IS_BEHAVIOR_VISIBLE=false")
+            self.assertEqual(failure.returncode, 17, failure.stderr)
+            pending = Path(failure.stdout.strip())
+            self.assertEqual(pending.parent.parent, root)
+            self.assertIn(str(pending), failure.stderr)
+            self.assertGreater(pending.read_text().index("## QA Evidence"), 0)
+            success = self.submit(root)
+            self.assertEqual(success.returncode, 0, success.stderr)
+            draft = Path(success.stdout.strip())
+            self.assertEqual(draft.parent.parent, root)
+            self.assertNotEqual(draft.parent, pending.parent)
+            self.assertEqual(draft.parent.stat().st_mode & 0o077, 0)
+            self.assertTrue(draft.read_text().startswith("## QA Evidence\n\n- **A** PASS"))
+            self.assertEqual(list(draft.parent.iterdir()), [draft])
+            subprocess.run(["unlink", draft], check=True)
+            late = draft.parent / ".late"
+            late.symlink_to(pending)
+            self.assertNotEqual(subprocess.run(["rmdir", draft.parent], capture_output=True).returncode, 0)
+            self.assertTrue(late.is_symlink())
+            self.assertTrue(pending.is_file())
+            late.unlink()
+            subprocess.run(["rmdir", draft.parent], check=True)
+            self.assertFalse(draft.parent.exists())
+
+    def test_failed_private_directory_creation_stops_submission(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self.submit(tmp, "mktemp() { return 1; }")
+            self.assertNotEqual(run.returncode, 0)
+            self.assertEqual(run.stdout, "")
+            self.assertEqual(list(Path(tmp).iterdir()), [])
 
 
 if __name__ == "__main__":

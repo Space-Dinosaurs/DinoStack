@@ -562,21 +562,22 @@ ENGINEER_MODEL=$(jq -sr --arg t "$TICKET_ID" '
     and .author_model != null and (.status == "in_progress" or .status == "done"))
     | .author_model]
   | unique | join(", ")' .agentic/tasks.jsonl 2>/dev/null || true)
-EVIDENCE_FILE="/tmp/pr-evidence-$$"
-if [ "${#QA_EVIDENCE_URLS[@]}" -gt 0 ]; then
-  printf "## QA Evidence\n\n" > "$EVIDENCE_FILE"
-  for entry in "${QA_EVIDENCE_URLS[@]}"; do
-    printf -- "- **%s** %s - [screenshot](%s)\n" "$(echo "$entry" | jq -r '.criterion_id')" "$(echo "$entry" | jq -r '.result')" "$(echo "$entry" | jq -r '.url')" >> "$EVIDENCE_FILE"
-  done
-elif [ "${QA_RAN_AND_PASSED:-}" = "true" ]; then
-  printf "> QA ran (PASS) but no screenshot evidence is available (push failed or no screenshots were captured).\n" > "$EVIDENCE_FILE"
-else
-  printf "> QA skipped or not configured for this ticket (see qa_criteria in architect plan).\n" > "$EVIDENCE_FILE"
-fi
-PR_BODY_FILE="/tmp/pr-body-$$"
-: > "$PR_BODY_FILE"
-[ "$UNIT_IS_BEHAVIOR_VISIBLE" = "true" ] && { cat "$EVIDENCE_FILE"; echo; } >> "$PR_BODY_FILE"
-cat >> "$PR_BODY_FILE" <<PRBODY
+evidence=$(
+  if [ "${#QA_EVIDENCE_URLS[@]}" -gt 0 ]; then
+    printf "## QA Evidence\n\n"
+    printf '%s\n' "${QA_EVIDENCE_URLS[@]}" | jq -r '"- **\(.criterion_id)** \(.result) - [screenshot](\(.url))"'
+  elif [ "${QA_RAN_AND_PASSED:-}" = true ]; then
+    printf "> QA ran (PASS) but no screenshot evidence is available (push failed or no screenshots were captured).\n"
+  else
+    printf "> QA skipped or not configured for this ticket (see qa_criteria in architect plan).\n"
+  fi
+) || exit 1
+d=$(mktemp -d "${TMPDIR:-/tmp}/pr.XXXXXX") && [ -n "$d" ] && d=$(cd -P -- "$d" >/dev/null && pwd -P) || exit 1
+body="$d/body.md"
+printf 'PR draft: %s\n' "$body" >&2
+{
+  if [ "$UNIT_IS_BEHAVIOR_VISIBLE" = true ]; then printf '%s\n\n' "$evidence" || exit 1; fi
+  if ! cat <<PRBODY
 ## Summary
 - [bullet 1]
 - [bullet 2]
@@ -605,20 +606,21 @@ Procedure: content/references/delivery-record.md
 - [ ] [step 1]
 - [ ] [step 2]
 PRBODY
-[ "$UNIT_IS_BEHAVIOR_VISIBLE" = "true" ] || { echo; cat "$EVIDENCE_FILE"; } >> "$PR_BODY_FILE"
-[ -n "$DEVELOPER" ] && printf "\nDeveloper: %s\n" "$DEVELOPER" >> "$PR_BODY_FILE"
-[ -n "$ENGINEER_MODEL" ] && printf "\nModel: %s\n" "$ENGINEER_MODEL" >> "$PR_BODY_FILE"
+  then exit 1; fi
+  [ "$UNIT_IS_BEHAVIOR_VISIBLE" = true ] || printf '\n%s\n' "$evidence" || exit 1
+  [ -z "$DEVELOPER" ] || printf "\nDeveloper: %s\n" "$DEVELOPER" || exit 1
+  [ -z "$ENGINEER_MODEL" ] || printf "\nModel: %s\n" "$ENGINEER_MODEL" || exit 1
+} > "$body" || exit 1
 gh pr create \
   --repo [GH_REPO] \
   --base [BASE_BRANCH] \
   --head [BRANCH_NAME] \
   --draft \
   --title "[TICKET_PREFIX]-NNN: [ticket title]" \
-  --body-file "$PR_BODY_FILE"
-rm -f "$PR_BODY_FILE" "$EVIDENCE_FILE"
+  --body-file "$body"
 ```
 
-Capture `PR_NUMBER` from the printed URL, then collect and publish the provisional remote-SHA record per `content/references/delivery-record.md`; keep pending checks owned.
+Track draft identity. Keep on failure. On success apply `conventions.md` §Temp-file ownership after last use. Capture `PR_NUMBER` from the printed URL, then collect and publish the provisional remote-SHA record per `content/references/delivery-record.md`; keep pending checks owned.
 
 ### Ticket-rework ledger write
 

@@ -21,7 +21,7 @@ zsh-safe quoting guidance, shared by `architect.md`, `engineer.md`,
 `worker-shell` id is turn-economy waiting and parseable-command guidance for
 subagents that run long processes, shared by `engineer.md` and
 `qa-engineer.md`. The `resource-teardown` id is the close-what-you-opened
-rule for browser sessions, pages, background processes, and temp dirs,
+rule for browser sessions, pages, background processes, and temporary files and directories,
 shared by `architect.md`, `debugger.md`, `engineer.md`, `investigator.md`,
 `qa-engineer.md`, and `skeptic.md`. The file keeps its historical
 name; the name is a mild misnomer now, and renaming it would move
@@ -74,5 +74,5 @@ As a subagent, ending your turn ends your run, and every separate no-op or `slee
 <!-- /FRAGMENT -->
 
 <!-- FRAGMENT:resource-teardown -->
-Before returning, on every exit path, close what you opened: each `agent-browser` session you opened with a unique `--session <name>`, closed by that name only (never `close --all`, never the default session), each chrome-devtools page you created (`close_page`; never one you did not open), each background process you started (save `$!` at launch, kill that pid), each temp dir (`d=$(mktemp -d)`, then `find "${d:?}" -depth -delete`; a `trap` fires at the end of that one Bash call, so use it only for single-command dirs). Shell variables do not survive between Bash calls, so print each temp dir path and pid when you create it and use those literal values in the teardown call. Keep what a later step reads and name it in your return. See worktree-lifecycle.md §Agent-spawned process lifetime ownership.
+Before returning, on every exit path, close what you opened: each `agent-browser` session you opened with a unique `--session <name>`, closed by that name only (never `close --all`, never the default session), each chrome-devtools page you created (`close_page`; never one you did not open) and each background process you started (save `$!` at launch, kill that pid). Shell variables do not survive between Bash calls, so print each pid and physical absolute temp path at creation. Use private `mktemp -d` directories outside Git working trees. At last use (PR drafts after successful submission), permanently delete only verified disposable scratch this session created. Hand off pending paths and cleanup ownership in your return. In a separate command, list recursively including hidden entries and compare with your creations. Recheck before each removal. Stop on sharing, links, Git metadata, unexpected entries, changed identity or contents, errors or uncertainty. Use `unlink "$file"` per regular file and `rmdir "$dir"` on empty directories deepest first with exact absolute paths. Never use Trash, globs, recursive deletion or cleanup traps. See conventions.md §Temp-file ownership and worktree-lifecycle.md §Agent-spawned process lifetime ownership.
 <!-- /FRAGMENT -->
