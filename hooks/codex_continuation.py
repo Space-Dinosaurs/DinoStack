@@ -382,6 +382,15 @@ def hook(action, event):
         return {}
     if action not in ("submit", "stop") or not event.get("session_id"):
         return {}
+    prompt = event.get("prompt")
+    if action == "submit" and isinstance(prompt, str) and "refresh" in prompt.casefold():
+        if Path(__file__).with_name("session_refresh.py").is_file():
+            from session_refresh import refresh
+
+            # Leave the interrupted turn and any pending count handoff intact.
+            response = refresh("codex", event)
+            if response is not None:
+                return response
     turn = _digest(event.get("turn_id"))
     root = worktree(event.get("cwd"))
     if not guard_enabled(root):

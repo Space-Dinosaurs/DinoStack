@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Purpose: Emits a skill-load instruction to stdout when skill_auto_load is enabled in the
+# Purpose: Handles explicit Claude session refresh via session_refresh.py.
+#          Emits a skill-load instruction to stdout when skill_auto_load is enabled in the
 #          dinostack config AND the current turn's prompt looks like a software-development
 #          request (applicability filter, DS-218 round 3). Called by Claude Code, Codex, and
 #          Gemini hook handlers. Neither Codex nor Gemini always-loads the full methodology via
@@ -26,7 +27,7 @@
 #                capped at 65536 bytes (never a buffered/looping read - see Failure modes).
 # Downstream consumers: .claude/install.sh (UserPromptSubmit hook), .codex/config/hooks.json
 #                       (UserPromptSubmit hook), .gemini/install.sh (BeforeAgent hook)
-# Failure modes: always exits 0; missing config or false flag = silent no-op; a confidently
+# Failure modes: always exits 0; missing config or false flag suppresses automatic reminders; a confidently
 #                non-matching prompt suppresses the banner; every stdin failure mode - select
 #                timeout, partial/truncated payload, malformed JSON, missing or non-string
 #                "prompt", an empty or whitespace-only "prompt" string, decode error -
@@ -36,53 +37,58 @@
 #                genuine no-match does); the content read cannot hang past the select timeout
 #                because it is a single os.read syscall, never a buffered read that loops
 #                toward EOF; never blocks the hook chain.
-# Performance: when skill_auto_load is false, the content_state read is skipped entirely (round
-#              4 Minor 1) - only the one python3 JSON parse for the config flag runs. When
+# Performance: when skill_auto_load is false, Claude checks only immediately available
+#              prompt bytes in the existing config process for explicit refresh. When
 #              skill_auto_load is true, bounded to ~1s worst case by the select() timeout, then
 #              one non-blocking os.read syscall and two regex searches (the IGNORECASE
 #              keyword pattern, then the case-sensitive ticket-ID pattern, short-circuited
 #              via `or` so the second only runs when the first does not match) - never
 #              proportional to producer behavior.
-# Note (round 5): the `skill_auto_load == "true"` operand in the final condition (below) is
-#                 redundant with the earlier guard that gates content_state, since content_state
-#                 can only ever be something other than "no_match" when that guard already ran.
-#                 It is kept as defense-in-depth against a future edit to the guard, not because
-#                 it is load-bearing today - the flag's load-bearing gate is the earlier guard.
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 adapter="${AE_ADAPTER:-}"
 if [[ -z "$adapter" && "$script_dir" == *"/.codex/hooks" ]]; then
   adapter="codex"
 fi
+adapter="${adapter:-claude}"
 
 ae_config="$HOME/.claude/agentic-engineering.json"
 if [[ "$adapter" == "codex" && -n "${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-}}" ]]; then
   ae_config="${AGENTIC_CONFIG_DIR:-$CODEX_HOME}/agentic-engineering.json"
 fi
 
-skill_auto_load=$(python3 -c "
-import json, sys
+manual_refresh="
+import json, os, select, sys
+def check_refresh(payload):
+    prompt = payload.get('prompt')
+    if sys.argv[2] == 'claude' and isinstance(prompt, str) and 'refresh' in prompt.casefold():
+        sys.path.insert(0, sys.argv[3])
+        from session_refresh import refresh
+        response = refresh('claude', payload)
+        if response is not None:
+            print(json.dumps(response) if response else 'no_match')
+            sys.exit(0)
+"
+
+skill_auto_load=$(python3 -I -B -c "$manual_refresh
 try:
     with open(sys.argv[1]) as f:
         val = json.load(f).get('skill_auto_load', False)
-        print('true' if val is True else 'false')
 except Exception:
-    print('false')
-" "$ae_config" 2>/dev/null || echo "false")
+    val = False
+if val is not True and sys.argv[2] == 'claude' and select.select([sys.stdin], [], [], 0)[0]:
+    check_refresh(json.loads(os.read(0, 65536)))
+print('true' if val is True else 'false')
+" "$ae_config" "$adapter" "$script_dir" 2>/dev/null || echo "false")
 
 # Structurally independent of the substitution above: this one's failure mode is
 # "unknown" (fire), never "false" (silence). A hard death here (process kill,
 # exception, timeout) must never be conflatable with a confidently-false config flag -
 # that conflation is exactly what round 1 and round 2 got wrong (see module manifest).
-# Gated behind skill_auto_load: when the flag is false the final condition below can
-# never fire regardless of content_state, so skip the python3 spawn and bounded read
-# entirely rather than pay their cost on every turn for a user who has the feature off
-# (round 4 Minor 1 - this cannot change fail-open semantics since the default below is
-# "no_match", the same value the AND with skill_auto_load already forces in that case).
-content_state="no_match"
+content_state="$skill_auto_load"
 if [[ "$skill_auto_load" == "true" ]]; then
-  content_state=$(python3 -c "
-import json, os, re, select, sys
+  content_state=$(python3 -I -B -c "$manual_refresh
+import re
 try:
     ready, _, _ = select.select([sys.stdin], [], [], 1.0)
     if not ready:
@@ -100,6 +106,7 @@ try:
         # 'no_match' and silently suppress the banner every turn - round 4 Major 1).
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError('prompt missing, not a string, or empty/whitespace-only')
+        check_refresh(payload)
         pattern = re.compile(
             r'\b(code|edit|debug|test|deploy|architect|refactor|depend|implement|'
             r'ticket|build|script|commit|merge|spawn|agent|plan|git|orchestrat|'
@@ -109,15 +116,20 @@ try:
             r'\bdemos?\b|\bpr\b|pull request|\bworktrees?\b|\bconductors?\b|\breap(?:ing)?\b',
             re.IGNORECASE,
         )
-        # Ticket IDs (e.g. "AUT-930", "DS-45") are case-sensitive by convention -
-        # a lowercase "ab-12" must not match, so this runs as a separate check
+        # Ticket IDs (e.g. AUT-930, DS-45) are case-sensitive by convention -
+        # a lowercase ab-12 must not match, so this runs as a separate check
         # rather than folding into the IGNORECASE pattern above.
         ticket_pattern = re.compile(r'\b[A-Z]{2,6}-\d{2,5}\b')
         matched = bool(pattern.search(prompt)) or bool(ticket_pattern.search(prompt))
         print('match' if matched else 'no_match')
 except Exception:
     print('unknown')
-" 2>/dev/null || echo "unknown")
+" "$ae_config" "$adapter" "$script_dir" 2>/dev/null || echo "unknown")
+fi
+
+if [[ "$content_state" == '{'* ]]; then
+  printf '%s\n' "$content_state"
+  exit 0
 fi
 
 if [[ "$skill_auto_load" == "true" && "$content_state" != "no_match" ]]; then
