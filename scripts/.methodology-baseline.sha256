@@ -1,7 +1,7 @@
 # methodology baseline: one <basename> <sha256> line per content/sections/[0-9][0-9]-*.md
 01-activation-preflight.md b594c8596e542f53fd0a4fc7be1fe3dc8672f1a13d45a6cbc629046560091e39
 02-delegation.md a4af2bca6e025870a2f298aecbcc02cbe4faaaaf288fe4f2d34767f18da0f6cb
-03-planning-artifacts.md 172af9106ff02d8a73b4a7472ea51e779e9a6e73857fc4bf69db9920bc1a4ed9
+03-planning-artifacts.md 295ba7991291ca0644130ac768ac2c615d656e72c608be8dcf5bd1b84fb54596
 04-risk-classification.md e107db02ec1a0267a574db4e48f89ed2cc7cfcd01af7b5b6c55e7581f79a1ce1
 05-qa-gate.md aeec1b2e77dd1603995e660a45fa57423bf875eeb2cb135f0376f693d26831f2
 06-capability-preflight.md 1c73317c311da55f24cd50a6f6a549f123ffd1b2707db4973cd77b41ebd91428
@@ -10,4 +10,4 @@
 09-events-log.md 181c7fd853fcce4277819d73d8b7e931d5fe63c6ed399527f72e0f6151fa6848
 10-task-decomposition.md 136e6d995a4439b6b4427ad70ecf447701671b01ced9c76e17f6b222a6e73ee6
 11-worktree-lifecycle.md f0b57da17a533937ede7b2e3c3b2ca699e7cf36db29a282284769e70e62a3ad6
-12-protocol-details.md e9fe38cc799ea6840b397a92ea18197bc00ecbe05af1930f22c9f999a0964ca1
+12-protocol-details.md ba5eb7ad652840ee660f65c23d244d696fcf0527d7b3b2d5a5dc597ee2c590c2

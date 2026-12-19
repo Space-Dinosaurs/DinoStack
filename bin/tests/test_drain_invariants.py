@@ -304,11 +304,42 @@ class TestD4FailClosedAtomicity(unittest.TestCase):
         staged = [{"sid": "s0", "quote": "q0"}]
         fresh = [{"sid": "s0", "quote": "q1"}]  # duplicate sid
         with self.assertRaises(ValueError):
-            dmod.drain(staged, fresh, {})
+            dmod.drain(staged, fresh, {"s0": dmod.Outcome.APPENDED})
 
         no_sid = [{"quote": "q0"}]
         with self.assertRaises(ValueError):
             dmod.drain(no_sid, [], {})
+
+    def test_selected_entries_require_explicit_verdicts(self):
+        for sid in ("s0", "s1", "f0"):
+            for missing in (True, False):
+                with self.subTest(sid=sid, missing=missing):
+                    staged = _mk_entries("s", 3)
+                    fresh = _mk_entries("f", 2)
+                    disp = dict.fromkeys(("s0", "s1", "f0"), dmod.Outcome.APPENDED)
+                    if missing:
+                        del disp[sid]
+                    else:
+                        disp[sid] = None
+                    original = disp.copy()
+                    with self.assertRaisesRegex(ValueError, sid):
+                        dmod.drain(staged, fresh, disp)
+                    self.assertEqual(staged, _mk_entries("s", 3))
+                    self.assertEqual(fresh, _mk_entries("f", 2))
+                    self.assertEqual(disp, original)
+
+    def test_deferred_entries_need_no_verdict(self):
+        staged = _mk_entries("s", 3)
+        fresh = _mk_entries("f", 2)
+        disp = {
+            "s0": dmod.Outcome.REJECTED_ON_THE_MERITS,
+            "s1": dmod.Outcome.APPENDED,
+            "f0": dmod.Outcome.APPENDED,
+        }
+        result = dmod.drain(staged, fresh, disp)
+        self.assertEqual(result.presented_sids, set(disp))
+        self.assertEqual(result.outcomes["s0"], dmod.Outcome.REJECTED_ON_THE_MERITS)
+        self.assertEqual(dmod.retained(result), [staged[2], fresh[1]])
 
 
 class TestD5NoReservedSlotCapture(unittest.TestCase):
@@ -327,7 +358,7 @@ class TestD5NoReservedSlotCapture(unittest.TestCase):
 class TestMissingOrDuplicateSidAborts(unittest.TestCase):
     def test_missing_or_duplicate_sid_aborts(self):
         with self.assertRaises(ValueError):
-            dmod.drain([{"sid": "a"}, {"sid": "a"}], [], {})
+            dmod.drain([{"sid": "a"}, {"sid": "a"}], [], {"a": dmod.Outcome.APPENDED})
         with self.assertRaises(ValueError):
             dmod.drain([{"sid": ""}], [], {})
         with self.assertRaises(ValueError):

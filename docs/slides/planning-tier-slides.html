@@ -514,12 +514,12 @@ hr {
                                            -&gt; architect (brief_path pre-populated)
 
 [BACKSTOP] Risk classified Elevated (no /ds-brief session)
-  -&gt; architect
+  -&gt; architect includes or links the confirmed outcome rubric
   -&gt; Skeptic on architect plan
   -&gt; Open Questions resolved
   -&gt; orchestration-planner
   -&gt; [PROMOTION CHECK]
-       0-1 Elevated units:   no artifact (current behavior)
+       0-1 Elevated units:   no separate Brief
        2-5 Elevated units:   Brief -&gt; Skeptic on Brief (full framing review)
        6+ Elevated units:    Plan  -&gt; Skeptic on Plan
        cross-track / multi-session: Plan (+ ADR if arch-decision-constraining)
@@ -895,7 +895,7 @@ hr {
 <tbody>
 <tr>
 <td>0-1 Elevated units (or planner skipped)</td>
-<td>None - architect plan only</td>
+<td>No separate Brief. Elevated work still needs a rubric.</td>
 </tr>
 <tr>
 <td>2-5 Elevated units</td>
@@ -2166,7 +2166,7 @@ hr {
 <p><strong>Does NOT block:</strong></p>
 <div class="card">
 <ul>
-<li>Risk class = Elevated single-unit (no Brief required - architect plan is the artifact; current behavior preserved)</li>
+<li>Single Elevated unit without a Brief (rubric in the architect plan or, without a plan, in both engineer and Skeptic prompts)</li>
 <li>Trivial units in any plan</li>
 <li>Low-risk work (no Brief at any threshold)</li>
 </ul>

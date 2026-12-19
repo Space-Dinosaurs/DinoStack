@@ -319,7 +319,7 @@ Four distinct knowledge stores - each with a different writer and lifecycle:
 - **`~/.agentic/learnings-shards/`** - in-flight capture buffer, external to the repo. Written by `ds-learning-shard append` from the four capture roles the moment a learning occurs. Never committed itself; drained at `/ds-implement-ticket` Phase 11e and by the activation-preflight rollup.
 - **`.agentic/learnings.md`** - primary destination. Committed to git. Written by `learning-extractor` (LRN) and `learnings-agent` (LRN + KNW). Teammates inherit it on pull after merge.
 - **`MEMORY.md`** (root `<cwd>/MEMORY.md`) - canonical durable facts. Committed. Delivered to the main session only, by a SessionStart hook (subagents grep it). Written by `learnings-agent` (at most one entry per invocation, when the event is conductor-behavioral - not a later promotion) and, as of DS-90, by `/ds-wrap` Part B (staging-drain promotion, capped 3/run).
-- **`.agentic/memory.md`** - deferred-wrap daemon staging only, written exclusively by `/ds-wrap-deferred`. Gitignored. NOT auto-injected. NOT the same as root `MEMORY.md`; drained into it by the next synchronous `/ds-wrap`.
+- **`.agentic/memory.md`** - `/ds-wrap-deferred` stages entries here. Gitignored and never auto-injected. Synchronous `/ds-wrap` clears reviewed entries only when every presented candidate has a verdict.
 
 ```
 ds-learning-shard (4 roles) ──> shard entry ──> ~/.agentic/learnings-shards/ (external; drained at Phase 11e + preflight rollup)

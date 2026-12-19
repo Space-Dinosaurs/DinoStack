@@ -211,12 +211,12 @@ Planning artifacts add the missing layer: a gate that commits to the framing bef
                                            -> architect (brief_path pre-populated)
 
 [BACKSTOP] Risk classified Elevated (no /ds-brief session)
-  -> architect
+  -> architect includes or links the confirmed outcome rubric
   -> Skeptic on architect plan
   -> Open Questions resolved
   -> orchestration-planner
   -> [PROMOTION CHECK]
-       0-1 Elevated units:   no artifact (current behavior)
+       0-1 Elevated units:   no separate Brief
        2-5 Elevated units:   Brief -> Skeptic on Brief (full framing review)
        6+ Elevated units:    Plan  -> Skeptic on Plan
        cross-track / multi-session: Plan (+ ADR if arch-decision-constraining)
@@ -289,7 +289,7 @@ Interactive path is preferred for features still being framed. Mechanical path i
 
 | Condition | Artifact required |
 |---|---|
-| 0-1 Elevated units (or planner skipped) | None - architect plan only |
+| 0-1 Elevated units (or planner skipped) | No separate Brief. Elevated work still needs a rubric. |
 | 2-5 Elevated units | Brief + architect plan |
 | 6+ Elevated units OR cross-track OR multi-session | Plan (Brief + assembled artifacts + 3 coverage docs) |
 | Cross-track OR architecture-decision-constraining | Plan + ADR |
@@ -498,7 +498,7 @@ If any of the three authored files exceeds 10 lines, the Plan is too large. Spli
 
 <div class="card" style="border-left-color: #3ad99a;">
 
-- Risk class = Elevated single-unit (no Brief required - architect plan is the artifact; current behavior preserved)
+- Single Elevated unit without a Brief (rubric in the architect plan or, without a plan, in both engineer and Skeptic prompts)
 - Trivial units in any plan
 - Low-risk work (no Brief at any threshold)
 

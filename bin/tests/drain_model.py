@@ -25,10 +25,9 @@ Public API:
                               by retained())
   drain(staged, fresh, dispositions, *, cap=CAP, reserve=RESERVE,
         order_mode=None, reject_disposition=None, reserve_rule=None)
-                           -> DrainResult (dispositions values, when given,
-                              MUST be drawn from PRESENTED_OUTCOMES - an
-                              UNPRESENTED-category value is rejected
-                              fail-closed, not honoured)
+                           -> DrainResult (each selected entry requires a
+                              verdict from PRESENTED_OUTCOMES. Deferred
+                              entries need no verdict.)
   presented(result)        -> arrival-ordered list of DRAINED entries
                               (presented to the adjudicator this run)
   retained(result)         -> arrival-ordered list of RETAINED entries (not
@@ -50,7 +49,8 @@ Downstream consumers: test_drain_invariants.py (D1-D5 property tests, tier 1
                       which implements the drain step this file specifies.
 
 Failure modes: `drain()` raises `ValueError` on a missing or duplicate `sid`
-               across the combined staged+fresh set, on an entry whose
+               across the combined staged+fresh set, on a selected entry
+               with a missing or null disposition, on an entry whose
                disposition is not a member of PRESENTED_OUTCOMES (an
                adjudicator cannot emit an UNPRESENTED-category verdict -
                those two labels are drain()'s own, applied only to entries
@@ -298,7 +298,7 @@ def drain(
     reserve_rule = RESERVE_RULE if reserve_rule is None else reserve_rule
 
     combined = list(staged) + list(fresh)
-    _validate(combined, dispositions)  # D4: raise before computing anything
+    _validate(combined, dispositions)
 
     ordered = _order(combined, order_mode)
 
@@ -332,7 +332,12 @@ def drain(
         }
         chosen = [e for e in ordered if e["sid"] in chosen_sids]
 
-    presented_sids = {e["sid"] for e in chosen}
+    presented_sids = set()
+    for e in chosen:
+        sid = e["sid"]
+        if dispositions.get(sid) is None:
+            raise ValueError(f"selected entry {sid!r} has no disposition")
+        presented_sids.add(sid)
 
     outcomes: Dict[str, Outcome] = {}
     for e in ordered:
@@ -340,7 +345,7 @@ def drain(
         if sid in presented_sids:
             #: Validated above to be a PRESENTED-category outcome, so the
             #: DRAINED <=> PRESENTED correspondence holds by construction.
-            outcomes[sid] = dispositions.get(sid, Outcome.REJECTED_ON_THE_MERITS)
+            outcomes[sid] = dispositions[sid]
         elif sid in plain_sids:
             # Would have fit under plain FIFO-cap ordering, but the reserve
             # carve-out gave its slot to a fresh entry instead.
