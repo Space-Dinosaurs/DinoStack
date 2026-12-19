@@ -633,7 +633,7 @@ Exit 2 or 127 means it did not run: stop and report. The ledger is append-only.
 
 ## Phase 10: Wait for CI checks
 
-Run in the background (default budget 30 minutes) and read its output on exit. It passes only when every required check of the base branch is registered and green and the count holds across two polls; it never merges or marks ready. `preview_blocked: true` in qa.md suppresses preview-URL polling only (Phase 11 Test URL: "Preview deploy blocked - verify with local QA.").
+Run in the background (default 30 min). Read results. Confirm required checks and matching names, states and buckets on two green polls. Listed skips satisfy CI but show no execution. Never merges or marks ready. `preview_blocked: true` in qa.md suppresses preview-URL polling only (Phase 11 Test URL: "Preview deploy blocked - verify with local QA.").
 
 ```bash
 TIMEOUT_POLLS=60
