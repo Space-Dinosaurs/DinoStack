@@ -24,10 +24,10 @@ def test_attempt_examples_match_the_qa_pointer():
                 assert (row[field] or "null") in pointer["criteria"][0][field].split(" | ")
 
     first, unknown, mismatch = attempts
-    target = first["reviewed_revision"]
-    assert first["tested_revision"] == target
+    assert first["reviewed_revision"] == unknown["reviewed_revision"] == mismatch["reviewed_revision"]
+    assert first["tested_revision"] and first["tested_revision"] == first["reviewed_revision"]
     assert unknown["tested_revision"] is None
-    assert mismatch["tested_revision"] and mismatch["tested_revision"] != target
+    assert mismatch["tested_revision"] and mismatch["tested_revision"] != mismatch["reviewed_revision"]
     assert [attempt["result"] for attempt in attempts] == ["FAIL", "PASS", "PASS"]
     desktop, duplicate, light, dark = first["criteria"]
     assert desktop == duplicate and desktop["viewport"] == "desktop"
