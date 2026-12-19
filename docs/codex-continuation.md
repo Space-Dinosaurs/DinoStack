@@ -52,9 +52,10 @@ ds-continuation set --runnable 0 --blocked 1
 At this point the assistant should explain the specific blocker. After
 approval, update the counts for the approved work. When the requested outcome
 is complete, clear the outstanding counts. During a side request such as an
-export, `done` restores the main goal's inherited counts. After resuming the
-main goal, `done` clears those counts. If the entire goal was completed during
-a side request, explicitly use `set --runnable 0 --blocked 0`.
+export, `status` shows the temporary counts even if Stop requests a retry.
+Use `done` to restore the main goal's inherited counts. After resuming the main
+goal, `done` clears those counts. If the entire goal was completed during a
+side request, explicitly use `set --runnable 0 --blocked 0`.
 
 ```sh
 ds-continuation set --runnable 1 --blocked 0
@@ -75,7 +76,7 @@ work in context. The CLI exits 1 with `status=unavailable` and a bounded
 | `inactive-turn` | This turn permits no count updates. |
 | `state-unavailable`, `handoff-unavailable` | A private receipt or count exchange was inaccessible, busy or invalid. |
 
-The hooks keep the turn identity, retry limit and last recorded counts in
+The hooks keep the turn identity, retry limit, current and inherited counts in
 the selected profile's `dinostack-continuation/` directory. In a workspace-write
 sandbox the CLI needs read access to this profile and write access to
 `/tmp/dinostack-continuation-<uid>/`, a private directory owned by the current

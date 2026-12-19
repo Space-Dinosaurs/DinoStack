@@ -139,6 +139,10 @@ def _private_file(path):
     return info
 
 
+def _valid_count(value):
+    return type(value) is int and 0 <= value <= 1000
+
+
 def _counts(path, state, write=False):
     slot = _handoff(path, state)
     try:
@@ -156,7 +160,7 @@ def _counts(path, state, write=False):
                 not isinstance(counts, dict)
                 or set(counts) != {"key", "runnable", "blocked"}
                 or counts["key"] != slot.stem
-                or any(type(counts[k]) is not int or not 0 <= counts[k] <= 1000 for k in ("runnable", "blocked"))
+                or not all(_valid_count(counts[k]) for k in ("runnable", "blocked"))
             ):
                 raise ValueError
             state.update(tracked=True, runnable=counts["runnable"], blocked=counts["blocked"])
@@ -191,7 +195,12 @@ def _read(path):
         or not re.fullmatch("[a-f0-9]{64}", state["turn"])
         or type(state.get("started")) is not int
         or any(type(state.get(k)) is not bool for k in ("active", "multi", "tracked", "commit_final"))
-        or any(type(state.get(k)) is not int or not 0 <= state[k] <= 1000 for k in ("runnable", "blocked"))
+        or not all(_valid_count(state.get(k)) for k in ("runnable", "blocked"))
+        or ("inherited" in state and (
+            not isinstance(state["inherited"], list)
+            or len(state["inherited"]) != 2
+            or not all(map(_valid_count, state["inherited"]))
+        ))
         or any(type(state.get(k, False)) is not bool for k in ("side", "held", "correction"))
         or state.get("observation") not in ("submitted", "stopped", "block_requested")
     ):
@@ -414,6 +423,9 @@ def hook(action, event):
                     _discard(path, state)
             return {}
         if state["active"]:
+            if state.get("side"):
+                # The first Stop persists temporary progress before a retry can call done.
+                state["inherited"] = [state["runnable"], state["blocked"]]
             _counts(path, state)
         reason = _retry(state, event.get("last_assistant_message")) if event.get("stop_hook_active") is False else None
         state["observation"] = "block_requested" if reason else "stopped"
@@ -455,6 +467,11 @@ def cli():
                     raise ValueError
                 if args.action != "done" or not state.get("side"):
                     state.update(tracked=True, runnable=getattr(args, "runnable", 0), blocked=getattr(args, "blocked", 0))
+                else:
+                    inherited = state.get("inherited", (state["runnable"], state["blocked"]))
+                    _counts(path, state)
+                    if state["runnable"] or state["blocked"]:
+                        state["runnable"], state["blocked"] = inherited
                 _counts(path, state, write=True)
             elif state["active"]:
                 _counts(path, state)
