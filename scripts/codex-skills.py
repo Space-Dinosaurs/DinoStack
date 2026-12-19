@@ -155,7 +155,8 @@ WORKTREE_PARAGRAPHS = (
     r"\*\*Isolation worktrees\*\* \(`\.claude/worktrees/\*`\).*?(?=\n\n)",
     r"- \*\*Spawn shape\.\*\*[^\n]*",
     r"One `engineer` per unit, in order, `isolation: \"worktree\"`[^\n]*",
-    r"1\. Spawn `qa-engineer` \(`isolation: \"worktree\"`\)[^\n]*",
+    r"1\. (?:Follow `qa-gate\.md` §QA attempts on dispatch and return\. )?"
+    r"Spawn `qa-engineer` \(`isolation: \"worktree\"`\)[^\n]*",
 )
 SIMPLIFY_CONTRACT = (
     "the executable cleanup pass in `$AE_CORE_SKILL_ROOT/references/skeptic-protocol.md Section 12` "

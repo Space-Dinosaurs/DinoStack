@@ -3182,16 +3182,6 @@
       "source_token": "and"
     },
     {
-      "expected_target": "hashed-source-occurrence",
-      "generated_token": "--body-file",
-      "kind": "display-only",
-      "occurrence_hash": "01781a2321c1e0ec6670f19092b11f889afe9124afb895d0ada5d2469499dd65",
-      "resolution_mode": "display-only",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "--body-file"
-    },
-    {
       "expected_target": "content/sections/05-qa-gate.md",
       "generated_token": "$AE_REPO_DIR/content/sections/05-qa-gate.md",
       "kind": "operational",
@@ -3262,16 +3252,6 @@
       "source_token": "content/rules/conventions.md"
     },
     {
-      "expected_target": "content/references/delivery-record.md",
-      "generated_token": "$AE_REPO_DIR/content/references/delivery-record.md",
-      "kind": "operational",
-      "occurrence_hash": "086ac5f756458c275c8f78f0c9807d6f08362ee8f9ac3311cc9d09c48c7cef0c",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "content/references/delivery-record.md"
-    },
-    {
       "expected_target": "hashed-source-occurrence",
       "generated_token": "/issue",
       "kind": "display-only",
@@ -3310,16 +3290,6 @@
       "scope": "dinostack-repository",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "/ds-implement-ticket"
-    },
-    {
-      "expected_target": "printf",
-      "generated_token": "printf",
-      "kind": "operational",
-      "occurrence_hash": "0c74083a72764167120f05806546d3596d566eab5ad217c555246d22b611ceb3",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "printf"
     },
     {
       "expected_target": ".agentic/learnings.md",
@@ -3382,16 +3352,6 @@
       "source_token": "EXISTING_WT"
     },
     {
-      "expected_target": "git worktree add + spawn_agent",
-      "generated_token": "1. Spawn `qa-engineer` (after the Codex spawn contract above) with the ticket, the diff, the `qa_criteria` block (the test plan), `ticket_id` and the qa.md config (`$AE_PROJECT_DIR/.agentic/qa.md`, else legacy `$AE_PROJECT_DIR/.claude/qa.md`); from iteration 2 prepend `## Prior QA failures` (mark fixed criteria CLOSED, re-raise with `[PREV: <id>]`) listing the open/addressed `qa_failures_log` entries.",
-      "kind": "operational",
-      "occurrence_hash": "120574b6ebd6bc8c186d40205db6d12585bc78731eb6797853b799e3d23f7212",
-      "resolution_mode": "codex-spawn-contract",
-      "scope": "codex-harness",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "1. Spawn `qa-engineer` (`isolation: \"worktree\"`) with the ticket, the diff, the `qa_criteria` block (the test plan), `ticket_id` and the qa.md config (`.agentic/qa.md`, else legacy `.claude/qa.md`); from iteration 2 prepend `## Prior QA failures` (mark fixed criteria CLOSED, re-raise with `[PREV: <id>]`) listing the open/addressed `qa_failures_log` entries."
-    },
-    {
       "expected_target": "hashed-source-occurrence",
       "generated_token": "TIMEOUT_POLLS",
       "kind": "display-only",
@@ -3410,6 +3370,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "export"
+    },
+    {
+      "expected_target": "printf",
+      "generated_token": "printf",
+      "kind": "operational",
+      "occurrence_hash": "13f9b43f8ab668f3f73358b64b85d7b19a802c6242a48f4eef769ed6f9bd0142",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "printf"
     },
     {
       "expected_target": ".agentic/phase0-classifiers.yml",
@@ -3462,14 +3432,14 @@
       "source_token": "then"
     },
     {
-      "expected_target": "bin/ds-codex-session-id",
-      "generated_token": "$AE_SESSION_ID",
-      "kind": "operational",
-      "occurrence_hash": "1acbb6fd21d3b0c42841128e21f85c66b0f4bb0831993ffcbb243be92e07d258",
-      "resolution_mode": "runtime-helper",
-      "scope": "codex-harness",
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "pwd",
+      "kind": "display-only",
+      "occurrence_hash": "1a9402f419d5592e987462d97ac4a44d24682e4769dedf813ba0f70756df56a2",
+      "resolution_mode": "display-only",
+      "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "$CLAUDE_CODE_SESSION_ID"
+      "source_token": "pwd"
     },
     {
       "expected_target": "then",
@@ -3592,16 +3562,6 @@
       "source_token": "--"
     },
     {
-      "expected_target": "printf",
-      "generated_token": "printf",
-      "kind": "operational",
-      "occurrence_hash": "244222bfeb153398f1716b980db5abfefdbc6609594793bc35243a50e7bae533",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "printf"
-    },
-    {
       "expected_target": "hashed-source-occurrence",
       "generated_token": "W1_REASON",
       "kind": "display-only",
@@ -3642,16 +3602,6 @@
       "source_token": ".agentic/loop-state-"
     },
     {
-      "expected_target": "printf",
-      "generated_token": "printf",
-      "kind": "operational",
-      "occurrence_hash": "2cf38bb77f2f47530f39bc315bb061dc78c8708682a5802366bdaf9e06418ba9",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "printf"
-    },
-    {
       "expected_target": ".agentic/ticket-ledger.jsonl",
       "generated_token": "$AE_PROJECT_DIR/.agentic/ticket-ledger.jsonl",
       "kind": "operational",
@@ -3660,16 +3610,6 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": ".agentic/ticket-ledger.jsonl"
-    },
-    {
-      "expected_target": "done",
-      "generated_token": "done",
-      "kind": "operational",
-      "occurrence_hash": "2de09b01e094bfcdf74bbb51473c0d14e2fbcb16511636fc3bbc2f6e2b68b29b",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "done"
     },
     {
       "expected_target": "content/references/tracker-writeback.md",
@@ -3705,16 +3645,6 @@
       "expected_target": "echo",
       "generated_token": "echo",
       "kind": "operational",
-      "occurrence_hash": "2ee4b7058e9bd100210259e76ca40b73a17557da9fd740720eef0d5260985f37",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "echo"
-    },
-    {
-      "expected_target": "echo",
-      "generated_token": "echo",
-      "kind": "operational",
       "occurrence_hash": "2f7f255d49747159b1b0a8c07358269dd474b50fada80f4f4bd749d1e533590f",
       "resolution_mode": "PATH-provided",
       "scope": "canonical-source",
@@ -3740,16 +3670,6 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": ".agentic/wrap/lock"
-    },
-    {
-      "expected_target": "hashed-source-occurrence",
-      "generated_token": "PR_BODY_FILE",
-      "kind": "display-only",
-      "occurrence_hash": "321b63701ab81b7a4190b156c7b3944b22fceb48af6c5262d30748dc24c09a97",
-      "resolution_mode": "display-only",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "PR_BODY_FILE"
     },
     {
       "expected_target": ".agentic/loop-state-",
@@ -3832,16 +3752,6 @@
       "source_token": "/pull"
     },
     {
-      "expected_target": "for",
-      "generated_token": "for",
-      "kind": "operational",
-      "occurrence_hash": "3994c86f35c36cd315d2218fc70a5685352150d8bce0447739b04d597276297b",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "for"
-    },
-    {
       "expected_target": "hashed-source-occurrence",
       "generated_token": "--head",
       "kind": "display-only",
@@ -3852,6 +3762,16 @@
       "source_token": "--head"
     },
     {
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "exit",
+      "kind": "display-only",
+      "occurrence_hash": "39ba09ba75e8cdabe1898e67e1d39ecff7c5ac1dafb61aaf2882138de2edb578",
+      "resolution_mode": "display-only",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "exit"
+    },
+    {
       "expected_target": "dinostack-codex-wrap",
       "generated_token": "$dinostack-codex-wrap",
       "kind": "operational",
@@ -3860,6 +3780,26 @@
       "scope": "dinostack-repository",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "/ds-wrap"
+    },
+    {
+      "expected_target": "if",
+      "generated_token": "if",
+      "kind": "operational",
+      "occurrence_hash": "3d69b0e913e3dcdf16517ee859290bb8ea2472fb132ee3725bf814c821b1cf2e",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "if"
+    },
+    {
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "exit",
+      "kind": "display-only",
+      "occurrence_hash": "3e60c48d6ae090fc64e2443a12ff06ae8a0535b02b141c7f7a55fe9fe462060e",
+      "resolution_mode": "display-only",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "exit"
     },
     {
       "expected_target": "hashed-source-occurrence",
@@ -3890,6 +3830,26 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": ".agentic/tracker.yml"
+    },
+    {
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "exit",
+      "kind": "display-only",
+      "occurrence_hash": "410a95da18c9df0ac897c80dcc10fd8fcf4a0635218e356c757b1b11bdd4f609",
+      "resolution_mode": "display-only",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "exit"
+    },
+    {
+      "expected_target": "then",
+      "generated_token": "then",
+      "kind": "operational",
+      "occurrence_hash": "41789f7e2317a1f2f4f55d6f02308c50f2bcfe06580769a9a00c62c4c5adb806",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "then"
     },
     {
       "expected_target": "hashed-source-occurrence",
@@ -3942,6 +3902,16 @@
       "source_token": ".agentic/loop-state-"
     },
     {
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "body",
+      "kind": "display-only",
+      "occurrence_hash": "4367a76519785ebf3c25196c4d86cd94c996e10072b603fed5cf80d4695b80ab",
+      "resolution_mode": "display-only",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "body"
+    },
+    {
       "expected_target": "done",
       "generated_token": "done",
       "kind": "operational",
@@ -3972,6 +3942,16 @@
       "source_token": "Read"
     },
     {
+      "expected_target": ".agentic/qa.md",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/qa.md",
+      "kind": "operational",
+      "occurrence_hash": "463e4e77a64eb87af6e7b4c056af4a2529aac92ba365dcc55f2f7d224c0e96d1",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": ".agentic/qa.md"
+    },
+    {
       "expected_target": "hashed-source-occurrence",
       "generated_token": "/dev",
       "kind": "display-only",
@@ -3980,16 +3960,6 @@
       "scope": "display-only",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "/dev"
-    },
-    {
-      "expected_target": "jq",
-      "generated_token": "jq",
-      "kind": "operational",
-      "occurrence_hash": "466a9043d4f8a80d3ecf0d1084a94a59ae405d53d82425867713b5113457bfc0",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "jq"
     },
     {
       "expected_target": ".agentic/tasks.jsonl",
@@ -4002,14 +3972,14 @@
       "source_token": ".agentic/tasks.jsonl"
     },
     {
-      "expected_target": "elif",
-      "generated_token": "elif",
-      "kind": "operational",
-      "occurrence_hash": "46ad0ee3825caa5a9fb9ce7fe3944b87f6206dee4bb2ac647e3917c52b871c0f",
-      "resolution_mode": "PATH-provided",
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "-P",
+      "kind": "display-only",
+      "occurrence_hash": "46d0ffef27f5868700c4897c39cda63aeccd7413941fb0d0b4c427dd21d6b509",
+      "resolution_mode": "display-only",
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "elif"
+      "source_token": "-P"
     },
     {
       "expected_target": ".agentic/loop-state-",
@@ -4052,16 +4022,6 @@
       "source_token": "--worktree-path"
     },
     {
-      "expected_target": "jq",
-      "generated_token": "jq",
-      "kind": "operational",
-      "occurrence_hash": "4a378e5d577d8373eb581aa621e01b9da71a8c16b85d7a488433efe5c70871fa",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "jq"
-    },
-    {
       "expected_target": "filesystem read",
       "generated_token": "Read",
       "kind": "semantic-reference",
@@ -4082,14 +4042,14 @@
       "source_token": "$CLAUDE_CODE_SESSION_ID"
     },
     {
-      "expected_target": "printf",
-      "generated_token": "printf",
+      "expected_target": "if",
+      "generated_token": "if",
       "kind": "operational",
-      "occurrence_hash": "4e2db4acbb64b624bdfc6c2949dc37adab5ba6ef846596d749e047b874ac699c",
+      "occurrence_hash": "4dac59a909700131a07203547296e164cf2bfef5d3b59507e120616012fd6308",
       "resolution_mode": "PATH-provided",
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "printf"
+      "source_token": "if"
     },
     {
       "expected_target": "filesystem read",
@@ -4103,6 +4063,16 @@
     },
     {
       "expected_target": "hashed-source-occurrence",
+      "generated_token": "exit",
+      "kind": "display-only",
+      "occurrence_hash": "5355edbca002e5d217f218782a55616bb489996ac9952f4e12ae9ca1746ff5db",
+      "resolution_mode": "display-only",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "exit"
+    },
+    {
+      "expected_target": "hashed-source-occurrence",
       "generated_token": "--risk-class",
       "kind": "display-only",
       "occurrence_hash": "54d355c533d545bb8ea05cee2c14e35f40853fb3eaa572ab57d8276bcb159ac8",
@@ -4110,6 +4080,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "--risk-class"
+    },
+    {
+      "expected_target": "bin/ds-codex-session-id",
+      "generated_token": "$AE_SESSION_ID",
+      "kind": "operational",
+      "occurrence_hash": "56b22de010e79e7210a7f16556936423f14d7c0494d8aa8be7e8f1bf6e8870f8",
+      "resolution_mode": "runtime-helper",
+      "scope": "codex-harness",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "$CLAUDE_CODE_SESSION_ID"
     },
     {
       "expected_target": "git",
@@ -4182,14 +4162,14 @@
       "source_token": "/file"
     },
     {
-      "expected_target": "rm",
-      "generated_token": "rm",
-      "kind": "operational",
-      "occurrence_hash": "636e05d1123f39593510e259f79f9e5915d8d5fc144f242d1fe5e12ba79717cd",
-      "resolution_mode": "PATH-provided",
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "exit",
+      "kind": "display-only",
+      "occurrence_hash": "626ffec40bfd3bf371e9123b80129a09728364867a3ca3b85b5ac2a0447e3160",
+      "resolution_mode": "display-only",
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "rm"
+      "source_token": "exit"
     },
     {
       "expected_target": "printf",
@@ -4200,26 +4180,6 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "printf"
-    },
-    {
-      "expected_target": "then",
-      "generated_token": "then",
-      "kind": "operational",
-      "occurrence_hash": "6397b9d15139c4f94dc8f8d487a9b94d1c1a9774737b41ab83cfd74f8843249f",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "then"
-    },
-    {
-      "expected_target": "cat",
-      "generated_token": "cat",
-      "kind": "operational",
-      "occurrence_hash": "64b3eb9e76010d528a3c60af6a61acc9547a261e4cd57f3b60ed56bb57c8fbd6",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "cat"
     },
     {
       "expected_target": "hashed-source-occurrence",
@@ -4292,6 +4252,16 @@
       "source_token": "--draft"
     },
     {
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "/pr",
+      "kind": "display-only",
+      "occurrence_hash": "698fa6238a959c0127a6f4e4cd3e1e81e039790a91ecdce77fa25e8018900a96",
+      "resolution_mode": "display-only",
+      "scope": "display-only",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "/pr"
+    },
+    {
       "expected_target": ".agentic/loop-state.json",
       "generated_token": "$AE_PROJECT_DIR/.agentic/loop-state.json",
       "kind": "operational",
@@ -4300,6 +4270,16 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": ".agentic/loop-state.json"
+    },
+    {
+      "expected_target": "fi",
+      "generated_token": "fi",
+      "kind": "operational",
+      "occurrence_hash": "69bb8539fdbb41a344e12f98314aa103b0d5333008ba35c1e2f6ec5fff41bfff",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "fi"
     },
     {
       "expected_target": "fi",
@@ -4412,20 +4392,10 @@
       "source_token": "Read"
     },
     {
-      "expected_target": "hashed-source-occurrence",
-      "generated_token": "EVIDENCE_FILE",
-      "kind": "display-only",
-      "occurrence_hash": "6ede84a232da465413820eedc7eb0050f432a34a4e4f1c865ba6c3005a62b1b2",
-      "resolution_mode": "display-only",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "EVIDENCE_FILE"
-    },
-    {
       "expected_target": ".claude/qa.md",
       "generated_token": "$AE_PROJECT_DIR/.claude/qa.md",
       "kind": "operational",
-      "occurrence_hash": "6f130200229e467f99d1d4c9274c0b0d9606025b6fe2df03c8407dc21f4927a5",
+      "occurrence_hash": "6e09c71cd990a433f9165620a97fd4167e230adc5b85baac3d0514899f6ffc06",
       "resolution_mode": "invoked-project-path",
       "scope": "invoked-project",
       "source": "content/commands/ds-implement-ticket.md",
@@ -4475,7 +4445,7 @@
       "expected_target": "printf",
       "generated_token": "printf",
       "kind": "operational",
-      "occurrence_hash": "745f81e7fdd6de2e0c64d35fb2af4bfb73c2d8cc4700ea271f763dd01324fb09",
+      "occurrence_hash": "754d3e69dcd1ac5c8f67be47bab3390f775e534c45b6fb4af961c847507c48b0",
       "resolution_mode": "PATH-provided",
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
@@ -4500,16 +4470,6 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "gh"
-    },
-    {
-      "expected_target": "hashed-source-occurrence",
-      "generated_token": "/tmp",
-      "kind": "display-only",
-      "occurrence_hash": "77cfc90edb3f7c43f5355d98baf9a21aafe2cf7af58f58fe5238db985bc5a23a",
-      "resolution_mode": "display-only",
-      "scope": "display-only",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "/tmp"
     },
     {
       "expected_target": "content/rules/conventions.md",
@@ -4582,6 +4542,26 @@
       "source_token": "then"
     },
     {
+      "expected_target": "printf",
+      "generated_token": "printf",
+      "kind": "operational",
+      "occurrence_hash": "7b2c2476937553f722e53c56f0ba0193361bcf0d435e45205703eb8346d8473f",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "printf"
+    },
+    {
+      "expected_target": "printf",
+      "generated_token": "printf",
+      "kind": "operational",
+      "occurrence_hash": "7b51cf2f2f56a0534f6a0aece03b1bf82373709b8de7de590b5bc7bc19407879",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "printf"
+    },
+    {
       "expected_target": "echo",
       "generated_token": "echo",
       "kind": "operational",
@@ -4632,6 +4612,16 @@
       "source_token": "if"
     },
     {
+      "expected_target": "content/references/delivery-record.md",
+      "generated_token": "$AE_REPO_DIR/content/references/delivery-record.md",
+      "kind": "operational",
+      "occurrence_hash": "7de23a1ed86e868b3605da84b2acca7b43dcca611b9062252428fc7fb9bc7fe0",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "content/references/delivery-record.md"
+    },
+    {
       "expected_target": "hashed-source-occurrence",
       "generated_token": "-sr",
       "kind": "display-only",
@@ -4650,6 +4640,16 @@
       "scope": "display-only",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "/issue"
+    },
+    {
+      "expected_target": "elif",
+      "generated_token": "elif",
+      "kind": "operational",
+      "occurrence_hash": "8056c59d04be7070ebbcb2d28221f116cb1dd7dbc40d96a895a586aafe6c5594",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "elif"
     },
     {
       "expected_target": "Task",
@@ -4720,6 +4720,16 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": ".agentic/findings.md"
+    },
+    {
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "--body-file",
+      "kind": "display-only",
+      "occurrence_hash": "8b48a791134433d720ac44b6e51bdc30fe0d55f847f00b5c596d8a3820c408c7",
+      "resolution_mode": "display-only",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "--body-file"
     },
     {
       "expected_target": "hashed-source-occurrence",
@@ -4812,16 +4822,6 @@
       "source_token": "-C"
     },
     {
-      "expected_target": ".agentic/qa.md",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/qa.md",
-      "kind": "operational",
-      "occurrence_hash": "90e2653b906fb73895daf0118855d77a7ca8e66f14c985893911568b56b7cbac",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": ".agentic/qa.md"
-    },
-    {
       "expected_target": ".agentic/loop-state-",
       "generated_token": "$AE_PROJECT_DIR/.agentic/loop-state-",
       "kind": "operational",
@@ -4902,14 +4902,14 @@
       "source_token": ".agentic/brief-session.json"
     },
     {
-      "expected_target": "else",
-      "generated_token": "else",
+      "expected_target": "then",
+      "generated_token": "then",
       "kind": "operational",
-      "occurrence_hash": "98dd9cf83585e41e02fc4758d2489a81730ed26a322751533b709a26ab0b6e65",
+      "occurrence_hash": "98d5325a9d6f01bdd07b338d2a792ffcedca7a7d97f2829194bf15bc5903c2d4",
       "resolution_mode": "PATH-provided",
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "else"
+      "source_token": "then"
     },
     {
       "expected_target": "else",
@@ -4920,6 +4920,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "else"
+    },
+    {
+      "expected_target": "if",
+      "generated_token": "if",
+      "kind": "operational",
+      "occurrence_hash": "99c9ddb50aa638a753e01ad61382af1552bf2a3830f124cd32c897a422a2cef4",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "if"
     },
     {
       "expected_target": "elif",
@@ -4990,6 +5000,16 @@
       "scope": "codex-harness",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "Read"
+    },
+    {
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "exit",
+      "kind": "display-only",
+      "occurrence_hash": "a02aa711c249b27e5af616c7ea71290b74f609b1324f4da1bb05a55dc276cfde",
+      "resolution_mode": "display-only",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "exit"
     },
     {
       "expected_target": "filesystem read",
@@ -5082,16 +5102,6 @@
       "source_token": "fi"
     },
     {
-      "expected_target": "fi",
-      "generated_token": "fi",
-      "kind": "operational",
-      "occurrence_hash": "a57801a007bd2ebd0f2e73c5076d6b07e9b8a4387b669367cc36002a11907058",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "fi"
-    },
-    {
       "expected_target": "filesystem read",
       "generated_token": "Read",
       "kind": "semantic-reference",
@@ -5132,14 +5142,14 @@
       "source_token": "Read"
     },
     {
-      "expected_target": "hashed-source-occurrence",
-      "generated_token": "/tmp",
-      "kind": "display-only",
-      "occurrence_hash": "aa9daa7e437cac5291846846ea2833240f55dd40fba03fed087088195adbf4fe",
-      "resolution_mode": "display-only",
-      "scope": "display-only",
+      "expected_target": "printf",
+      "generated_token": "printf",
+      "kind": "operational",
+      "occurrence_hash": "aa020585735040d677b561e2feccf271245beeb29c2c1e7273ac6c4611f87d80",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "/tmp"
+      "source_token": "printf"
     },
     {
       "expected_target": ".agentic/session-log",
@@ -5160,16 +5170,6 @@
       "scope": "codex-harness",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "One `engineer` per unit, in order, `isolation: \"worktree\"`, briefed with: the execution contract (`METHODOLOGY.md` \u00a7Delegation > Worker preamble), `brief_path`/`plan_path` absolute; the unit's plan; `BRANCH_NAME`; `$REPO`; run `$QUALITY_CMD`; `.agentic/learnings.md` `reviewer-bar` entries verbatim; the Prior ticket context block; on review rework, sweep the diff for each comment's class and list fixed sites beyond those cited."
-    },
-    {
-      "expected_target": "jq",
-      "generated_token": "jq",
-      "kind": "operational",
-      "occurrence_hash": "ad7ec535f79f29d99f55ccffe89a5b917d6bae886dd794243dc277bb1165eee6",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "jq"
     },
     {
       "expected_target": "elif",
@@ -5292,16 +5292,6 @@
       "source_token": "/ds-implement-ticket"
     },
     {
-      "expected_target": "cat",
-      "generated_token": "cat",
-      "kind": "operational",
-      "occurrence_hash": "bccc2373f55d432dee287e0480a5c0dcf1e64128e444e43a16f1bd82b28f427d",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "cat"
-    },
-    {
       "expected_target": "if",
       "generated_token": "if",
       "kind": "operational",
@@ -5310,6 +5300,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "if"
+    },
+    {
+      "expected_target": "git worktree add + spawn_agent",
+      "generated_token": "1. Follow `qa-gate.md` \u00a7QA attempts on dispatch and return. Spawn `qa-engineer` (after the Codex spawn contract above) with ticket, diff, `qa_criteria`, `ticket_id` and `$AE_PROJECT_DIR/.agentic/qa.md` (fallback `$AE_PROJECT_DIR/.claude/qa.md`). From iteration 2 prepend `## Prior QA failures` listing open/addressed `qa_failures_log` entries (mark fixed criteria CLOSED, re-raise with `[PREV: <id>]`).",
+      "kind": "operational",
+      "occurrence_hash": "bce8c2ef3b9090b0bf1f808a2fa43616346b058d7cc3da3607096969d3552799",
+      "resolution_mode": "codex-spawn-contract",
+      "scope": "codex-harness",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "1. Follow `qa-gate.md` \u00a7QA attempts on dispatch and return. Spawn `qa-engineer` (`isolation: \"worktree\"`) with ticket, diff, `qa_criteria`, `ticket_id` and `.agentic/qa.md` (fallback `.claude/qa.md`). From iteration 2 prepend `## Prior QA failures` listing open/addressed `qa_failures_log` entries (mark fixed criteria CLOSED, re-raise with `[PREV: <id>]`)."
     },
     {
       "expected_target": ".agentic/loop-state-",
@@ -5350,6 +5350,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "content/references/qa-regression-obligation.md"
+    },
+    {
+      "expected_target": "printf",
+      "generated_token": "printf",
+      "kind": "operational",
+      "occurrence_hash": "bfc0fe4e82a79ec6aabc81cfa27107acc982b347e17c5e2ff5d0d212a94df5f3",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "printf"
     },
     {
       "expected_target": ".agentic/qa.md",
@@ -5460,6 +5470,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "awk"
+    },
+    {
+      "expected_target": "printf",
+      "generated_token": "printf",
+      "kind": "operational",
+      "occurrence_hash": "c6c025f4b4da85afb5baac7bcf94a242715fea3a7c3c335272e73a2678f62df7",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "printf"
     },
     {
       "expected_target": "then",
@@ -5582,16 +5602,6 @@
       "source_token": "elif"
     },
     {
-      "expected_target": "do",
-      "generated_token": "do",
-      "kind": "operational",
-      "occurrence_hash": "d04b87c3d8a9acdc6aa4672cbc7dd50e75d76de25642ec835e7fe6f1e41156af",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "do"
-    },
-    {
       "expected_target": "filesystem read",
       "generated_token": "Read",
       "kind": "semantic-reference",
@@ -5633,6 +5643,16 @@
     },
     {
       "expected_target": "hashed-source-occurrence",
+      "generated_token": "exit",
+      "kind": "display-only",
+      "occurrence_hash": "d4a650dee94eeee51bdb31291e6177497e57f90951964cdb21d648ce58928134",
+      "resolution_mode": "display-only",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "exit"
+    },
+    {
+      "expected_target": "hashed-source-occurrence",
       "generated_token": "-C",
       "kind": "display-only",
       "occurrence_hash": "d59d2d4c6e75df5215b7ddc04e9ba78c3e066e041aa7bc92258cd4d1dab7cb24",
@@ -5645,11 +5665,21 @@
       "expected_target": "printf",
       "generated_token": "printf",
       "kind": "operational",
-      "occurrence_hash": "d61228f0f9b36b019a954229c13f13e4887f50ff84a24dd7f367c77e315ad196",
+      "occurrence_hash": "d5d1ef0f907874a86fa1e789c34480067e2f802a12adbd66ba3617e8b8a1f6a0",
       "resolution_mode": "PATH-provided",
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "printf"
+    },
+    {
+      "expected_target": "jq",
+      "generated_token": "jq",
+      "kind": "operational",
+      "occurrence_hash": "d5f6f82a3acf38b6f80a94bc8220c3e568fa31e331dfd232ecd023965c00ce49",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "jq"
     },
     {
       "expected_target": "hashed-source-occurrence",
@@ -5673,6 +5703,16 @@
     },
     {
       "expected_target": "hashed-source-occurrence",
+      "generated_token": "evidence",
+      "kind": "display-only",
+      "occurrence_hash": "d7f01cc9bf65ab491b6df1c2cad8c886680b9115a580a6856a9ffcde0c219bb1",
+      "resolution_mode": "display-only",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "evidence"
+    },
+    {
+      "expected_target": "hashed-source-occurrence",
       "generated_token": "_wt_path",
       "kind": "display-only",
       "occurrence_hash": "d98d7009d77c3a0a02e52f32adbf921d90a21b7a818e851a96db1c641bd04552",
@@ -5680,6 +5720,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "_wt_path"
+    },
+    {
+      "expected_target": "else",
+      "generated_token": "else",
+      "kind": "operational",
+      "occurrence_hash": "d9cbfc6dd57b59c59ef88fcc469a24778a8788fd589f4c0ec51bcadfcf80aa8c",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "else"
     },
     {
       "expected_target": "else",
@@ -5823,6 +5873,16 @@
     },
     {
       "expected_target": "hashed-source-occurrence",
+      "generated_token": "exit",
+      "kind": "display-only",
+      "occurrence_hash": "e35a48f32172ff3d052e10021e07de8ba8928a0a90578c213d13b4e4e818dc4f",
+      "resolution_mode": "display-only",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "exit"
+    },
+    {
+      "expected_target": "hashed-source-occurrence",
       "generated_token": "/dev",
       "kind": "display-only",
       "occurrence_hash": "e40576e69306a8a8e070d1494eb4a324c616d58be9df70e8e39fa0b11b08b213",
@@ -5830,16 +5890,6 @@
       "scope": "display-only",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "/dev"
-    },
-    {
-      "expected_target": "then",
-      "generated_token": "then",
-      "kind": "operational",
-      "occurrence_hash": "e41cdad5c818751cd5aada1f629b1e0ab09c970847043adb3f49fef5c00f8f09",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "then"
     },
     {
       "expected_target": "filesystem read",
@@ -5890,16 +5940,6 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "then"
-    },
-    {
-      "expected_target": "if",
-      "generated_token": "if",
-      "kind": "operational",
-      "occurrence_hash": "e7f0ea0178711eb5526c114b12bda4fa60c0e73698fd7a5bc9045e1b718db8ef",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "if"
     },
     {
       "expected_target": "then",
@@ -6112,6 +6152,16 @@
       "source_token": "Read"
     },
     {
+      "expected_target": "printf",
+      "generated_token": "printf",
+      "kind": "operational",
+      "occurrence_hash": "f500372b5abd43d0abb2c78d6ed0b6b70371bbac83c74cf6680b98ec8b1772b0",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "printf"
+    },
+    {
       "expected_target": "dinostack-codex-wrap",
       "generated_token": "$dinostack-codex-wrap",
       "kind": "operational",
@@ -6152,6 +6202,16 @@
       "source_token": "/ds-implement-ticket"
     },
     {
+      "expected_target": "fi",
+      "generated_token": "fi",
+      "kind": "operational",
+      "occurrence_hash": "f6b865209d604cd733971c9cba373c1e61fc98af4d3f02edc8643c96487971bf",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "fi"
+    },
+    {
       "expected_target": "grep",
       "generated_token": "grep",
       "kind": "operational",
@@ -6180,6 +6240,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "if"
+    },
+    {
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "-d",
+      "kind": "display-only",
+      "occurrence_hash": "f8ed6849b629a7ffdca6d8105352c38f644ef50f96b762fd2eaa8e3f50d54c58",
+      "resolution_mode": "display-only",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "-d"
     },
     {
       "expected_target": "then",
@@ -6212,6 +6282,16 @@
       "source_token": "."
     },
     {
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "/dev",
+      "kind": "display-only",
+      "occurrence_hash": "fb9394cf58451ae8082c57854218ae94570043e55c161d4e0feeaccb6508a8ad",
+      "resolution_mode": "display-only",
+      "scope": "display-only",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "/dev"
+    },
+    {
       "expected_target": ".agentic/qa-regressions.md",
       "generated_token": "$AE_PROJECT_DIR/.agentic/qa-regressions.md",
       "kind": "operational",
@@ -6230,6 +6310,16 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": ".agentic/*.json[l]"
+    },
+    {
+      "expected_target": "fi",
+      "generated_token": "fi",
+      "kind": "operational",
+      "occurrence_hash": "fcec3bb0d247b91f75d75488cf7637cab9188adecddc4037fbcc17c997ac2c00",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "fi"
     },
     {
       "expected_target": ".agentic/wrap/lock",

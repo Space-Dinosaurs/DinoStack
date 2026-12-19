@@ -3552,10 +3552,19 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         sys.modules[module_name] = module
         self.addCleanup(sys.modules.pop, module_name, None)
         spec.loader.exec_module(module)
-        fixture = module.Document("fixture.md", 'Spawn the reviewer with `isolation: "worktree"` set.\n')
-        with self.assertRaises(module.SkillError) as raised:
-            module.inventory_document(fixture, self.repo)
-        self.assertIn("unmapped isolation literal in fixture.md", str(raised.exception))
+        prefix = "Follow `qa-gate.md` §QA attempts on dispatch and return. "
+        spawn = 'Spawn `qa-engineer` (`isolation: "worktree"`) with `qa_criteria`.'
+        translated = "Spawn `qa-engineer` (after the Codex spawn contract above) with `qa_criteria`."
+        for lead in ("", prefix):
+            with self.subTest(lead=lead):
+                fixture = module.Document("fixture.md", f"1. {lead}{spawn}\n")
+                matches = module.inventory_document(fixture, self.repo)
+                self.assertEqual([f"1. {lead}{translated}"], [m.generated_token for m in matches])
+        for text in ('Spawn the reviewer with `isolation: "worktree"` set.', f"1. Skip QA. {spawn}"):
+            with self.subTest(text=text), self.assertRaisesRegex(
+                module.SkillError, r"unmapped isolation literal in fixture\.md"
+            ):
+                module.inventory_document(module.Document("fixture.md", text + "\n"), self.repo)
 
     def test_dead_worktree_paragraph_pattern_fails_check(self) -> None:
         generator = self.repo / GENERATOR
