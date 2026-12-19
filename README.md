@@ -24,6 +24,8 @@ Run `ds-update` from anywhere, no arguments.
 | Check cross-harness | `ds-doctor --cross-harness` | Validate team.yml / role-models.yml, referenced harnesses, and model handles (add `--json` for machine output) |
 | Free disk space     | `ds-disk`                   | List aged agent temp dirs and large items; `--sweep` deletes only the aged, unheld temp dirs                  |
 
+After `ds-update`, send **DinoStack refresh** as the entire message in each open Claude Code or Codex chat that should reread its installed guidance. The refresh leaves work paused and other conversations alone. See [Refreshing an open session](docs/updating.md#refreshing-an-open-session) for setup and a paste-in fallback.
+
 Bootstrap is guarded against creating a second clone - if an existing install is detected it aborts and prints the update-in-place command.
 
 Full details: [docs/updating.md](docs/updating.md).
