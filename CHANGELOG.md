@@ -3,6 +3,16 @@
 
 # Changelog
 
+## 2026-12-19
+
+### Uncategorized
+
+- **#1163** [Permanently delete verified agent scratch after last use](https://github.com/Space-Dinosaurs/DinoStack/pull/1163) - tyson-solara6
+- **#1162** [Refresh DinoStack guidance on request in an open Claude Code or Codex session](https://github.com/Space-Dinosaurs/DinoStack/pull/1162) - tyson-solara6
+- **#1161** [Make the post-compaction skill reload reliable on Claude Code and Codex](https://github.com/Space-Dinosaurs/DinoStack/pull/1161) - tyson-solara6
+- **#1160** [Pilot independent pytest replay and preserve QA execution evidence](https://github.com/Space-Dinosaurs/DinoStack/pull/1160) - tyson-solara6
+- **#1159** [Restore the original task counts after a Codex side-task retry](https://github.com/Space-Dinosaurs/DinoStack/pull/1159) - tyson-solara6
+
 ## 2026-12-18
 
 ### Uncategorized
@@ -2496,7 +2506,6 @@
 - **#53** [regenerate infographics with full label fidelity](https://github.com/Space-Dinosaurs/DinoStack/pull/53) - tyson-solara6
 - **#43** [add planning-tier slide deck + partial-rebuild deploy guidance](https://github.com/Space-Dinosaurs/DinoStack/pull/43) - tyson-solara6
 - **#42** [mirror Planning Artifacts methodology change in hub html](https://github.com/Space-Dinosaurs/DinoStack/pull/42) - tyson-solara6
-- **#37** [replace SVG infographics with rendered illustrations](https://github.com/Space-Dinosaurs/DinoStack/pull/37) - tyson-solara6
 
 ### Maintenance
 
@@ -2506,15 +2515,3 @@
 - **#46** [trigger redeploy with team-authorized author](https://github.com/Space-Dinosaurs/DinoStack/pull/46) - tyson-solara6
 - **#45** [rebaseline methodology SHA after PR #44](https://github.com/Space-Dinosaurs/DinoStack/pull/45) - tyson-solara6
 - **#40** [post-Wave-2 cleanup](https://github.com/Space-Dinosaurs/DinoStack/pull/40) - tyson-solara6
-- **#38** [rename agent-methodology -> METHODOLOGY across adapters and content (Wave 1.5)](https://github.com/Space-Dinosaurs/DinoStack/pull/38) - tyson-solara6
-
-## 2026-04-30
-
-### Features
-
-- **#36** [canonical Confidence values (auto-harness +0.07)](https://github.com/Space-Dinosaurs/DinoStack/pull/36) - tyson-solara6
-
-### Maintenance
-
-- **#35** [re-baseline conductor with full 20 fixtures](https://github.com/Space-Dinosaurs/DinoStack/pull/35) - tyson-solara6
-- **#34** [re-baseline debugger with full 5 fixtures](https://github.com/Space-Dinosaurs/DinoStack/pull/34) - tyson-solara6
