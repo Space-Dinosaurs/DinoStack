@@ -7,9 +7,9 @@
 #          exits 4 before polling, one of them readable is enough, a rules
 #          read failing other than 403/404 is unknown; app-scoped checks
 #          match by name; unenforced protection contexts are not required;
-#          a skipped required check is satisfied; a flaky one-shot read is
-#          retried; a count change
-#          resets the two-poll confirmation; a red check exits 1 naming it;
+#          a skipped required check is satisfied and disclosed; a flaky
+#          one-shot read is retried; changed check observations reset
+#          two-poll confirmation; a red check exits 1 naming it;
 #          no checks at all pass only with no required checks; repeated
 #          unreadable reads exit 4; the only fields requested are ones
 #          `gh pr checks` accepts; the script never marks ready or merges;
@@ -123,6 +123,14 @@ so_is() {
 
 polls_made() { grep -c '^pr checks' "$FAKE/calls"; }
 
+expect_poll_result() {
+  local polls=$1 code=$2 outcome=$3 rc
+  shift 3
+  OUT="$("$SH" "$CLI" --pr 7 --gh-repo o/r --polls "$polls" --interval 0 "$@" 2>&1)"
+  rc=$?
+  [ "$rc" -eq "$code" ] && [ "$(polls_made)" -eq "$polls" ] && so_is 1 "$outcome" 7
+}
+
 rules_ltb='[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"lint"},{"context":"test"},{"context":"build"}]}},{"type":"deletion"}]'
 branch_ltb='{"protected":true,"protection":{"enabled":true,"required_status_checks":{"enforcement_level":"non_admins","contexts":["lint","test"],"checks":[{"context":"build","app_id":null}]}}}'
 
@@ -213,6 +221,14 @@ run_suite() {
   [ $? -eq 0 ]
   assert $? "a skipped required check counts as satisfied"
 
+  scenario became_skipped "$(checks 'test (u, 18)=pass' lint=pass)" \
+    "$(checks 'test (u, 18)=skipping' lint=pass)"
+  expect_poll_result 3 0 passed --required 'test (u, 18)'
+  assert $? "pass to skip restarts confirmation and emits one pass"
+  [ "$(printf '%s\n' "$OUT" | tail -1)" = '[phase: ci-wait | result: passed | checks: 2 | required: 1]' ] &&
+    printf '%s\n' "$OUT" | tail -2 | head -1 | sed -n 's/^Skipped checks: //p' | jq -es '. == [["test (u, 18)"]]' >/dev/null
+  assert $? "skip list names only skipped checks before the final breadcrumb"
+
   scenario lazy "$(checks lint=pass test=pass)" "$(checks lint=pass test=pass build=pending)" \
     "$(checks lint=pass test=pass build=pass)" "$(checks lint=pass test=pass build=pass)"
   echo "$rules_ltb" > "$FAKE/rules.json"
@@ -228,6 +244,29 @@ run_suite() {
   "$SH" "$CLI" --pr 7 --gh-repo o/r --polls 10 --interval 0 >/dev/null 2>&1
   [ $? -eq 0 ] && [ "$(polls_made)" -eq 3 ]
   assert $? "a count change between green polls restarts the confirmation (pass on poll 3)"
+
+  scenario replace "$(checks a=pass b=pass)" "$(checks a=pass c=pass)" "$(checks c=pass a=pass)"
+  expect_poll_result 3 0 passed --required a
+  assert $? "equal-sized replacement restarts confirmation, reordering does not"
+
+  scenario duplicates "$(checks a=pass a=pass b=pass)" "$(checks a=pass b=pass b=pass)"
+  expect_poll_result 3 0 passed
+  assert $? "a change in duplicate multiplicities restarts confirmation"
+
+  scenario turnover "$(checks a=pass)" '[{"name":"a","state":"SUCCESS","bucket":"pass"}]' "$(checks a=pass)"
+  expect_poll_result 3 2 timeout --required a &&
+    printf '%s\n' "$OUT" | grep -qxF 'CI checks did not match across two consecutive polls.'
+  assert $? "changing states time out with a confirmation diagnostic despite all required checks passing"
+
+  scenario interrupted "$(checks a=pass)" '[] []' "$(checks a=pass)"
+  expect_poll_result 4 0 passed &&
+    printf '%s\n' "$OUT" | grep -q 'read-error 1/5 | poll 2/4'
+  assert $? "multiple JSON documents interrupt green confirmation as an unreadable poll"
+
+  scenario malformed '[{"state":"X","bucket":"pass"}]' '[{"name":" ","state":"X","bucket":"fail"}]' \
+    '[{"name":"a","state":"X"}]' '[{"name":"a","state":"X","bucket":true}]' '[{"name":"a","bucket":"pass"}]'
+  expect_poll_result 5 4 unreadable
+  assert $? "five malformed check rows in sequence count as consecutive read errors"
 
   scenario red "$(checks a=pass b=pending c=fail)" "$(checks a=pass b=cancel c=fail)"
   OUT="$("$SH" "$CLI" --pr 7 --gh-repo o/r --polls 10 --interval 0 2>&1)"
@@ -253,6 +292,10 @@ run_suite() {
   assert $? "passed-by-default breadcrumb"
   so_is 1 no_checks 7
   assert $? "passed-by-default emits one step_outcome: phase-10 no_checks, not passed"
+
+  scenario interrupted_empty NOCHECKS '[]' '[]' 'gh: HTTP 502' NOCHECKS
+  expect_poll_result 8 0 no_checks
+  assert $? "a read error resets the four-empty-poll streak"
 
   scenario nochecksrequired NOCHECKS
   echo "$rules_ltb" > "$FAKE/rules.json"

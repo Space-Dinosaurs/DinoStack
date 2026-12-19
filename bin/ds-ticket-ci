@@ -5,7 +5,8 @@
 #          `gh pr checks --json name,state,bucket` and passes only when every
 #          required check of the PR's base branch is registered and passing
 #          (or skipped), nothing registered is pending or failed, and two
-#          consecutive polls see the same check count.
+#          consecutive polls see the same check names, states and buckets,
+#          including duplicates in any order.
 #          Catches: a green verdict on a partial suite - checks register
 #          lazily after a push or rebase, so a few early green checks can
 #          stand in for a suite that has not started (PR #839 merged that
@@ -29,7 +30,9 @@
 #     GitHub's own merge enforcement still blocks that merge.
 #     --polls       poll budget (default 60); --interval seconds between
 #                   polls (default 30).
-#   Exit codes: 0 passed (or nothing registered across 4 polls with no
+#   Skipped checks satisfy CI policy. Their names appear as a JSON array
+#   before the pass line because a skip gives no evidence of execution.
+#   Exit codes: 0 passed (or nothing registered across 4 consecutive polls with no
 #   required checks); 1 failed - every check complete and at least one in
 #   bucket fail or cancel, or a failure still present at the poll budget;
 #   the `failing-checks:` breadcrumb names them; 2 timeout (budget spent
@@ -158,7 +161,7 @@ echo "[phase: ci-wait | required: $CI_REQ_COUNT | $(printf '%s' "$CI_REQUIRED" |
 CI_I=0
 CI_ZERO_STREAK=0
 CI_READ_ERRORS=0
-CI_GREEN_TOTAL=""
+CI_GREEN_CHECKS=""
 CI_FAILED_NAMES=""
 CI_MISSING="$(printf '%s' "$CI_REQUIRED" | tr '\n' ';' | sed 's/;$//; s/;/, /g')"
 CI_RESULT=""
@@ -168,23 +171,28 @@ while [ "$CI_I" -lt "$CI_POLLS" ]; do
   # gh exits non-zero while checks are pending, so stdout, not the exit
   # status, decides whether this read is usable.
   CI_JSON=$(gh pr checks "$CI_PR" --repo "$CI_GH_REPO" --json name,state,bucket 2>"$CI_ERR_FILE")
-  if printf '%s' "$CI_JSON" | jq -e 'type == "array"' >/dev/null 2>&1; then
-    CI_TOTAL=$(printf '%s' "$CI_JSON" | jq 'length')
-  elif [ -z "$CI_JSON" ] && grep -q 'no checks reported' "$CI_ERR_FILE"; then
+  if [ -z "$CI_JSON" ] && grep -q 'no checks reported' "$CI_ERR_FILE"; then
     CI_JSON='[]'
-    CI_TOTAL=0
-  else
+  fi
+  # Slurp so that a second JSON document cannot confirm a single poll.
+  if ! CI_CHECKS=$(printf '%s' "$CI_JSON" | jq -ces '
+    def nonblank: type == "string" and test("\\S");
+    select(length == 1) | .[0] | select(type == "array")
+    | select(all(.[]; (.name | nonblank) and (.bucket | nonblank) and (.state | nonblank)))
+    | map([.name, .state, .bucket]) | sort' 2>/dev/null); then
     CI_READ_ERRORS=$((CI_READ_ERRORS + 1))
     echo "[phase: ci-wait | read-error $CI_READ_ERRORS/5 | poll $CI_I/$CI_POLLS | $(head -c 200 "$CI_ERR_FILE" | tr '\n' ' ')]"
     [ "$CI_READ_ERRORS" -ge 5 ] && unreadable "gh pr checks failed 5 polls in a row"
-    CI_GREEN_TOTAL=""
+    CI_GREEN_CHECKS=""
+    CI_ZERO_STREAK=0
     continue
   fi
   CI_READ_ERRORS=0
+  CI_TOTAL=$(printf '%s' "$CI_CHECKS" | jq 'length')
 
   if [ "$CI_TOTAL" -eq 0 ]; then
     CI_ZERO_STREAK=$((CI_ZERO_STREAK + 1))
-    CI_GREEN_TOTAL=""
+    CI_GREEN_CHECKS=""
     if [ "$CI_REQ_COUNT" -eq 0 ] && [ "$CI_ZERO_STREAK" -ge 4 ]; then
       echo "[phase: ci-wait | result: passed-by-default | no-checks]"
       CI_RESULT=no_checks
@@ -204,16 +212,18 @@ while [ "$CI_I" -lt "$CI_POLLS" ]; do
     break
   fi
   if [ "$CI_PENDING" -eq 0 ] && [ -z "$CI_MISSING" ]; then
-    if [ "$CI_GREEN_TOTAL" = "$CI_TOTAL" ]; then
+    if [ "$CI_GREEN_CHECKS" = "$CI_CHECKS" ]; then
+      CI_SKIPPED=$(printf '%s' "$CI_JSON" | jq -c '[.[] | select(.bucket == "skipping") | .name]')
+      [ "$CI_SKIPPED" = '[]' ] || printf 'Skipped checks: %s\n' "$CI_SKIPPED"
       echo "[phase: ci-wait | result: passed | checks: $CI_TOTAL | required: $CI_REQ_COUNT]"
       CI_RESULT=passed
       break
     fi
-    CI_GREEN_TOTAL="$CI_TOTAL"
-    echo "Waiting for CI checks... ($CI_I/$CI_POLLS, $CI_TOTAL/$CI_TOTAL complete, confirming the count holds)"
+    CI_GREEN_CHECKS="$CI_CHECKS"
+    echo "Waiting for CI checks... ($CI_I/$CI_POLLS, $CI_TOTAL/$CI_TOTAL complete, confirming matching results)"
     continue
   fi
-  CI_GREEN_TOTAL=""
+  CI_GREEN_CHECKS=""
   echo "Waiting for CI checks... ($CI_I/$CI_POLLS, $((CI_TOTAL - CI_PENDING))/$CI_TOTAL complete, required not passing: ${CI_MISSING:-none})"
 done
 
@@ -229,5 +239,6 @@ case "$CI_RESULT" in
     ci_exit 1 failed
     ;;
 esac
+[ -z "$CI_GREEN_CHECKS" ] || echo "CI checks did not match across two consecutive polls."
 echo "[phase: ci-wait | result: timeout | polls: $CI_POLLS | required not passing: ${CI_MISSING:-none}]"
 ci_exit 2 timeout
