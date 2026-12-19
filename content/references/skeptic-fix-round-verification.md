@@ -1,6 +1,14 @@
-# Skeptic Fix-Round Regression-Test Verification
+# Skeptic regression-test verification
 
-Read by the Skeptic at Step 9 of `content/agents/skeptic.md` when the spawn prompt identifies Critical or Major findings that were addressed.
+At Step 9 of `content/agents/skeptic.md`, use **Advisory replay** for ordinary bug fixes. For addressed Critical or Major findings, go directly to **Regression test verification**.
+
+## Advisory replay
+
+1. Derive the expected behavior from the ticket or accepted criteria independently of the implementation. Choose one portable pytest case that asserts it. Verify the pre-change review base or supplied pre-work commit and the exact reviewed candidate. Never guess the base from the candidate's parent.
+2. Proceed only when you can safely run both revisions locally with existing permissions and dependencies. Use separate, run-unique disposable checkouts. Transfer only the test to the baseline. Verify identical test bytes, run the same pytest node in comparable environments, and confirm each imports its own revision. Remove both scratch checkouts on every exit. Leave the reviewed checkout untouched. If prerequisites are missing, record the limitation without installing anything or prompting the operator.
+3. Count a pass only when the test exercises the expected assertion. Failure at that assertion followed by a pass demonstrates correction for that case. Two passes give no reproduction. The same assertion failing twice means the bug persists. Missing evidence, skipped or uncollected tests, setup errors and unrelated failures are inconclusive. Report actual candidate failures under the usual review rules even when replay is inconclusive.
+
+Include a compact replay record in the components portion of the existing `Reviewed:` line, before rule files and sweep receipts. Record internal (DinoStack) or downstream, both full commit IDs, pytest node and test file SHA-256, expected assertion and whether reached on each run, both results, elapsed time, operator intervention count and discrepancy disposition (confirmed, false alarm, none or unresolved). Mark unavailable values unknown. Keep synthetic examples separate from real runs.
 
 ## Regression test verification
 

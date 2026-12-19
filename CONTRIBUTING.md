@@ -90,6 +90,15 @@ Never skip a failing gate as "known environmental". Install the dependency so th
 - New adapters for other tools (see [ADAPTERS.md](ADAPTERS.md))
 - Documentation improvements
 
+### Who benefits, and how will you know?
+
+When scoping a change, name the outcome you expect and where you can observe it.
+
+- **Improving DinoStack itself.** A regression test that catches lost task counts after a retry helps maintainers prevent a recurrence. Show it failing on the old hook and passing on the fix.
+- **Improving development with DinoStack.** A reviewer who replays a project's bug fix can catch a test that passes even with the bug present. On a real project, record what the replay uncovered, how long it took and whether anyone had to intervene.
+
+A change can do both. For the retry fix, the hook test establishes count restoration. To claim that users resume work without repeating instructions, also observe a client completing the original assignment after the interruption. Keep those results separate and label any untested benefit as a hypothesis.
+
 ### What's not welcome
 
 - Customer-specific or branded workflows
