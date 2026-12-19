@@ -11,11 +11,34 @@ Catch (failure prevented): after a compaction the conductor keeps working
        in the system blob and a Bash call ran first. The one-shot PreToolUse
        deny closes that gap.
 
-Retirement: delete this hook, its adapter registrations, its uninstall
-            removals, its bin/ds-doctor MANAGED_HOOK_BASENAMES entry and its
-            docs rows once the harness re-attaches the full skill after
-            compaction, or the methodology moves into a system-resident
-            channel that survives compaction.
+Retirement: once the harness re-attaches the full skill after compaction,
+            or the methodology moves into a system-resident channel that
+            survives compaction, delete:
+            - this file and hooks/tests/test-compact-skill-reload.py;
+            - the .claude/install.sh SessionStart "compact" and PreToolUse "*"
+              blocks, and both .claude/uninstall.sh remove_hook lines, with
+              bin/tests/test_install_compact_skill_reload.sh;
+            - .codex/hooks/compact-skill-reload.sh, its SessionStart and
+              PreToolUse groups in .codex/config/hooks.json, the Contains line
+              in .codex/install.sh, and its entries and checks in
+              bin/tests/test_codex_hooks_resolve.sh,
+              bin/tests/test_codex_worker_hook.py,
+              bin/tests/test_codex_parity_guard.py and
+              scripts/test/test_codex_skills.py;
+            - .pi/extensions/dinostack/compact-reload.js, its registration, and
+              hooks/tests/test-pi-compact-reload.js;
+            - the bin/ds-team AE_COMPACT_RELOAD_DISABLE line and its assertion
+              in bin/tests/test_agentic_team.py;
+            - the bin/ds-doctor MANAGED_HOOK_BASENAMES entry, the "compact-reload"
+              entry in bin/tests/test_agentic_machine_state_registry.py, and
+              the compact-skill-reload.py caller note in
+              hooks/lib/enforcement_log.py;
+            - the docs: hooks/AGENTS.md rows and notes, the
+              docs/configuration-reference.md installer bullet and
+              AE_COMPACT_RELOAD_DISABLE env row, docs/safe-configuration.md,
+              docs/index.html (note and kill-switch card), ADAPTERS.md,
+              .claude/README.md and .codex/README.md;
+            - the ~/.agentic/compact-reload/ directory on each machine.
 
 Public API: python3 hooks/compact-skill-reload.py <adapter>
             adapter: claude | codex | pi. Reads the hook JSON payload on
@@ -34,10 +57,12 @@ Behavior:
     pruning entries older than PRUNE_SECONDS (never this session's marker).
 
     PreToolUse branch (claude, codex). Silent, marker left in place, when a
-    subagent key is set; on codex when `agent_type` is set or `review_only`
+    subagent key is set; on codex when `agent_type` is present or `review_only`
     is true; for an agent launch (claude Agent or Task, codex spawn_agent);
     for a claude Skill call with no `skill` field; or when no marker exists
-    for this session. A skill load claims the marker silently: claude
+    for this session. A marker older than MARKER_MAX_AGE is removed and
+    treated as absent, so a deny never follows long after the compaction it
+    names. A skill load claims the marker silently: claude
     Skill(dinostack) or a Read whose real path is the skill file; codex any
     call whose serialized input names SKILL.md and `dinostack-codex` not
     followed by "-". Any other call claims the marker and, if the claim wins,
@@ -87,12 +112,13 @@ except Exception:
 SUBAGENT_KEYS = ("agent_id", "parent_session_id", "parent_id", "subagent_id")
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]{8,128}")
 PRUNE_SECONDS = 7 * 24 * 3600
+MARKER_MAX_AGE = 3600
 STDIN_DEADLINE = 2.0
 CODEX_CORE_SKILL = re.compile(r"dinostack-codex(?!-)")
 
 BASE = (
-    "DINOSTACK COMPACT RELOAD: the conversation was just compacted, which cut the DinoStack skill "
-    "text from context. Make your next tool call {i}, on its own, then continue the task."
+    "DINOSTACK COMPACT RELOAD: the conversation was just compacted. "
+    "Make your next tool call {i}, on its own, then continue the task."
 )
 DENY = "This tool call was blocked and did not run. " + BASE
 
@@ -171,6 +197,17 @@ def write_marker(sid):
         return False
 
 
+def _live_marker(sid):
+    marker = _marker_dir() / sid
+    try:
+        if time.time() - marker.stat().st_mtime <= MARKER_MAX_AGE:
+            return marker.is_file()
+        marker.unlink()
+    except OSError:
+        pass
+    return False
+
+
 def claim(sid):
     marker = _marker_dir() / sid
     taken = marker.with_name("%s.%d.claim" % (sid, os.getpid()))
@@ -202,13 +239,13 @@ def gate(adapter, event):
     """Return the deny reason for this PreToolUse call, or None to stay silent."""
     if adapter not in ("claude", "codex") or not isinstance(event, dict) or _is_subagent(event):
         return None
-    if adapter == "codex" and (event.get("agent_type") is not None or event.get("review_only") is True):
+    if adapter == "codex" and ("agent_type" in event or event.get("review_only") is True):
         return None
     name = event.get("tool_name")
     if not isinstance(name, str) or _is_launch(adapter, name):
         return None
     sid = _session(event)
-    if sid is None or not (_marker_dir() / sid).is_file():
+    if sid is None or not _live_marker(sid):
         return None
     tool_input = event.get("tool_input")
     skill = _skill(adapter)

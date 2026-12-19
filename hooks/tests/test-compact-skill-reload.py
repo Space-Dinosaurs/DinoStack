@@ -73,8 +73,8 @@ def payload(adapter, repo, **extra):
 
 
 def base(adapter):
-    return ("DINOSTACK COMPACT RELOAD: the conversation was just compacted, which cut the DinoStack skill "
-            "text from context. Make your next tool call " + INSTRUCTIONS[adapter]
+    return ("DINOSTACK COMPACT RELOAD: the conversation was just compacted. "
+            "Make your next tool call " + INSTRUCTIONS[adapter]
             + ", on its own, then continue the task.")
 
 
@@ -240,6 +240,14 @@ try:
         check(adapter + ": AE_COMPACT_RELOAD_DISABLE silences the compact branch",
               rc == 0 and out == "" and not os.path.exists(marker()))
 
+    for adapter in ("claude", "codex"):
+        armed = arm(adapter, active)
+        hour_ago = time.time() - 3700
+        os.utime(marker(), (hour_ago, hour_ago))
+        rc, out = run(adapter, tool(adapter, active, "Bash", {"command": "ls"}))
+        check(adapter + ": a marker older than an hour is ignored and removed",
+              armed and rc == 0 and out == "" and not os.path.exists(marker()))
+
     fires = os.path.join(active, ".agentic", ".enforcement-fires.jsonl")
     rows = []
     if os.path.isfile(fires):
@@ -274,6 +282,7 @@ try:
         gated("codex: dinostack-codex-" + sibling + " cd form", "codex", active, "exec_command",
               {"cmd": "cd " + other + " && cat SKILL.md"})
     kept("codex: agent_type set", "codex", active, "exec_command", {"cmd": "ls"}, agent_type="engineer")
+    kept("codex: agent_type present as null", "codex", active, "exec_command", {"cmd": "ls"}, agent_type=None)
     kept("codex: review_only true", "codex", active, "exec_command", {"cmd": "ls"}, review_only=True)
     for name in ("spawn_agent", "collaborationspawn_agent"):
         kept("codex: agent launch " + name, "codex", active, name, {"message": "x"})

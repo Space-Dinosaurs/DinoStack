@@ -18,10 +18,11 @@
 #               session-start-wrap.sh remains
 #          C5 - the registered SessionStart command emits the reload for a
 #               compact payload and nothing for a startup payload; under
-#               /bin/sh and dash (when present) the PreToolUse command exits 0
-#               on every path, is silent for another session's call while a
-#               marker exists, denies the marked session's next call once,
-#               then stays silent, including with no marker directory
+#               /bin/sh, dash and zsh (each when present; zsh required under
+#               CI) the PreToolUse command exits 0 on every path, is silent
+#               for another session's call while a marker exists, denies the
+#               marked session's next call once, then stays silent with an
+#               empty marker directory and with none
 #
 # Public API: ./bin/tests/test_install_compact_skill_reload.sh
 #             Exits 0 on all pass, 1 on any failure.
@@ -196,7 +197,7 @@ check_gate() {
   [[ -z "$out" && -f "$markers/$sid" ]] || failed="$failed other-session:$out"
   _run_gate "$sid" "deny"
   [[ "$out" == *'"permissionDecision": "deny"'* && ! -e "$markers/$sid" ]] || failed="$failed deny:$out"
-  _run_gate "$sid" "after deny"
+  _run_gate "$sid" "after deny, empty marker dir"
   [[ -z "$out" ]] || failed="$failed after-deny:$out"
   rm -rf "$markers"
   _run_gate "$sid" "no marker dir"
@@ -247,6 +248,14 @@ case_c1_c2_c5() {
   if command -v dash > /dev/null 2>&1; then
     EXPECTED_PASS=$((EXPECTED_PASS + 1))
     check_gate "C5 (dash)" dash "$(command_for "$settings" PreToolUse)" "$home" "$repo"
+  fi
+  if command -v zsh > /dev/null 2>&1; then
+    EXPECTED_PASS=$((EXPECTED_PASS + 1))
+    check_gate "C5 (zsh)" zsh "$(command_for "$settings" PreToolUse)" "$home" "$repo"
+  elif [[ -n "${CI:-}" ]]; then
+    _fail "C5: zsh absent on PATH in CI - the zsh gate run cannot be skipped here"
+  else
+    echo "SKIP: zsh not found on PATH - skipping the C5 zsh gate run"
   fi
 }
 

@@ -1272,10 +1272,11 @@ upsert_hook(
 
 # Post-compaction skill-load gate. POSIX sh (Claude Code runs hooks under
 # `sh -c`); Python starts only when a pending marker is named in the payload.
+# Lists the directory with ls, not a glob: an empty-dir glob aborts under zsh.
 COMPACT_SKILL_GATE_CMD = (
     'd="$HOME/.agentic/compact-reload"; '
     f'[ -d "$d" ] && [ -f {hooks_root}/hooks/compact-skill-reload.py ] || exit 0; '
-    'p=$(cat); for f in "$d"/*; do [ -f "$f" ] || continue; n=${f##*/}; '
+    'p=$(cat); for n in $(ls "$d"); do [ -f "$d/$n" ] || continue; '
     'case $n in *.*) continue;; esac; '
     f'case $p in *"$n"*) printf \'%s\' "$p" | python3 {hooks_root}/hooks/compact-skill-reload.py claude; exit 0;; esac; '
     'done; exit 0'

@@ -196,7 +196,8 @@ installed separately:
   session to reload the DinoStack skill. On Claude Code and Codex it also
   writes an empty marker `~/.agentic/compact-reload/<session_id>` and denies
   the main session's first tool call that is not the skill load, once; agent
-  launches are never denied. Markers older than 7 days are pruned. Silent in
+  launches are never denied. A marker older than an hour is ignored and
+  removed; markers older than 7 days are pruned. Silent in
   subagents, in inactive projects, with `AE_COMPACT_RELOAD_DISABLE=1` and on
   any error.
 - [`cache-keepalive.py`](../hooks/cache-keepalive.py)
