@@ -277,6 +277,34 @@ def test_skeptic_agent_delegates_by_reference() -> None:
     )
 
 
+def test_elevated_plan_supplies_rubric_before_review() -> None:
+    architect = _read(SKEPTIC_AGENT.with_name("architect.md"))
+    template = architect.split("## Output format", 1)[1].split("## Rules", 1)[0]
+    assert "### Outcome rubric [MECHANICAL, cap: 6 items]" in template
+    slot = template.split("### Outcome rubric", 1)[1].split("\n### ", 1)[0]
+    assert "confirmed Brief rubric" in slot and "content/references/planning-artifacts.md" in slot
+    check = architect.split("**Pre-return self-check.**", 1)[1].splitlines()[0]
+    assert re.search(r"Elevated.*nonempty.*rubric.*verification_type", check)
+
+
+def test_elevated_handoff_without_a_plan() -> None:
+    planning = _read(REPO_ROOT / "content/sections/03-planning-artifacts.md")
+    assert re.search(r"Every Elevated unit.*rubric before its first review", planning)
+    assert re.search(r"Without an architect plan,.*typed rubric inline.*engineer and Skeptic", planning)
+
+
+def test_elevated_review_checks_presence_before_grading() -> None:
+    step = _read(SKEPTIC_AGENT).split("\n3.5. ", 1)[1].split("\n3.6. ", 1)[0]
+    assert "every Elevated unit" in step.splitlines()[0]
+    assert "Skip for Trivial or Low" in step and "inline acceptance text" in step
+    assert re.search(r"absent or empty.*\*\*Critical\*\*", step)
+    assert re.search(r"verification_type.*missing or invalid type is \*\*Major\*\*", step)
+    assert re.search(r"plan review.*named gate", step)
+    assert re.search(r"implementation review.*judgment line independently", step)
+    assert "verify the named gate ran and passed" in step
+    assert re.search(r"unmet criterion.*did not run.*\*\*Major\*\*", step)
+
+
 def test_every_spawn_template_site_carries_the_block() -> None:
     """Every enumerated Skeptic-spawn-constructing command file must contain
     the '## Global-context inputs' heading (the literal text a filled-in
