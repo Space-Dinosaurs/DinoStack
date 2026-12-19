@@ -383,7 +383,7 @@ summary:
   and a `.agentic/`-scoped write would be sealed inside the throwaway
   worktree and never seen again; `/tmp/` is host-level and shared across
   worktree checkouts) via a Bash heredoc and returns only a small, fully
-  enum/cap-tagged pointer JSON object (`result`, `criteria[]`,
+  enum/cap-tagged pointer JSON object (`result`, `tested_revision`, `criteria[]`,
   `blocking_count`, `blocking_issues[]`, `server_status`, `auth`,
   `screenshot_evidence_json_path`, `report_path`, `notes`,
   `provenance_check`, `provenance_check_note`).
