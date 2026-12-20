@@ -4,6 +4,7 @@
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -25,7 +26,7 @@ def exercise(home):
     for target, files in (
         (source, ("bin/ds-status", "bin/ds-codex-dispatch", ".codex/AGENTS.md", "content/SKILL.md")),
         (snapshot, ("hooks/skill-auto-load-check.sh", "hooks/session_refresh.py", "hooks/lib/refresh_probe.py",
-                    "hooks/memory_discovery.py",
+                    "hooks/lib/cache_keepalive.py", "hooks/lib/loop_guard.py", "hooks/memory_discovery.py",
                     "hooks/codex_continuation.py", ".codex/hooks/continuation-submit.sh", ".codex/hooks/continuation-stop.sh")),
     ):
         for file in files:
@@ -121,13 +122,24 @@ def exercise(home):
         changed = initial.replace("old", "private replacement")
         skill.write_text(changed)
         full.write_text(changed)
+        fourth_prompt = "hello"
+        if adapter == "claude":
+            guard = runpy.run_path(str(snapshot / "hooks/lib/loop_guard.py"))
+            notifications = (*guard["PING_PROMPTS"], guard["MARKER"] + " unknown",
+                             "  <task-notification>done</task-notification>", "<agent-message sender='worker'>",
+                             "[SYSTEM NOTIFICATION]", "<system-reminder>", "<command-name>")
+            for prompt in notifications:
+                assert not isinstance(hook(adapter, prompt, session_id="third"), dict), prompt
+                hook(adapter, prompt, session_id="background")
+            assert not list((claude / "dinostack-refresh").glob(f"*-{b'background'.hex()}.json"))
+            fourth_prompt = '[Question] Please explain "<task-notification>" and ' + guard["PING_PROMPT"]
         for field in ("agent_id", "parent_session_id", "parent_id", "subagent_id"):
             assert not hook(adapter, "hello", session_id="third", **{field: "worker"})
         (project / "AGENTS.md").write_text("agentic-engineering: opt-out\n")
         assert not hook(adapter, "hello", session_id="third")
         (project / "AGENTS.md").unlink()
-        for session in ("third", "fourth"):
-            update = context(hook(adapter, "hello", session_id=session))
+        for session, prompt in (("third", "hello"), ("fourth", fourth_prompt)):
+            update = context(hook(adapter, prompt, session_id=session))
             assert update.count("4-8") == 1 and str(skill) in update and str(full) not in update, update
             assert "private replacement" not in update and "workers" in update and "then stop" not in update
             assert not hook(adapter, "hello", session_id=session)

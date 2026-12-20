@@ -78,7 +78,7 @@ module-group map.
 
 | File | Role |
 |---|---|
-| `lib/refresh_probe.py` | Compare installed file metadata with a private per-session cache. Defer activation and section comparison until metadata changes or the session has no baseline. |
+| `lib/refresh_probe.py` | Compare installed file metadata with a private per-session cache. Claude keepalives and harness notifications leave the baseline untouched. Defer activation and section comparison until metadata changes or the session has no baseline. |
 | `lib/capture-gap.js` | Detect learning-worthy sessions with no captured learning; used by `post-tool-use-capture-nudge.js` and `stop-context.js`. |
 | `lib/spawn-events.js` | DS-246: `spawnEventsPath(cwd)` puts hook spawn rows in the PRIMARY checkout's `.agentic/events.jsonl`, so a worktree-isolated stop is not lost with its worktree; `readSessionEventsRaw(cwd, sessionId)` merges this session's primary-root spawn rows into the cwd-root file for readers whose own writes stay at the cwd root; `streamLines()` is the shared chunked line reader; `requestedTierOf()` (with `agentDefaultModel()` for the role-default source) and `tierOfModel()` give the spawn rows' `requested_tier`/`requested_tier_source` and `resolved_tier`. Used by both spawn-emit hooks, `stop-context.js`, `lib/capture-gap.js` and `lib/active-ticket.js`. |
 | `lib/active-ticket.js` | DS-246: `resolveActiveTicket()` gives every hook spawn row a `task_id` - active `batch-state.json` ticket, else the session's newest `/ds-implement-ticket` invocation (slash tag or Skill tool_use) unless a veto or expiry guard marks it stale after a plain-text ticket switch, else none with a note. Incremental transcript scan cached in `.agentic/.ticket-scan-<session>.json`. Used by both spawn-emit hooks. |

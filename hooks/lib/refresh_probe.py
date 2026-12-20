@@ -63,6 +63,12 @@ def probe(adapter, event, manual=None):
             return ""
     if cached(path).get("stamps") == stamps(files):
         return ""
+    if adapter == "claude" and prompt.lstrip().startswith(("[", "<")):
+        from lib.cache_keepalive import LG, NON_OPERATOR_PREFIXES
+
+        # A scheduled turn can be blocked before the model sees the reread request.
+        if prompt.lstrip().startswith((LG.MARKER, *NON_OPERATOR_PREFIXES, *LG._HARNESS_INJECTED_MARKERS)):
+            return ""
     from session_refresh import changed_sections
 
     return changed_sections(adapter, cwd, path, files, manual)

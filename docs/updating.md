@@ -18,7 +18,9 @@ First time? `ds-update` installs itself to `~/.local/bin/` on your next `./updat
 
 Run `ds-update` once to install the hooks. If you already pulled the change, run `ds-doctor --fix` to sync the local hook snapshot. If your adapter lacks its prompt hook, rerun its installer.
 
-In an active Claude Code or Codex conversation, the first ordinary prompt quietly records a baseline of installed guidance. Each later prompt checks file metadata. When guidance changes, the hook asks the assistant to reread only the changed sections and handle your request as usual. This catches updates such as revised planning rules without interrupting running workers. It works with automatic skill reminders or the Codex continuation guard off.
+In an active Claude Code or Codex conversation, the first ordinary prompt quietly records a baseline of installed guidance. When file metadata stays unchanged, later prompts skip activation and content checks for refresh. Inactive projects without a baseline recheck activation on each ordinary prompt.
+
+When guidance changes, the hook asks the assistant to reread only the changed sections and handle your request without interrupting running workers. Claude keepalives and background notifications leave the update pending for your next prompt. This works with automatic skill reminders or the Codex continuation guard off.
 
 The check covers the installed skill and methodology, plus Codex's required rule files. Commands, roles and references still load on demand. Each profile keeps file metadata and section fingerprints in `dinostack-refresh/` per installation and session. A missing or damaged record starts a new baseline. The record tracks requests for rereads and cannot confirm what the assistant read.
 
