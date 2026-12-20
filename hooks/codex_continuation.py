@@ -10,7 +10,6 @@ Performance: Constant-size state reads, atomic replacement and bounded cleanup.
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import hashlib
 import json
@@ -18,7 +17,6 @@ import os
 import re
 import stat
 import sys
-import tempfile
 import time
 from itertools import islice
 from pathlib import Path
@@ -114,6 +112,8 @@ def _lock(path, create=False):
 
 
 def _save(path, state):
+    import tempfile
+
     with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as out:
         try:
             json.dump(state, out)
@@ -391,6 +391,24 @@ def hook(action, event):
             response = refresh("codex", event)
             if response is not None:
                 return response
+    try:
+        result = _continuation(action, event)
+    except (*ERRORS, ImportError, IndexError):
+        result = {}
+    if action == "submit":
+        try:
+            from lib.refresh_probe import probe
+
+            update = probe("codex", event)
+            if update:
+                output = result.setdefault("hookSpecificOutput", {"hookEventName": "UserPromptSubmit"})
+                output["additionalContext"] = (output.get("additionalContext", "") + "\n" + update).strip()
+        except Exception:
+            pass
+    return result
+
+
+def _continuation(action, event):
     turn = _digest(event.get("turn_id"))
     root = worktree(event.get("cwd"))
     if not guard_enabled(root):
@@ -444,6 +462,8 @@ def hook(action, event):
 
 
 def cli():
+    import argparse
+
     parser = argparse.ArgumentParser(description="Track counts of unfinished authorized Codex steps.")
     commands = parser.add_subparsers(dest="action", required=True)
     update = commands.add_parser("set")

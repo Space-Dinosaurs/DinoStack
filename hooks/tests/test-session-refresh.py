@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Exercise manual refresh through the installed hook entrypoints."""
+"""Exercise selective and manual refresh through the installed hook entrypoints."""
 
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,7 +25,8 @@ def exercise(home):
     source, snapshot = home / "source", home / "snapshot"
     for target, files in (
         (source, ("bin/ds-status", "bin/ds-codex-dispatch", ".codex/AGENTS.md", "content/SKILL.md")),
-        (snapshot, ("hooks/skill-auto-load-check.sh", "hooks/session_refresh.py", "hooks/memory_discovery.py",
+        (snapshot, ("hooks/skill-auto-load-check.sh", "hooks/session_refresh.py", "hooks/lib/refresh_probe.py",
+                    "hooks/lib/cache_keepalive.py", "hooks/lib/loop_guard.py", "hooks/memory_discovery.py",
                     "hooks/codex_continuation.py", ".codex/hooks/continuation-submit.sh", ".codex/hooks/continuation-stop.sh")),
     ):
         for file in files:
@@ -99,6 +102,107 @@ def exercise(home):
     assert not profile.exists()
     print("PASS: explicit refresh in two sessions, adapter isolation, activation and malformed input")
 
+    def context(result):
+        return result["hookSpecificOutput"]["additionalContext"]
+
+    for adapter, link in skills.items():
+        skill = link / "SKILL.md"
+        full = link / "METHODOLOGY.md"
+        initial = "intro\n## Same\nkeep\n## Same\n~~~md\n## example\n~~~\nold\n## Last\nstable\n"
+        skill.write_text(initial)
+        full.write_text(initial)
+        if adapter == "codex":
+            rules = source / "content/rules"
+            rules.mkdir()
+            (link / "rules").symlink_to(rules)
+            for name in ("code-standards.md", "conventions.md"):
+                (rules / name).write_text("existing rule")
+        for session in ("third", "fourth"):
+            assert not hook(adapter, "hello", session_id=session)
+        changed = initial.replace("old", "private replacement")
+        skill.write_text(changed)
+        full.write_text(changed)
+        fourth_prompt = "hello"
+        if adapter == "claude":
+            guard = runpy.run_path(str(snapshot / "hooks/lib/loop_guard.py"))
+            notifications = (*guard["PING_PROMPTS"], guard["MARKER"] + " unknown",
+                             "  <task-notification>done</task-notification>", "<agent-message sender='worker'>",
+                             "[SYSTEM NOTIFICATION]", "<system-reminder>", "<command-name>")
+            for prompt in notifications:
+                assert not isinstance(hook(adapter, prompt, session_id="third"), dict), prompt
+                hook(adapter, prompt, session_id="background")
+            assert not list((claude / "dinostack-refresh").glob(f"*-{b'background'.hex()}.json"))
+            fourth_prompt = '[Question] Please explain "<task-notification>" and ' + guard["PING_PROMPT"]
+        for field in ("agent_id", "parent_session_id", "parent_id", "subagent_id"):
+            assert not hook(adapter, "hello", session_id="third", **{field: "worker"})
+        (project / "AGENTS.md").write_text("agentic-engineering: opt-out\n")
+        assert not hook(adapter, "hello", session_id="third")
+        (project / "AGENTS.md").unlink()
+        for session, prompt in (("third", "hello"), ("fourth", fourth_prompt)):
+            update = context(hook(adapter, prompt, session_id=session))
+            assert update.count("4-8") == 1 and str(skill) in update and str(full) not in update, update
+            assert "private replacement" not in update and "workers" in update and "then stop" not in update
+            assert not hook(adapter, "hello", session_id=session)
+        skill.write_text(changed)
+        assert not hook(adapter, "hello", session_id="third")
+        skill.write_text(changed.split("## Last")[0])
+        assert "retire" in context(hook(adapter, "hello", session_id="third")).lower()
+        assert check(adapter, session_id="fourth") == skill.read_text()
+        assert not hook(adapter, "hello", session_id="fourth")
+        skill.write_text(initial)
+        with ThreadPoolExecutor(2) as pool:
+            responses = list(pool.map(lambda _: hook(adapter, "hello", session_id="third"), range(2)))
+        assert sum(map(bool, responses)) == 1, responses
+        profile_dir = claude if adapter == "claude" else codex
+        cache = profile_dir / "dinostack-refresh"
+        [record] = cache.glob(f"*-{b'third'.hex()}.json")
+        before = record.read_bytes()
+        assert b"private replacement" not in before and b"hello" not in before
+        assert record.stat().st_mode & 0o077 == cache.stat().st_mode & 0o077 == 0
+        skill.write_text(changed)
+        other = home / f"other-{adapter}"
+        other.mkdir(mode=0o700)
+        if adapter == "codex":
+            (other / "AGENTS.md").symlink_to(source / ".codex/AGENTS.md")
+            shutil.copy(configs[1], other)
+        else:
+            (other / "skills").symlink_to(claude / "skills")
+        key = "CODEX_HOME" if adapter == "codex" else "CLAUDE_CONFIG_DIR"
+        env[key] = str(other)
+        assert not hook(adapter, "hello", session_id="third")
+        assert list((other / "dinostack-refresh").glob("*.json"))
+        env[key] = str(profile_dir)
+        outside = home / f"external-{adapter}"
+        record.rename(outside)
+        record.symlink_to(outside)
+        assert not hook(adapter, "hello", session_id="third")
+        assert record.is_symlink() and outside.read_bytes() == before
+        record.unlink()
+        outside.rename(record)
+        assert "4-8" in context(hook(adapter, "hello", session_id="third", cwd=str(home)))
+        record.write_bytes(b'{"version":')
+        assert not hook(adapter, "hello", session_id="third")
+        assert json.loads(record.read_bytes())["version"] == 1
+        skill.write_text(initial)
+        assert "4-8" in context(hook(adapter, "hello", session_id="third"))
+        if adapter == "claude":
+            skill.write_text(changed)
+            combined = context(hook(adapter, "review code", session_id="third"))
+            assert "SKILL CHECK" in combined and "4-8" in combined
+            configs[0].write_text('{"skill_auto_load":false}')
+            skill.write_text(initial)
+            assert "4-8" in context(hook(adapter, "hello", session_id="third"))
+            configs[0].write_text('{"skill_auto_load":true}')
+        else:
+            rule = link / "rules/code-standards.md"
+            rule.unlink()
+            rule.symlink_to(project / "POLICY.md")
+            assert not hook(adapter, "hello", session_id="third")
+            rule.unlink()
+            rule.write_text("new rule")
+            assert str(rule) in context(hook(adapter, "hello", session_id="third"))
+    print("PASS: selective automatic refresh, fencing, duplicates, deletions, isolation, concurrent prompts and manual sync")
+
     def cli(*args):
         return json.loads(run([ROOT / "bin/ds-continuation", *args]))
 
@@ -110,7 +214,9 @@ def exercise(home):
     (project / ".agentic/config.json").write_text('{"abdication_guard_enabled": true}')
     assert hook("codex", "yes, update the vision doc then update the app", turn="main")
     cli("set", "--runnable", "2", "--blocked", "1")
-    assert hook("codex", "Please export the latest mix.", turn="export")
+    (skills["codex"] / "SKILL.md").write_text("edited guidance")
+    combined = context(hook("codex", "Please export the latest mix.", turn="export"))
+    assert "ds-continuation" in combined and "Reread" in combined
     cli("set", "--runnable", "1", "--blocked", "0")
     [path] = profile.glob("*.json")
     state = json.loads(path.read_bytes())
@@ -135,6 +241,25 @@ def exercise(home):
     finally:
         slot.unlink(missing_ok=True)
     print("PASS: submit and Stop preserve retry, handoff, inherited counts and pause")
+
+    exercise_interrupted = """
+import json, os, sys
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+from lib.refresh_probe import probe
+event = dict(cwd=os.getcwd(), session_id='third', prompt='hello', hook_event_name='UserPromptSubmit')
+with patch('os.replace', side_effect=OSError):
+    try:
+        probe('claude', event)
+    except OSError:
+        print('interrupted')
+"""
+    [record] = (claude / "dinostack-refresh").glob(f"*-{b'third'.hex()}.json")
+    previous = record.read_bytes()
+    (skills["claude"] / "SKILL.md").write_text("after interruption")
+    assert run(["python3", "-I", "-B", "-c", exercise_interrupted, snapshot / "hooks"]) == "interrupted"
+    assert record.read_bytes() == previous and "Reread" in context(hook("claude", "hello", session_id="third"))
+    print("PASS: a failed cache replacement leaves the prior baseline intact for retry")
 
     (source / "bin/ds-status").write_text("#!/usr/bin/env python3\nopen('stale-resolver-ran', 'w').close()\n")
     for adapter, link in skills.items():

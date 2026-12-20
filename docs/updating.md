@@ -16,9 +16,15 @@ First time? `ds-update` installs itself to `~/.local/bin/` on your next `./updat
 
 ## Refreshing an open session
 
-1. Run `ds-update` once to install the new hooks. If you already pulled the change, run `ds-doctor --fix` to sync the local hook snapshot. If your adapter lacks its prompt hook, rerun its installer.
-2. In each open Claude Code or Codex conversation you want to refresh, send **DinoStack refresh** as the entire message. Capitalization and surrounding whitespace are ignored. This works in active projects even with automatic skill reminders or the Codex continuation guard off.
-3. Look for a brief report of what the assistant actually read and any limitations. Send a separate message when you want to resume work.
+Run `ds-update` once to install the hooks. If you already pulled the change, run `ds-doctor --fix` to sync the local hook snapshot. If your adapter lacks its prompt hook, rerun its installer.
+
+In an active Claude Code or Codex conversation, the first ordinary prompt quietly records a baseline of installed guidance. When file metadata stays unchanged, later prompts skip activation and content checks for refresh. Inactive projects without a baseline recheck activation on each ordinary prompt.
+
+When guidance changes, the hook asks the assistant to reread only the changed sections and handle your request without interrupting running workers. Claude keepalives and background notifications leave the update pending for your next prompt. This works with automatic skill reminders or the Codex continuation guard off.
+
+The check covers the installed skill and methodology, plus Codex's required rule files. Commands, roles and references still load on demand. Each profile keeps file metadata and section fingerprints in `dinostack-refresh/` per installation and session. A missing or damaged record starts a new baseline. The record tracks requests for rereads and cannot confirm what the assistant read.
+
+For updates that predate the baseline or to confirm a full reread, send **DinoStack refresh** as the entire message. Capitalization and surrounding whitespace are ignored. Look for a brief report of what the assistant actually read and any limitations. Send a separate message when you want to resume work.
 
 The prompt asks the assistant to reread installed files from disk. It leaves assignments, approvals, pauses, running workers and other sessions alone. It does not pull updates, change hook registration or reload host settings. Generated adapter files can lag the source tree. A host may still require a restart for new tools or settings.
 
