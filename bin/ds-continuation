@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Purpose: Report runnable and blocked counts for the current Codex directive.
-Public API: set --runnable N --blocked M, done, status.
-Upstream deps: hooks/codex_continuation.py and the active Codex session.
-Downstream consumers: Codex main sessions.
+"""Purpose: Track Codex step counts and save task context for compaction.
+Public API: set --runnable N --blocked M, done, status,
+checkpoint <codex|claude> (JSON stdin), clear-checkpoint <codex|claude>.
+Upstream deps: hooks/codex_continuation.py and hooks/lib/task_checkpoint.py.
+Downstream consumers: Codex and Claude Code main sessions.
 Failure modes: Exit 1 with a bounded reason if state is unavailable, 2 on invalid arguments.
 Performance: One bounded local state transaction.
 """

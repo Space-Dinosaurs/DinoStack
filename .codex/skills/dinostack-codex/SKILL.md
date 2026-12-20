@@ -138,10 +138,15 @@ Performance: standard (static markdown file).
 
 > **IMPORTANT - READ THIS FIRST:** If `skill_auto_load: true` is set in `$AE_SHARED_CONFIG_DIR/agentic-engineering.json`, this skill is configured to auto-load. Read this entire SKILL.md before taking any action on software development tasks. Do not start implementing until you have read the Rules section below.
 
-The Agentic Engineering system defines how to plan, delegate, review, and ship software using a
-structured multi-agent workflow. It covers risk classification, adversarial review, task
-decomposition, and quality gates so that changes are correct, safe, and reviewable. Read the rules
-files on every session and the reference docs on the triggers described in $AE_CORE_SKILL_ROOT/METHODOLOGY.md §Protocol Details (read on trigger).
+Read the rules files every session and references on the triggers in $AE_CORE_SKILL_ROOT/METHODOLOGY.md §Protocol Details.
+
+**Claude Code and Codex main sessions only.** Set `ad=claude` or `ad=codex`. At multi-step start,
+material changes (including pauses) and before yielding unfinished work, send brief JSON via
+quoted heredoc to `"$HOME/.local/bin/ds-continuation" checkpoint "$ad"`. Use string fields
+`status` (active/paused/blocked), `goal`, `progress`, `decisions`, `constraints`, `remaining`.
+Omit secrets and raw messages. Keep main obligations through side work and restore afterward.
+On completion, replacement or cancellation run `"$HOME/.local/bin/ds-continuation" clear-checkpoint "$ad"`.
+If unavailable continue without escalation.
 
 **Early relaxed-advice routing gate.** This gate applies only after activation resolves
 `profile=relaxed` and all four canonical predicates pass. If profile is `default` or `strict`, this

@@ -5,7 +5,45 @@ or side task, keep working on the remaining authorized steps. If a step needs
 approval, finish independent steps while waiting. Pause when asked, when the
 outcome is complete or when every remaining step has a genuine blocker.
 
-## Enable and verify
+## Task recovery after compaction
+
+In Claude Code and Codex, the main agent saves a brief summary during multi-step
+work. The existing compact hook includes it after the skill reload instruction.
+This restores decisions and open obligations that a skill reload alone can lose.
+It adds no hook to ordinary prompts or tool calls. Retire the checkpoint when
+the hosts reliably restore scoped task state. No continuation guard is required.
+
+The following example shows the CLI contract. The agent handles these calls.
+Use `claude` for Claude Code. Each save replaces the entire record.
+
+```sh
+ds-continuation checkpoint codex <<'JSON'
+{"status":"blocked","goal":"Review release","progress":"Local tests passed","decisions":"Use staging","constraints":"Wait for approval","remaining":"Run staging QA"}
+JSON
+# On completion, cancellation or replacement
+ds-continuation clear-checkpoint codex
+```
+
+Use `active`, `paused` or `blocked`. Keep the summary free of secrets, transcripts,
+raw prompts and tool output. Both input and the serialized addition to context
+are bounded at 2 KiB each, including framing and escaping for the latter.
+Invalid replacements discard the previous note when the slot is accessible.
+An inaccessible slot, abrupt interruption or missed milestone can leave stale
+data. Treat every note as prior context only. Reconcile it with the latest
+instructions and live work before acting. It cannot grant permission, lift
+a pause or prove that a model followed instructions.
+
+Each private file under `/tmp/dinostack-checkpoint-<uid>/` is keyed by adapter,
+profile, Git worktree and session. Codex uses `CODEX_THREAD_ID` or
+`CODEX_SESSION_ID`. Claude Code uses `CLAUDE_CODE_SESSION_ID`. Records expire
+after 24 hours and later writes clean up expired files on a best-effort basis.
+With the Codex guard enabled, a matching active turn receipt is required.
+Completion, a hold or a new turn suppresses the old note. Without a receipt
+mechanism, recovery can only match the session. Missing IDs, unavailable
+storage or an invalid record leave normal skill reload in place.
+`AE_COMPACT_RELOAD_DISABLE=1` disables both features.
+
+## Enable and verify the Codex continuation guard
 
 1. Update DinoStack and run `bash .codex/install.sh` from its checkout for
    the intended Codex profile. Reinstalling refreshes both the snapshot and

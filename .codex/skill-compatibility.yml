@@ -2402,16 +2402,6 @@
       "source_token": "`/ds-status`"
     },
     {
-      "expected_target": "filesystem read",
-      "generated_token": "Read",
-      "kind": "semantic-reference",
-      "occurrence_hash": "08b222ffd64fa47bf7b3b91246aee22208fd3db82f0b570d630ec0c41454e0be",
-      "resolution_mode": "compatibility-preamble",
-      "scope": "codex-harness",
-      "source": "content/SKILL.md",
-      "source_token": "Read"
-    },
-    {
       "expected_target": "bin/ds-memory-capture",
       "generated_token": "$AE_REPO_DIR/bin/ds-memory-capture",
       "kind": "operational",
@@ -2420,16 +2410,6 @@
       "scope": "canonical-source",
       "source": "content/SKILL.md",
       "source_token": "bin/ds-memory-capture"
-    },
-    {
-      "expected_target": "METHODOLOGY.md",
-      "generated_token": "$AE_CORE_SKILL_ROOT/METHODOLOGY.md",
-      "kind": "operational",
-      "occurrence_hash": "1375ce3a25f37e2e37ab014fc0ecd619cff212cb684f9fde9c195f3727e3c8de",
-      "resolution_mode": "mapped-resource",
-      "scope": "canonical-source",
-      "source": "content/SKILL.md",
-      "source_token": "METHODOLOGY.md"
     },
     {
       "expected_target": "METHODOLOGY.md",
@@ -2452,6 +2432,16 @@
       "source_token": "/ds-brief"
     },
     {
+      "expected_target": "METHODOLOGY.md",
+      "generated_token": "$AE_CORE_SKILL_ROOT/METHODOLOGY.md",
+      "kind": "operational",
+      "occurrence_hash": "3f8e39f6b9c5f04a1ea7fa3a7eb0308023b171ed5f6a693689f70920f59a2c6f",
+      "resolution_mode": "mapped-resource",
+      "scope": "canonical-source",
+      "source": "content/SKILL.md",
+      "source_token": "METHODOLOGY.md"
+    },
+    {
       "expected_target": "hooks/lib/memory-shard.js",
       "generated_token": "$AE_REPO_DIR/hooks/lib/memory-shard.js",
       "kind": "operational",
@@ -2460,6 +2450,16 @@
       "scope": "canonical-source",
       "source": "content/SKILL.md",
       "source_token": "hooks/lib/memory-shard.js"
+    },
+    {
+      "expected_target": "filesystem read",
+      "generated_token": "Read",
+      "kind": "semantic-reference",
+      "occurrence_hash": "4961c0be8dc52122f40de12eed577049e9114f5285c9d76faabebf2250525a4d",
+      "resolution_mode": "compatibility-preamble",
+      "scope": "codex-harness",
+      "source": "content/SKILL.md",
+      "source_token": "Read"
     },
     {
       "expected_target": "content/sections/04-risk-classification.md",

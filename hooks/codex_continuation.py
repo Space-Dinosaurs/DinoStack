@@ -464,14 +464,25 @@ def _continuation(action, event):
 def cli():
     import argparse
 
-    parser = argparse.ArgumentParser(description="Track counts of unfinished authorized Codex steps.")
+    parser = argparse.ArgumentParser(description="Track Codex steps or save task context for compaction.")
     commands = parser.add_subparsers(dest="action", required=True)
     update = commands.add_parser("set")
     for name in ("runnable", "blocked"):
         update.add_argument("--" + name, type=int, required=True, choices=range(1001), metavar="N")
     commands.add_parser("status")
     commands.add_parser("done")
+    for action in ("checkpoint", "clear-checkpoint"):
+        commands.add_parser(action).add_argument("adapter", choices=("codex", "claude"))
     args = parser.parse_args()
+    if args.action in ("checkpoint", "clear-checkpoint"):
+        try:
+            from lib.task_checkpoint import update_checkpoint
+
+            result = update_checkpoint(args.adapter, clear=args.action == "clear-checkpoint")
+        except (*ERRORS, ImportError):
+            result = "unavailable"
+        print(json.dumps({"status": result}))
+        return int(result == "unavailable")
     reason = "worktree-unavailable"
     try:
         root = worktree(os.getcwd())
