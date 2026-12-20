@@ -192,9 +192,10 @@ installed separately:
 - [`compact-skill-reload.py`](../hooks/compact-skill-reload.py)
   - Runs after a compaction (Claude Code and Codex SessionStart with source
   `compact`, Pi `session_compact`) and on PreToolUse (Claude Code and Codex).
-  After a compaction in an active project, adds one line telling the main
+  After a compaction in an active project, tells the main
   session to reload the DinoStack skill. On Claude Code and Codex it also
-  writes an empty marker `~/.agentic/compact-reload/<session_id>` and denies
+  includes the matching [task checkpoint](codex-continuation.md#task-recovery-after-compaction)
+  if available, writes an empty marker `~/.agentic/compact-reload/<session_id>` and denies
   the main session's first tool call that is not the skill load, once; agent
   launches are never denied. A marker older than an hour is ignored and
   removed; markers older than 7 days are pruned. Silent in

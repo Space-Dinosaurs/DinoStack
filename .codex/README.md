@@ -110,6 +110,8 @@ After a root-session compaction in an active project, the SessionStart `compact`
 tells Codex to read the installed `dinostack-codex` `SKILL.md` again, and the PreToolUse
 hook denies the first other root-session tool call once. Agent launches are never denied.
 Trust the new PreToolUse hook in `/hooks` after re-installing.
+The reload includes a [task checkpoint](../docs/codex-continuation.md#task-recovery-after-compaction)
+when the main agent saved one for the matching session.
 
 ### Worker launches and edits
 

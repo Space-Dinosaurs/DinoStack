@@ -3,8 +3,10 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -67,6 +69,204 @@ def cli(*args):
 
 def track(runnable=1, blocked=0):
     return cli("set", "--runnable", str(runnable), "--blocked", str(blocked))
+
+
+NOTE = dict(status="active", goal="Audit", progress="Draft ready", decisions="Use local data",
+            constraints="No upload", remaining="Run QA")
+
+
+def checkpoint_slot(profile, adapter):
+    scope = b"\0".join((adapter.encode(), os.fsencode(profile.resolve()), os.fsencode(os.getcwd()), b"test-session"))
+    return Path("/tmp") / f"dinostack-checkpoint-{os.getuid()}" / (hashlib.sha256(scope).hexdigest() + ".json")
+
+
+@pytest.fixture
+def recovery(project, monkeypatch):
+    for key in ("CLAUDE_CONFIG_DIR", "AE_COMPACT_RELOAD_DISABLE"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "test-session")
+    for skill in (".agents/skills/dinostack-codex", ".claude/skills/dinostack"):
+        directory = Path.home() / skill
+        directory.mkdir(parents=True)
+        (directory / "SKILL.md").touch()
+    slots = [checkpoint_slot(project.parent, "codex"), checkpoint_slot(Path.home() / ".claude", "claude"),
+             checkpoint_slot(Path.home() / "redirected", "claude")]
+    yield project
+    for slot in slots:
+        slot.unlink(missing_ok=True)
+
+
+def checkpoint(adapter="codex", note=NOTE, ok=True):
+    raw = note if isinstance(note, str) else json.dumps(note)
+    result = subprocess.run([CLI, "checkpoint", adapter], input=raw, text=True, capture_output=True, timeout=5)
+    assert result.returncode == (0 if ok else 1), result
+    assert result.stderr == "" and "Audit" not in result.stdout
+    assert json.loads(result.stdout)["status"] == ("saved" if ok else "unavailable")
+
+
+def compact(adapter="codex", **changes):
+    payload = dict(session_id="test-session", hook_event_name="SessionStart", source="compact", cwd=os.getcwd())
+    payload.update(changes)
+    result = subprocess.run([sys.executable, ROOT / "hooks/compact-skill-reload.py", adapter],
+                            input=json.dumps(payload), text=True, capture_output=True, check=True, timeout=5)
+    assert result.stderr == ""
+    if not result.stdout:
+        return ""
+    return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+
+
+@pytest.mark.parametrize("adapter", ["codex", "claude"])
+def test_checkpoint_repeated_compact_and_scope(recovery, adapter, monkeypatch):
+    Path(".agentic/config.json").unlink()
+    baseline = compact(adapter)
+    assert baseline.startswith("DINOSTACK COMPACT RELOAD")
+    checkpoint(adapter)
+    for _ in range(2):
+        text = compact(adapter)
+        assert text.startswith(baseline) and all(value in text for value in NOTE.values())
+        assert "prior" in text.lower() and len(json.dumps(text[len(baseline):])) <= 2048
+    assert "Audit" not in compact("claude" if adapter == "codex" else "codex")
+    assert compact(adapter, session_id="other-session") == baseline
+    assert compact(adapter, parent_session_id="parent") == ""
+    assert compact(adapter, source="startup") == ""
+    other = Path.home() / "other"
+    subprocess.run(["git", "init", "-q", other], check=True)
+    assert compact(adapter, cwd=str(other)) == baseline
+    with monkeypatch.context() as env:
+        env.setenv("AGENTIC_CONFIG_DIR", str(other))
+        assert "Audit" not in compact(adapter)
+    checkpoint(adapter, dict(NOTE, status="paused", goal="Replacement"))
+    text = compact(adapter)
+    assert "paused" in text and "Replacement" in text and "Audit" not in text
+    cli("clear-checkpoint", adapter)
+    assert compact(adapter) == baseline
+
+
+def test_guarded_checkpoint(recovery):
+    baseline = compact()
+    checkpoint(ok=False)
+    submit()
+    track(1, 1)
+    checkpoint()
+    assert "Audit" in compact()
+    assert compact(turn_id="wrong-turn") == baseline
+    Path(".agentic/config.json").write_text("{}")
+    assert compact() == baseline
+    Path(".agentic/config.json").write_text('{"abdication_guard_enabled":true}')
+    cli("done")
+    assert compact() == baseline
+    checkpoint(ok=False)
+    assert stop() == {}
+    assert compact() == baseline
+
+
+@pytest.mark.parametrize("prompt", ["Pause.", "Cancel that.", "Before continuing, update the tool.",
+                                    "Instead, fix the install."])
+def test_checkpoint_turn_change(recovery, prompt):
+    submit()
+    track(2, 1)
+    checkpoint()
+    assert "Audit" in compact()
+    submit(prompt, turn_id="changed")
+    assert "Audit" not in compact()
+    if prompt.startswith("Before"):
+        checkpoint(note=dict(NOTE, remaining="Side work then QA"))
+        assert "Side work then QA" in compact()
+    if prompt in ("Pause.", "Cancel that."):
+        checkpoint(ok=False)
+
+
+def test_checkpoint_input_and_disabled(recovery, monkeypatch):
+    submit()
+    baseline = compact()
+    for value in [dict(NOTE, progress="Z"*5000), dict(NOTE, decisions="🦕"*250),
+                  dict(NOTE, status="approved"), dict(NOTE, execute=True), dict(NOTE, goal=None),
+                  '{"status":"active",' + json.dumps(NOTE)[1:]]:
+        checkpoint()
+        checkpoint(note=value, ok=False)
+        assert compact() == baseline
+    monkeypatch.setenv("AE_COMPACT_RELOAD_DISABLE", "1")
+    checkpoint(ok=False)
+    assert compact() == ""
+
+
+def test_checkpoint_missing_helper_and_guard_preserved(recovery):
+    submit()
+    baseline = compact()
+    checkpoint()
+    dest = Path.home() / "old"
+    dest.mkdir()
+    for name in ("compact-skill-reload.py", "memory_discovery.py"):
+        shutil.copy(ROOT / "hooks" / name, dest)
+    event = dict(session_id="test-session", hook_event_name="SessionStart", source="compact", cwd=os.getcwd())
+    marker = Path.home() / ".agentic/compact-reload/test-session"
+    marker.unlink()
+    out = subprocess.check_output([sys.executable, dest / "compact-skill-reload.py", "codex"],
+                                  input=json.dumps(event), text=True)
+    assert json.loads(out)["hookSpecificOutput"]["additionalContext"] == baseline
+    assert marker.is_file()
+    assert "Audit" in compact()
+    event.update(hook_event_name="PreToolUse", tool_name="Bash", tool_input={"command": "date"})
+    cmd = [sys.executable, ROOT / "hooks/compact-skill-reload.py", "codex"]
+    out = subprocess.check_output(cmd, input=json.dumps(event), text=True)
+    assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "Audit" not in out
+    assert not subprocess.check_output(cmd, input=json.dumps(event), text=True)
+
+
+def test_checkpoint_missing_session_and_guard(recovery, monkeypatch):
+    submit()
+    baseline = compact()
+    checkpoint()
+    assert compact(review_only=True) == baseline
+    assert compact(agent_type="worker") == baseline
+    monkeypatch.delenv("CODEX_THREAD_ID")
+    checkpoint(ok=False)
+    next(recovery.glob("*.json")).unlink()
+    assert compact() == baseline
+
+
+def test_checkpoint_redirected_claude(recovery, monkeypatch):
+    profile = Path.home() / "redirected"
+    (profile / "skills/dinostack").mkdir(parents=True)
+    (profile / "skills/dinostack/SKILL.md").touch()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(profile))
+    (profile / "agentic-engineering.json").write_text('{"mode":"opt-in"}')
+    checkpoint("claude", ok=False)
+    Path("AGENTS.md").write_text("agentic-engineering: opt-in")
+    checkpoint("claude")
+    assert "Audit" in compact("claude")
+    Path("AGENTS.md").unlink()
+    assert "Audit" not in compact("claude")
+
+
+def test_checkpoint_private_state(recovery):
+    submit()
+    baseline = compact()
+    checkpoint()
+    slot = checkpoint_slot(recovery.parent, "codex")
+    assert slot.stat().st_mode & 0o777 == 0o600
+    assert slot.parent.stat().st_mode & 0o777 == 0o700
+    raw = slot.read_text()
+    assert "test-session" not in raw and "private-checks" not in raw
+    data = json.loads(raw)
+    for corrupt in [dict(data, saved=int(time.time())-86401), dict(data, saved=int(time.time())+500),
+                    dict(data, version=2), dict(data, key="wrong"), dict(data, extra=True)]:
+        slot.write_text(json.dumps(corrupt))
+        assert compact() == baseline
+    slot.write_text(raw)
+    slot.chmod(0o644)
+    assert compact() == baseline
+    target = Path("saved").resolve()
+    target.write_text(raw)
+    target.chmod(0o600)
+    slot.unlink()
+    slot.symlink_to(target)
+    try:
+        assert compact() == baseline
+        checkpoint(ok=False)
+    finally:
+        slot.unlink()
 
 
 @pytest.mark.parametrize(

@@ -55,6 +55,7 @@ Behavior:
     When claude or codex print and `session_id` matches SESSION_ID, it also
     writes the empty marker ~/.agentic/compact-reload/<session_id>, after
     pruning entries older than PRUNE_SECONDS (never this session's marker).
+    Claude and Codex append the scoped milestone when available.
 
     PreToolUse branch (claude, codex). Silent, marker left in place, when a
     subagent key is set; on codex when `agent_type` is present or `review_only`
@@ -155,7 +156,7 @@ def _is_subagent(event):
     return any(event.get(key) is not None for key in SUBAGENT_KEYS)
 
 
-def reload_text(adapter, event):
+def reload_context(adapter, event):
     if adapter not in ("claude", "codex", "pi") or not isinstance(event, dict):
         return None
     if _is_subagent(event):
@@ -169,13 +170,13 @@ def reload_text(adapter, event):
     try:
         root = worktree(cwd)
     except ERRORS:
-        root = Path(cwd)
-    if not _active(root, adapter):
+        root = None
+    if not _active(root or Path(cwd), adapter):
         return None
     skill = _skill(adapter)
     if not skill.is_file():
         return None
-    return BASE.format(i=_instruction(adapter, skill))
+    return BASE.format(i=_instruction(adapter, skill)), root
 
 
 def write_marker(sid):
@@ -315,15 +316,24 @@ def main():
             sys.stdout.flush()
             _log_deny(event, reason)
         return
-    text = reload_text(adapter, event)
-    if not text:
+    context = reload_context(adapter, event)
+    if not context:
         return
+    text, root = context
     if adapter == "pi":
         print(text)
         return
     sid = _session(event)
     if sid:
         write_marker(sid)
+    if sid and root and event.get("cwd"):
+        try:
+            from lib.task_checkpoint import recover
+
+            text += recover(adapter, event, root)
+        except Exception:
+            # Optional task recovery must never suppress the skill reload.
+            pass
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
 
 
