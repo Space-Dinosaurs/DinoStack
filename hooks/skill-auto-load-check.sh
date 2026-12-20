@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Purpose: Handles explicit Claude session refresh via session_refresh.py.
+# Purpose: Handles Claude guidance refresh via session_refresh.py.
 #          Emits a skill-load instruction to stdout when skill_auto_load is enabled in the
 #          dinostack config AND the current turn's prompt looks like a software-development
 #          request (applicability filter, DS-218 round 3). Called by Claude Code, Codex, and
@@ -23,7 +23,7 @@
 # Upstream deps: Codex uses AGENTIC_CONFIG_DIR > CODEX_HOME > ~/.claude for activation;
 #                Claude/Gemini use ~/.claude. Missing/malformed selected config = silent exit
 #                without fallback to another profile. Best-effort
-#                stdin JSON payload, "prompt" field only, read via a single bounded os.read
+#                stdin JSON payload, including Claude session fields, read via a single bounded os.read
 #                capped at 65536 bytes (never a buffered/looping read - see Failure modes).
 # Downstream consumers: .claude/install.sh (UserPromptSubmit hook), .codex/config/hooks.json
 #                       (UserPromptSubmit hook), .gemini/install.sh (BeforeAgent hook)
@@ -38,14 +38,19 @@
 #                because it is a single os.read syscall, never a buffered read that loops
 #                toward EOF; never blocks the hook chain.
 # Performance: when skill_auto_load is false, Claude checks only immediately available
-#              prompt bytes in the existing config process for explicit refresh. When
+#              prompt bytes in the existing config process for refresh. When
 #              skill_auto_load is true, bounded to ~1s worst case by the select() timeout, then
 #              one non-blocking os.read syscall and two regex searches (the IGNORECASE
 #              keyword pattern, then the case-sensitive ticket-ID pattern, short-circuited
 #              via `or` so the second only runs when the first does not match) - never
 #              proportional to producer behavior.
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+script="${BASH_SOURCE[0]:-$0}"
+if [[ "$script" == /* ]]; then
+  script_dir="${script%/*}"
+else
+  script_dir="$(cd "$(dirname "$script")" && pwd)"
+fi
 adapter="${AE_ADAPTER:-}"
 if [[ -z "$adapter" && "$script_dir" == *"/.codex/hooks" ]]; then
   adapter="codex"
@@ -57,20 +62,30 @@ if [[ "$adapter" == "codex" && -n "${AGENTIC_CONFIG_DIR:-${CODEX_HOME:-}}" ]]; t
   ae_config="${AGENTIC_CONFIG_DIR:-$CODEX_HOME}/agentic-engineering.json"
 fi
 
-manual_refresh="
+refresh_check="
 import json, os, select, sys
-def check_refresh(payload):
+def check_refresh(payload, matched=False):
     prompt = payload.get('prompt')
-    if sys.argv[2] == 'claude' and isinstance(prompt, str) and 'refresh' in prompt.casefold():
+    if sys.argv[2] != 'claude' or not isinstance(prompt, str):
+        return
+    try:
         sys.path.insert(0, sys.argv[3])
-        from session_refresh import refresh
-        response = refresh('claude', payload)
-        if response is not None:
+        if prompt.strip().casefold() == 'dinostack refresh':
+            from session_refresh import refresh
+            response = refresh('claude', payload)
             print(json.dumps(response) if response else 'no_match')
             sys.exit(0)
+        from lib.refresh_probe import probe
+        update = probe('claude', payload)
+        if update:
+            context = (os.environ['SKILL_HINT'] + '\n' if matched else '') + update
+            print(json.dumps(dict(hookSpecificOutput=dict(hookEventName='UserPromptSubmit', additionalContext=context))))
+            sys.exit(0)
+    except Exception:
+        pass
 "
 
-skill_auto_load=$(python3 -I -B -c "$manual_refresh
+skill_auto_load=$(python3 -I -B -S -c "$refresh_check
 try:
     with open(sys.argv[1]) as f:
         val = json.load(f).get('skill_auto_load', False)
@@ -87,7 +102,24 @@ print('true' if val is True else 'false')
 # that conflation is exactly what round 1 and round 2 got wrong (see module manifest).
 content_state="$skill_auto_load"
 if [[ "$skill_auto_load" == "true" ]]; then
-  content_state=$(python3 -I -B -c "$manual_refresh
+  case "$adapter" in
+    gemini)
+      skill_path="$HOME/.gemini/skills/dinostack/SKILL.md"
+      load_instruction="invoke the dinostack skill (activate_skill), or read $skill_path directly if activate_skill is unavailable in this session"
+      ;;
+    codex)
+      skill_path="$HOME/.agents/skills/dinostack-codex/SKILL.md"
+      load_instruction="read $skill_path"
+      ;;
+    *)
+      skill_path="$HOME/.claude/skills/dinostack/SKILL.md"
+      load_instruction="read $skill_path"
+      ;;
+  esac
+  hint="SKILL CHECK [dinostack]: skill_auto_load=true.
+Before responding to any software development request, $load_instruction.
+Do not implement directly - follow the delegation and risk classification protocol in that file."
+  content_state=$(SKILL_HINT="$hint" python3 -I -B -S -c "$refresh_check
 import re
 try:
     ready, _, _ = select.select([sys.stdin], [], [], 1.0)
@@ -106,7 +138,6 @@ try:
         # 'no_match' and silently suppress the banner every turn - round 4 Major 1).
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError('prompt missing, not a string, or empty/whitespace-only')
-        check_refresh(payload)
         pattern = re.compile(
             r'\b(code|edit|debug|test|deploy|architect|refactor|depend|implement|'
             r'ticket|build|script|commit|merge|spawn|agent|plan|git|orchestrat|'
@@ -121,6 +152,7 @@ try:
         # rather than folding into the IGNORECASE pattern above.
         ticket_pattern = re.compile(r'\b[A-Z]{2,6}-\d{2,5}\b')
         matched = bool(pattern.search(prompt)) or bool(ticket_pattern.search(prompt))
+        check_refresh(payload, matched)
         print('match' if matched else 'no_match')
 except Exception:
     print('unknown')
@@ -133,23 +165,7 @@ if [[ "$content_state" == '{'* ]]; then
 fi
 
 if [[ "$skill_auto_load" == "true" && "$content_state" != "no_match" ]]; then
-  case "$adapter" in
-    gemini)
-      skill_path="$HOME/.gemini/skills/dinostack/SKILL.md"
-      load_instruction="invoke the dinostack skill (activate_skill), or read $skill_path directly if activate_skill is unavailable in this session"
-      ;;
-    codex)
-      skill_path="$HOME/.agents/skills/dinostack-codex/SKILL.md"
-      load_instruction="read $skill_path"
-      ;;
-    *)
-      skill_path="$HOME/.claude/skills/dinostack/SKILL.md"
-      load_instruction="read $skill_path"
-      ;;
-  esac
-  echo "SKILL CHECK [dinostack]: skill_auto_load=true."
-  echo "Before responding to any software development request, $load_instruction."
-  echo "Do not implement directly - follow the delegation and risk classification protocol in that file."
+  printf '%s\n' "$hint"
 fi
 
 exit 0

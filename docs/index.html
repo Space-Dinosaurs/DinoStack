@@ -982,7 +982,7 @@
 <!-- ═══ UPDATING: Keep DinoStack current ═══ -->
 <div id="updating" class="section config-layer">
   <div class="section-title"><h2>Updating</h2><h3>Keep DinoStack current with one command.</h3></div>
-  <p class="desc">To refresh an open Claude Code or Codex chat, run <code>ds-update</code> once to sync the hook snapshot. Then send <strong>DinoStack refresh</strong> as the entire message in each chat you choose. Check the report of files read before asking to resume. Host settings and running workers stay unchanged.</p>
+  <p class="desc">Run <code>ds-update</code> once to sync the hook snapshot. The first ordinary prompt in each active Claude Code or Codex chat establishes a baseline. Later prompts request a reread of changed guidance sections automatically. To cover earlier changes or get a full read report, send <strong>DinoStack refresh</strong> as the entire message. Host settings and running workers stay unchanged.</p>
   <p class="desc">If the session lacks the current hook, paste this message into the chat.</p>
   <blockquote>Reread the trusted installed DinoStack skill, rules and applicable workflow references from disk for this conversation only. Preserve the assignment, approvals, pauses and workers. Skip startup actions and updates. Report what you read and any limitations, then stop without resuming work.</blockquote>
   <p class="desc">Run <code>ds-update</code> from any directory, no arguments. It pulls the latest <code>main</code>, rebuilds adapters only when something changed under <code>content/</code>, <code>hooks/</code>, <code>bin/</code>, or the build scripts, resets the version-check cache, and runs <code>ds-doctor --fix</code> to repair drifted symlinks or hooks. No TTY required.</p>
