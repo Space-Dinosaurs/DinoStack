@@ -11,6 +11,7 @@ import time
 from itertools import islice
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import codex_continuation as counts
 from memory_discovery import _active, _config, _file, _project_marker, _unique_object, worktree
 
