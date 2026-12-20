@@ -108,6 +108,71 @@ def test_active_config_and_opt_out(project, monkeypatch):
     assert "SHARED_CANARY" in start(project, "claude")
 
 
+@pytest.mark.parametrize("adapter", ["claude", "codex"])
+def test_activation_precedence(project, adapter, monkeypatch):
+    configure(project, project_corrections={"version": 1, adapter: "required"},
+              memory_discovery={"version": 1, adapter: {"notes": "lookup"}})
+    (project / CORRECTIONS).write_text("SHARED_CANARY")
+    profile = project.parent / "profile"
+    profile.mkdir()
+    monkeypatch.setenv("AGENTIC_CONFIG_DIR", str(profile))
+    global_config = profile / "agentic-engineering.json"
+    global_config.write_text('{"mode":"OPT-IN"}')
+    assert not start(project, adapter)
+    global_config.unlink()
+    (project / "docs").mkdir()
+    rules = project / "docs/AGENTS.md"
+    rules.write_text("agentic-engineering: opt-out\nagentic-engineering: opt-in")
+    claude = project / "CLAUDE.md"
+    claude.write_text("@missing.md\n@./docs/AGENTS.md\n")
+    assert not start(project, adapter)
+    assert not start(project, adapter, "compact")
+    (project / "AGENTS.md").write_text("")
+    assert "SHARED_CANARY" in start(project, adapter)
+    (project / "AGENTS.md").unlink()
+    rules.unlink()
+    outside = project.parent / "external.md"
+    outside.write_text("agentic-engineering: opt-in")
+    rules.symlink_to(outside)
+    assert not start(project, adapter)
+    claude.write_text("@../external.md")
+    assert not start(project, adapter)
+
+
+@pytest.mark.parametrize("adapter", ["claude", "codex"])
+def test_oversized_activation_source(project, adapter):
+    configure(project, project_corrections={"version": 1, adapter: "required"})
+    (project / CORRECTIONS).write_text("SHARED_CANARY")
+    doc = project / "AGENTS.md"
+    cap = 1024 * 1024
+    doc.write_text("agentic-engineering: opt-in\n" + "z" * (cap + 1))
+    text = start(project, adapter)
+    assert "SHARED_CANARY" in text
+    if adapter == "codex":
+        assert "overflow" in text
+        assert f"32768/{doc.stat().st_size}" in report(project)
+    doc.write_text("agentic-engineering: opt-out\n" + "z" * cap)
+    assert not start(project, adapter)
+    partial = "agentic-engineering: opt-in"
+    doc.write_text(" " * (cap - len(partial)) + partial + "valid\nagentic-engineering: opt-out\n")
+    text = start(project, adapter, "compact")
+    assert "activation" in text and "SHARED_CANARY" not in text
+    assert "activation=unknown" in report(project)
+
+
+@pytest.mark.parametrize("adapter", ["claude", "codex"])
+def test_duplicate_consent(project, adapter):
+    (project / CORRECTIONS).write_text("SHARED_CANARY")
+    enabled = f'"project_corrections":{{"version":1,"{adapter}":"required"}}'
+    for pairs in (
+        f'"project_corrections":{{"version":1,"{adapter}":"off","{adapter}":"required"}}',
+        f'"project_corrections":{{"version":1,"{adapter}":"off"}},' + enabled,
+    ):
+        (project / ".agentic/config.json").write_text("{" + pairs + "}")
+        assert "SHARED_CANARY" not in start(project, adapter)
+        assert "invalid-config" in report(project)
+
+
 def test_corrections_are_explicit_and_confined(project):
     path = project / CORRECTIONS
     path.write_text("SHARED_CANARY")

@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from memory_discovery import ERRORS, TooLarge, _active, _file, _optional, _owners
+from memory_discovery import ERRORS, TooLarge, _active, _config, _file, _optional, _owners
 
 CORRECTIONS = ".agentic/corrections.md"
 CAP = 8500
@@ -82,10 +82,14 @@ def _codex(report, root, cwd, directory):
                 uncertain = True
             for name in ("AGENTS.override.md", "AGENTS.md", *fallback):
                 path = str(folder / name)
-                data = _optional(root, path)
-                if not data.strip():
-                    continue
-                size = len(data.encode())
+                try:
+                    data = _optional(root, path)
+                    if not data.strip():
+                        continue
+                    size = len(data.encode())
+                except TooLarge as exc:
+                    size = exc.size
+                    uncertain = True
                 used = min(size, remaining)
                 remaining -= used
                 omitted += size - used
@@ -123,9 +127,7 @@ def _claude(report, root, cwd):
 
 def _corrections(report, root, adapter):
     try:
-        config = json.loads(_optional(root, ".agentic/config.json") or "{}")
-        if not isinstance(config, dict):
-            raise ValueError
+        config = _config(root, ".agentic/config.json")
     except ERRORS:
         report.issue = True
         return "invalid-config"
@@ -164,12 +166,24 @@ def _corrections(report, root, adapter):
 
 
 def inspect_project(root, cwd, adapter, pointer):
-    report = Inspection(context=pointer)
+    report = Inspection()
     directory, origin = profile(adapter)
     report.details.append(f"{adapter} profile={json.dumps(str(directory))} via={origin}")
-    if not directory.is_absolute() or not _active(root, adapter):
-        report.details.append("inactive-or-unresolved")
+    try:
+        active = directory.is_absolute() and _active(root, adapter)
+    except ERRORS as exc:
+        report.issue = True
+        report.details.append("activation=unknown")
+        if isinstance(exc, TooLarge):
+            report.append(
+                "Project activation exceeds the inspection limit. Verify activation and required instructions "
+                "before dependent work. Corrections withheld."
+            )
         return report
+    if not active:
+        report.details.append("activation=inactive")
+        return report
+    report.context = pointer
     try:
         if adapter == "codex":
             _codex(report, root, cwd, directory)

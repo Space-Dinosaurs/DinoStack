@@ -61,10 +61,28 @@ def worktree(cwd):
 
 
 class TooLarge(ValueError):
-    pass
+    def __init__(self, size=None):
+        super().__init__()
+        self.size = size
 
 
-def _file(root, relative, limit=CONFIG_LIMIT):
+def _first_marker(data, limit, size):
+    # Only complete lines can establish activation in a bounded prefix.
+    if len(data) > limit:
+        prefix = data[:limit]
+        prefix = prefix[:max(prefix.rfind(b"\n"), prefix.rfind(b"\r")) + 1]
+    else:
+        prefix = data
+    for line in prefix.decode("utf-8", errors="replace").splitlines():
+        marker = MARKER.fullmatch(line)
+        if marker:
+            return marker.group(1).lower()
+    if len(data) > limit:
+        raise TooLarge(size)
+    return None
+
+
+def _file(root, relative, limit=CONFIG_LIMIT, *, marker_only=False):
     """Walk by descriptor so a link swap cannot redirect an open. Zero = probe."""
     parts = relative.split("/")
     if any(part in ("", ".", "..") for part in parts):
@@ -93,8 +111,10 @@ def _file(root, relative, limit=CONFIG_LIMIT):
         if not limit:
             return
         data = stream.read(limit + 1)
+        if marker_only:
+            return _first_marker(data, limit, info.st_size)
         if len(data) > limit:
-            raise TooLarge
+            raise TooLarge(info.st_size)
         return data.decode("utf-8")
 
 
@@ -105,13 +125,25 @@ def _optional(root, path):
         return ""
 
 
-def _settings(root):
+def _unique_object(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError
+    return obj
+
+
+def _config(root, relative):
     try:
-        config = json.loads(_file(root, ".agentic/config.json"))
+        config = json.loads(_file(root, relative), object_pairs_hook=_unique_object)
     except FileNotFoundError:
         return {}
     if not isinstance(config, dict):
         raise ValueError
+    return config
+
+
+def _settings(root):
+    config = _config(root, ".agentic/config.json")
     settings = config.get("memory_discovery", {"version": 1})
     if not isinstance(settings, dict) or type(settings.get("version")) is not int or settings["version"] != 1:
         raise ValueError
@@ -125,13 +157,34 @@ def _settings(root):
     return {k: v for k, v in settings.items() if k != "version"}
 
 
+def _project_marker(root):
+    # Mirror ds-status's first existing import without following links or leaving the worktree.
+    try:
+        return _file(root, "AGENTS.md", marker_only=True)
+    except FileNotFoundError:
+        pass
+    attempts = 0
+    for line in _optional(root, "CLAUDE.md").splitlines():
+        line = line.strip()
+        if not line.startswith("@") or not line[1:].strip():
+            continue
+        attempts += 1
+        if attempts > 32:
+            raise TooLarge
+        path = Path(line[1:].strip())
+        if path.is_absolute():
+            path = path.relative_to(root)
+        try:
+            return _file(root, str(path), marker_only=True)
+        except FileNotFoundError:
+            continue
+    return None
+
+
 def _active(root, adapter):
-    # Snapshot hooks cannot import bin/ds-status. Mirror its first-marker rule
-    # without following imports outside this worktree.
-    for line in _optional(root, "AGENTS.md").splitlines():
-        marker = MARKER.fullmatch(line)
-        if marker:
-            return marker.group(1).lower() == "opt-in"
+    marker = _project_marker(root)
+    if marker:
+        return marker == "opt-in"
     directory = Path.home() / ".claude"
     if adapter == "claude":
         directory = Path(os.getenv("AGENTIC_CONFIG_DIR") or directory)
@@ -141,11 +194,8 @@ def _active(root, adapter):
         directory = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
     if not directory.is_absolute():
         raise ValueError
-    raw = _optional(directory, "agentic-engineering.json")
-    config = json.loads(raw) if raw else {}
-    if not isinstance(config, dict):
-        raise ValueError
-    return config.get("mode") != "opt-in"
+    config = _config(directory, "agentic-engineering.json")
+    return str(config.get("mode") or "opt-out").lower() != "opt-in"
 
 
 def _owners(root, adapter):

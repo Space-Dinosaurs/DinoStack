@@ -68,7 +68,12 @@ Merge the following into `.agentic/config.json` for the selected adapters.
 ```
 
 Omit an adapter or set it to `off` to disable delivery for that adapter.
-Project opt-out wins. There is no automatic migration from existing memory.
+Project opt-out wins. Without a root `AGENTS.md`, the hook checks the first
+existing import in `CLAUDE.md` for the activation marker. It stays within
+the worktree and checks at most 32 imports and 1 MiB per file. When an
+oversized file has no complete marker in that prefix, the hook reports
+uncertain activation and withholds corrections. Duplicate configuration
+keys also prevent delivery. There is no automatic migration from existing memory.
 Keep existing Claude main-only imports and lookup settings as intended.
 To roll back, remove the new object and start a fresh session. A change cannot
 erase context already sent to a model.
