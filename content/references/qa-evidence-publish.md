@@ -65,7 +65,11 @@ Run `$REPO_DIR/bin/ds-qa-evidence-publish`, passing each `QA_SCREENSHOT_PATHS` e
   --branch "$BRANCH_NAME" --gh-repo "$GH_REPO" -- "${QA_SCREENSHOT_PATHS[@]}"
 ```
 
-The script commits the screenshots to `qa-evidence` and pushes it, deletes the consumed screenshot files and `/tmp/qa_devserver.log`, and prints the `[phase: qa-evidence | screenshots=<N> | urls=<M> | branch=qa-evidence]` breadcrumb on stderr. Its stdout is one JSON object `{url, criterion_id, description, result}` per published screenshot: set `QA_EVIDENCE_URLS` to those lines, one entry each. Stdout is empty when the push did not succeed or `$REPO` has no usable origin (a `WARNING` line says which); Phase 8.5 is always soft-fail - do not block Phase 9. Exit 2 is a usage error; 127 means the script is missing at `$REPO_DIR/bin/`.
+The publisher checks each declared result before staging. It requires one JSON object with `result` exactly `PASS`, a nonblank description, an integer or nonblank string `criterion_id` and a readable, nonempty regular file. Use the QA agent's `/tmp/qa_<timestamp>_<what>.png` convention. The publisher accepts PNG, JPG, JPEG and WebP extensions. It skips malformed records, linked files, hidden filenames and every member of a duplicate filename group, including case variants. Keep filenames unique across the batch. Unsafe destination components stop publication.
+
+Only after a successful push does the publisher remove unchanged, accepted sources and print one JSON object `{url, criterion_id, description, result}` per published file. Set `QA_EVIDENCE_URLS` to those lines. Rejected files and failed uploads remain local. The script still removes the dev-server log and prints `[phase: qa-evidence | screenshots=<N> | urls=<M> | branch=qa-evidence]` on stderr. Empty stdout means no published links. Phase 8.5 stays soft-fail. Continue to Phase 9. Exit 2 indicates a usage error and 127 indicates a missing script.
+
+This check prevents rejected screenshots from reaching the evidence branch through this command. Retain it until the publisher is removed or an equivalent check replaces it. It trusts the supplied paths and declared results. Independent QA must verify the actual image and audience. An administrator preview cannot establish guest access. Direct browser, API, shell and tracker uploads are outside this check.
 
 ## Phase 11: Post to tracker
 
