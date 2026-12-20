@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Purpose: Discover project-local memory without injecting notes at startup.
+"""Purpose: Discover project-local memory and deliver designated corrections.
 Public API: session-start ADAPTER on stdin; discovery_status(root, adapter),
     pointer(root, adapter), lookup(args) for trusted callers.
-Upstream deps: Python 3 stdlib, git, project .agentic/config.json.
+Upstream deps: Python 3 stdlib, git, project .agentic/config.json, project_instructions.
 Downstream consumers: adapter startup hooks, ds-memory, ds-doctor.
 Failure modes: hooks stay silent on ambiguous origin or configuration.
     Missing opted-in sources produce a fixed warning. Lookup reports incomplete
@@ -60,6 +60,10 @@ def worktree(cwd):
     return root
 
 
+class TooLarge(ValueError):
+    pass
+
+
 def _file(root, relative, limit=CONFIG_LIMIT):
     """Walk by descriptor so a link swap cannot redirect an open. Zero = probe."""
     parts = relative.split("/")
@@ -90,7 +94,7 @@ def _file(root, relative, limit=CONFIG_LIMIT):
             return
         data = stream.read(limit + 1)
         if len(data) > limit:
-            raise ValueError
+            raise TooLarge
         return data.decode("utf-8")
 
 
@@ -129,10 +133,14 @@ def _active(root, adapter):
         if marker:
             return marker.group(1).lower() == "opt-in"
     directory = Path.home() / ".claude"
-    if adapter == "codex":
+    if adapter == "claude":
+        directory = Path(os.getenv("AGENTIC_CONFIG_DIR") or directory)
+    elif adapter == "codex":
         directory = Path(os.getenv("AGENTIC_CONFIG_DIR") or os.getenv("CODEX_HOME") or directory)
     elif adapter == "opencode":
         directory = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
+    if not directory.is_absolute():
+        raise ValueError
     raw = _optional(directory, "agentic-engineering.json")
     config = json.loads(raw) if raw else {}
     if not isinstance(config, dict):
@@ -204,11 +212,21 @@ def session_start(adapter, event):
         return
     if not isinstance(event, dict) or event.get("hook_event_name") != "SessionStart":
         return
-    if event.get("source") != "startup" or any(
+    source = event.get("source")
+    recovery = adapter in ("claude", "codex") and source in ("resume", "clear", "compact")
+    if (source != "startup" and not recovery) or any(
         event.get(key) is not None for key in ("agent_id", "parent_session_id", "parent_id", "subagent_id")
     ):
         return
-    text = pointer(worktree(event.get("cwd")), adapter)
+    root = worktree(event.get("cwd"))
+    text = "" if recovery else pointer(root, adapter)
+    if adapter in ("claude", "codex"):
+        try:
+            from project_instructions import inspect_project
+
+            text = inspect_project(root, Path(event["cwd"]), adapter, text).context
+        except (*ERRORS, ImportError, RuntimeError):
+            pass
     if text:
         if adapter == "opencode":
             print(text)

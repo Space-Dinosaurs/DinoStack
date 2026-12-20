@@ -9,6 +9,8 @@ from pathlib import Path
 
 
 def _load(path: Path) -> dict:
+    if path.exists() and not path.is_file():
+        raise ValueError
     try:
         data = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -28,7 +30,7 @@ def _config_dir(name: str, variable: str) -> Path:
     return Path.home() / name
 
 
-def _registered(command: str, adapter: str, settings: Path) -> bool:
+def _registered(command: str, adapter: str, settings: Path, lifecycle: bool = False) -> bool:
     if adapter == "codex":
         if not settings.is_symlink() or '/hooks/memory-discovery.sh"' not in command:
             return False
@@ -36,7 +38,8 @@ def _registered(command: str, adapter: str, settings: Path) -> bool:
             return False
         base = settings.resolve().parent.parent
         return ((base / "hooks/memory-discovery.sh").is_file()
-                and (base.parent / "hooks/memory_discovery.py").is_file())
+                and (base.parent / "hooks/memory_discovery.py").is_file()
+                and (not lifecycle or (base.parent / "hooks/project_instructions.py").is_file()))
     if "memory_discovery.py" not in command:
         return False
     tokens = shlex.split(command)
@@ -44,11 +47,11 @@ def _registered(command: str, adapter: str, settings: Path) -> bool:
         if (i and tokens[i - 1] == "python3" and token.endswith("/hooks/memory_discovery.py")
                 and tokens[i + 1:i + 3] == ["session-start", adapter]
                 and Path(token).is_absolute() and Path(token).is_file()):
-            return True
+            return not lifecycle or Path(token).with_name("project_instructions.py").is_file()
     return False
 
 
-def native_count(adapter: str) -> int:
+def native_count(adapter: str, lifecycle: bool = False) -> int:
     """Count present startup targets. Return -1 for unknown. Trust is a runtime decision."""
     try:
         home = Path.home()
@@ -77,8 +80,9 @@ def native_count(adapter: str) -> int:
         if config.get("disableAllHooks") or config.get("tools", {}).get("enableHooks") is False:
             return 0
         groups = config.get("hooks", {}).get("SessionStart", [])
-        return sum(_registered(hook.get("command", ""), adapter, settings)
-                   for group in groups if group.get("matcher", "") in ("", "*", "startup", "^startup$")
+        matchers = ("", "*") if lifecycle else ("", "*", "startup", "^startup$")
+        return sum(_registered(hook.get("command", ""), adapter, settings, lifecycle)
+                   for group in groups if group.get("matcher", "") in matchers
                    for hook in group.get("hooks", []) if hook.get("type") == "command")
     except (AttributeError, ImportError, IndexError, OSError, RuntimeError, TypeError, ValueError):
         return -1
@@ -99,6 +103,25 @@ def delivery(states: dict, native: int, fallback: str) -> str:
     return "fallback" if fallback == "active" else "unavailable"
 
 
+def _instructions(doc, root: Path, cwd: Path) -> None:
+    from memory_discovery import ERRORS, pointer
+    from project_instructions import inspect_project
+
+    for adapter in ("claude", "codex"):
+        try:
+            report = inspect_project(root, cwd, adapter, pointer(root, adapter))
+            startup = native_count(adapter)
+            lifecycle = native_count(adapter, lifecycle=True)
+            report.details.extend((f"startup={startup} lifecycle={lifecycle}", "receipt=unverified"))
+            if report.required and (startup != 1 or lifecycle != 1):
+                report.issue = True
+                report.details.append("check installation and hook trust")
+            emit = doc.warn if report.issue else doc.ok
+            emit("project_instructions", " ".join(report.details))
+        except (*ERRORS, RuntimeError):
+            doc.warn("project_instructions", f"{adapter} inspection unavailable")
+
+
 def check_project(doc, cwd: Path) -> None:
     from memory_delivery import fallback_status
     from memory_discovery import ADAPTERS, ERRORS, _settings, discovery_status, worktree
@@ -109,6 +132,7 @@ def check_project(doc, cwd: Path) -> None:
     except ERRORS:
         doc.skip(kind, "unavailable", "no project worktree")
         return
+    _instructions(doc, root, cwd)
     try:
         configured = _settings(root)
         for adapter in ADAPTERS:

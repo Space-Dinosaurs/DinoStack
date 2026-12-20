@@ -6,6 +6,11 @@ Codex skill's planning and worktree steps first. If the project has no commit,
 origin or agreed remote base, stop and establish that baseline with the owner.
 Keep the primary checkout out of the writer pool.
 
+Follow [project rules at handoff](../content/references/subagent-protocol.md)
+when briefing or resuming a worker. Check the [project instruction report](memory-discovery.md#shared-project-corrections)
+from the target directory. A successful reservation verifies neither delivery
+of the brief nor the worker's application of the rules.
+
 For a full Elevated route, save the Architect plan and record the independent
 Skeptic's sign-off as JSON after resolving open questions. Use the actual task,
 reviewed base commit and SHA-256 of the plan's file bytes.

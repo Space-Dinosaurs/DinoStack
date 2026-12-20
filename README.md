@@ -213,7 +213,7 @@ The per-project marker only has effect in combination with the global activation
 
 ## Project config
 
-`.agentic/config.json` is seeded by `/ds-init-project` and holds twenty-five methodology toggles (one, `qa_default_skip`, is reserved/inert). Optional entries include `cache_keepalive` and [project memory discovery](docs/memory-discovery.md) (`memory_discovery`). Neither is seeded. The file is committed alongside `qa.md` and `deploy.md` - it travels with the repo. If absent, every toggle uses its default and nothing breaks.
+`.agentic/config.json` is seeded by `/ds-init-project` and holds twenty-five methodology toggles (one, `qa_default_skip`, is reserved/inert). Optional entries include `cache_keepalive`, [project memory discovery](docs/memory-discovery.md) (`memory_discovery`) and [shared project corrections](docs/memory-discovery.md#shared-project-corrections) (`project_corrections`). These entries are unseeded. The file is committed alongside `qa.md` and `deploy.md` - it travels with the repo. If absent, every toggle uses its default and nothing breaks.
 
 - `debugger_on_failure` - boolean, default `false`. Interposes a Debugger diagnosis step before each Phase 7 engineer fix pass on quality-gate failures (Elevated path only).
 - `qa_default_skip` - reserved; no-op. Documented for schema completeness; does not alter QA-gate behavior.

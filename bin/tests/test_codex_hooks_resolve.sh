@@ -24,7 +24,7 @@ scripts = {
 
 matchers = {group.get("matcher"): [hook["command"] for hook in group["hooks"]] for group in events["SessionStart"]}
 assert len(matchers) == len(events["SessionStart"]) == 2, matchers
-assert [c for c in matchers["startup"] if "memory-discovery.sh" in c] == matchers["startup"], matchers
+assert len(matchers[None]) == 1 and "memory-discovery.sh" in matchers[None][0], matchers
 assert [c for c in matchers["compact"] if "compact-skill-reload.sh" in c] == matchers["compact"], matchers
 
 with tempfile.TemporaryDirectory(prefix="codex compact ") as temp:
