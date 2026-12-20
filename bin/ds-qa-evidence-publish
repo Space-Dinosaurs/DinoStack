@@ -7,7 +7,7 @@
 #          click-through URLs. When origin has no `qa-evidence` branch, a
 #          scratch clone creates it as an orphan and pushes it to $REPO's
 #          origin; otherwise a detached worktree on origin/qa-evidence adds
-#          the files and pushes `HEAD:qa-evidence`, retried up to three
+#          the files and publishes its commit via $REPO, up to three
 #          times, then is retired with ds-retire-carrier. URLs are printed
 #          only after a push succeeded. Nothing to copy, or no usable origin,
 #          publishes nothing.
@@ -177,8 +177,11 @@ import json
 from pathlib import Path
 import sys
 
-for item in json.loads(Path(sys.argv[1]).read_text()):
+manifest = Path(sys.argv[1])
+for item in json.loads(manifest.read_text()):
     source = Path(item.pop("path"))
+    if not (manifest.parent / "shots" / source.name).is_file():
+        continue
     identity = item.pop("dev"), item.pop("ino"), item.pop("ctime")
     try:
         info = source.lstat()
@@ -196,10 +199,16 @@ commit_evidence() {
   # Existing evidence history can contain links at any level of the destination.
   [ ! -L "$checkout/$TICKET_SLUG" ] && [ ! -L "$dest" ] && mkdir -p "$dest" || return 1
   for shot in "$STAGE"/shots/*; do
-    [ ! -L "$dest/${shot##*/}" ] && [ ! -d "$dest/${shot##*/}" ] || return 1
+    if [ -L "$dest/${shot##*/}" ] || [ -d "$dest/${shot##*/}" ]; then
+      # Exclude only this staged copy, including from retries and source cleanup.
+      unlink "$shot" || return 1
+      count=$((count - 1))
+      continue
+    fi
     cp "$shot" "$dest/" || return 1
     git -C "$checkout" --literal-pathspecs add -f -- "$relative/${shot##*/}" || return 1
   done
+  [ "$count" -gt 0 ] || return 1
   if ! git -C "$checkout" diff --cached --quiet; then
     git -C "$checkout" commit -m "qa: $relative PASS evidence" || return 1
   fi
@@ -209,13 +218,16 @@ commit_evidence() {
 }
 
 push_evidence() {
-  local checkout="$1" attempt
+  local checkout="$1" transport="$2" attempt candidate tip
   for attempt in 1 2 3; do
     commit_evidence "$checkout" || return 1
-    git -C "$checkout" push origin HEAD:refs/heads/qa-evidence && return 0
+    # A linked worktree shares origin's config, but resolves relative URLs from its own cwd.
+    candidate=$(git -C "$checkout" rev-parse --verify HEAD) || return 1
+    git -C "$transport" push origin "${candidate}:refs/heads/qa-evidence" && return 0
     # A concurrent creator can win the orphan race. Retry on the actual remote tip.
-    [ "$attempt" -lt 3 ] && git -C "$checkout" fetch origin refs/heads/qa-evidence &&
-      git -C "$checkout" reset --hard FETCH_HEAD || return 1
+    [ "$attempt" -lt 3 ] && git -C "$transport" fetch origin refs/heads/qa-evidence &&
+      tip=$(git -C "$transport" rev-parse --verify FETCH_HEAD) &&
+      git -C "$checkout" reset --hard "$tip" || return 1
   done
 }
 
@@ -238,7 +250,7 @@ qa_publish() {
         git -C "$checkout" config "$key" "$value" || return 1
       fi
     done
-    push_evidence "$checkout" || return 1
+    push_evidence "$checkout" "$checkout" || return 1
     git -C "$REPO" fetch origin qa-evidence || true
     return 0
   fi
@@ -246,7 +258,7 @@ qa_publish() {
   checkout="$REPO/.agentic/worktrees/qa-evidence-${STAGE##*.}"
   git -C "$REPO" fetch origin refs/heads/qa-evidence &&
     git -C "$REPO" worktree add --detach "$checkout" FETCH_HEAD || return 1
-  push_evidence "$checkout"
+  push_evidence "$checkout" "$REPO"
   rc=$?
   "$REPO_DIR/bin/ds-retire-carrier" --repo "$REPO" "$checkout" ||
     echo "WARNING: QA evidence worktree $checkout not retired (exit $?); see the HELD line above or ds-retire-carrier --list-holds" >&2

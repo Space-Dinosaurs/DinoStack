@@ -78,7 +78,7 @@ run_suite() {
   echo ""
   echo "== $SH_NAME ($SH) =="
 
-  local REPO SHOTS OUT ORIGIN MODE BEFORE
+  local REPO SHOTS OUT ORIGIN MODE BEFORE DECOY
   DEVLOG="$SCRATCH/$SH_NAME-devserver.log"
   echo log > "$DEVLOG"
   REPO="$(build_repo "$SH_NAME-steady")"
@@ -148,6 +148,52 @@ HOOK
     "$(entry "$SHOTS/qa_five.png" d AC1)" 2>/dev/null)"
   [ "$(git --git-dir="$ORIGIN" show qa-evidence:eng-12/rel/qa_five.png 2>/dev/null)" = five ] && [ -n "$OUT" ]
   assert "a relative-path origin URL resolves against the checkout: first publish lands on origin"
+
+  DECOY="$REPO/.agentic/worktrees/$SH_NAME-relative-origin.git"
+  git init -q --bare -b main "$DECOY"
+  printf '#!/bin/sh\nif [ ! -e rejected ]; then touch rejected; exit 1; fi\n' > "$ORIGIN/hooks/pre-receive"
+  chmod +x "$ORIGIN/hooks/pre-receive"
+  echo second > "$SHOTS/second.png"
+  OUT="$("$SH" "$CLI" --repo "$REPO" --ticket ENG-12 --branch fix/rel --gh-repo o/r --devserver-log "$DEVLOG" -- \
+    "$(entry "$SHOTS/second.png" d AC2)" 2>/dev/null)"
+  test -f "$ORIGIN/rejected" &&
+    test "$(git --git-dir="$ORIGIN" show qa-evidence:eng-12/rel/second.png 2>/dev/null)" = second &&
+    test ! -e "$SHOTS/second.png" && test -n "$OUT"
+  assert "steady publish and retry use the original checkout's relative origin"
+  test -d "$DECOY" && ! git --git-dir="$DECOY" show-ref --quiet
+  assert "no push reaches a same-named repository relative to the carrier"
+
+  REPO="$(build_repo "$SH_NAME-obstacles")"
+  ORIGIN="$SCRATCH/$SH_NAME-obstacles-origin.git"
+  mkdir -p "$REPO/a/test/zdir.png"
+  ln -s absent "$REPO/a/test/zbad.png"
+  echo protected > "$REPO/a/test/zdir.png/child"
+  git -C "$REPO" add a
+  git -C "$REPO" commit -qm obstacles
+  git -C "$REPO" push -q origin HEAD:qa-evidence
+  echo good > "$SHOTS/good.png"
+  echo blocked > "$SHOTS/zbad.png"
+  echo blocked > "$SHOTS/zdir.png"
+  OUT="$("$SH" "$CLI" --repo "$REPO" --ticket A --branch test --gh-repo o/r --devserver-log "$DEVLOG" -- \
+    "$(entry "$SHOTS/good.png" d AC1)" "$(entry "$SHOTS/zbad.png" d AC2)" \
+    "$(entry "$SHOTS/zdir.png" d AC3)" 2>"$SCRATCH/$SH_NAME-obstacles.err")"
+  printf '%s\n' "$OUT" | jq -se 'length == 1 and .[0].criterion_id == "AC1"' >/dev/null &&
+    grep -q 'screenshots=3 | urls=1' "$SCRATCH/$SH_NAME-obstacles.err" &&
+    test "$(git --git-dir="$ORIGIN" show qa-evidence:a/test/good.png 2>/dev/null)" = good &&
+    test ! -e "$SHOTS/good.png"
+  assert "a valid sibling publishes despite linked and directory destinations"
+  test "$(git --git-dir="$ORIGIN" show qa-evidence:a/test/zbad.png)" = absent &&
+    test "$(git --git-dir="$ORIGIN" show qa-evidence:a/test/zdir.png/child)" = protected &&
+    test -f "$SHOTS/zbad.png" && test -f "$SHOTS/zdir.png"
+  assert "unsafe destinations and their sources remain unchanged"
+  ! ls -d "$REPO"/.agentic/worktrees/qa-evidence-* >/dev/null 2>&1
+  assert "unsafe destinations leave no dirty carrier"
+  BEFORE="$(git --git-dir="$ORIGIN" rev-parse qa-evidence)"
+  OUT="$("$SH" "$CLI" --repo "$REPO" --ticket A --branch test --gh-repo o/r --devserver-log "$DEVLOG" -- \
+    "$(entry "$SHOTS/zbad.png" d AC2)" 2>/dev/null)"
+  test -z "$OUT" && test -f "$SHOTS/zbad.png" &&
+    test "$(git --git-dir="$ORIGIN" rev-parse qa-evidence)" = "$BEFORE"
+  assert "a batch with no safe destinations publishes nothing"
 
   REPO="$(build_repo "$SH_NAME-noorigin" fresh)"
   git -C "$REPO" remote remove origin
