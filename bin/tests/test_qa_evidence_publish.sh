@@ -10,14 +10,15 @@
 #          scratch path, never the real /tmp log); the first publish
 #          creates the branch on origin itself, including through a
 #          relative-path origin URL; no origin publishes nothing and says
-#          so; a rejected push prints no URLs;
+#          so; mixed batches publish only unambiguous PASS evidence,
+#          and a rejected push prints no URLs and keeps the input;
 #          nothing to copy publishes nothing; missing flags exit 2.
 #
 # Public API: none (standalone script;
 #             `bash bin/tests/test_qa_evidence_publish.sh`).
 #
 # Upstream deps: bin/ds-qa-evidence-publish (under test),
-#                bin/ds-retire-carrier, real git, jq, zsh (hard-required
+#                bin/ds-retire-carrier, real git, python3, jq, zsh (hard-required
 #                under ${CI}, skipped with a notice locally when absent).
 #
 # Downstream consumers: CI (bin-sh-tests, auto-collected per
@@ -43,10 +44,10 @@ unset REPO_DIR AE_SESSION_ID CLAUDE_CODE_SESSION_ID GIT_AUTHOR_NAME GIT_AUTHOR_E
 
 fail_count=0
 assert() {
-  if [ "$1" -eq 0 ]; then
-    echo "  PASS: $2"
+  if [ "$?" -eq 0 ]; then
+    echo "  PASS: $1"
   else
-    echo "  FAIL: $2"
+    echo "  FAIL: $1"
     fail_count=$((fail_count + 1))
   fi
 }
@@ -77,7 +78,7 @@ run_suite() {
   echo ""
   echo "== $SH_NAME ($SH) =="
 
-  local REPO SHOTS OUT ERR ORIGIN
+  local REPO SHOTS OUT ORIGIN MODE BEFORE DECOY
   DEVLOG="$SCRATCH/$SH_NAME-devserver.log"
   echo log > "$DEVLOG"
   REPO="$(build_repo "$SH_NAME-steady")"
@@ -89,37 +90,37 @@ run_suite() {
   OUT="$("$SH" "$CLI" --repo "$REPO" --ticket ENG-12 --branch feature/zoom/view --gh-repo o/r --devserver-log "$DEVLOG" -- \
     "$(entry "$SHOTS/qa_one.png" 'opens "zoom"' AC1)" "$(entry "$SHOTS/qa_two.png" 'closes' AC2)" \
     2>"$SCRATCH/$SH_NAME-steady.err")"
-  assert $? "steady-state publish exits 0"
+  assert "steady-state publish exits 0"
   [ "$(git --git-dir="$ORIGIN" show qa-evidence:eng-12/zoom-view/qa_one.png)" = one ] \
     && [ "$(git --git-dir="$ORIGIN" show qa-evidence:eng-12/zoom-view/qa_two.png)" = two ]
-  assert $? "origin qa-evidence holds both screenshots under <ticket-slug>/<branch-slug>/"
+  assert "origin qa-evidence holds both screenshots under <ticket-slug>/<branch-slug>/"
   [ "$(printf '%s\n' "$OUT" | grep -c .)" -eq 2 ]
-  assert $? "stdout is exactly one line per screenshot"
+  assert "stdout is exactly one line per screenshot"
   printf '%s\n' "$OUT" | head -1 | jq -e '.url == "https://github.com/o/r/blob/qa-evidence/eng-12/zoom-view/qa_one.png" and .criterion_id == "AC1" and .description == "opens \"zoom\"" and .result == "PASS"' >/dev/null
-  assert $? "each line is a compact {url, criterion_id, description, result} record"
+  assert "each line is a compact {url, criterion_id, description, result} record"
   [ ! -e "$SHOTS/qa_one.png" ] && [ ! -e "$SHOTS/qa_two.png" ]
-  assert $? "consumed screenshot files deleted"
+  assert "consumed screenshot files deleted"
   ! ls -d "$REPO"/.agentic/worktrees/qa-evidence-* >/dev/null 2>&1
-  assert $? "the qa-evidence worktree was retired"
+  assert "the qa-evidence worktree was retired"
   grep -q '\[phase: qa-evidence | screenshots=2 | urls=2 | branch=qa-evidence\]' "$SCRATCH/$SH_NAME-steady.err"
-  assert $? "breadcrumb on stderr"
+  assert "breadcrumb on stderr"
   [ ! -e "$DEVLOG" ]
-  assert $? "the --devserver-log file is deleted"
+  assert "the --devserver-log file is deleted"
 
   REPO="$(build_repo "$SH_NAME-first" fresh)"
   ORIGIN="$SCRATCH/$SH_NAME-first-origin.git"
   echo four > "$SHOTS/qa_four.png"
   OUT="$("$SH" "$CLI" --repo "$REPO" --ticket ENG-12 --branch fix/first --gh-repo o/r --devserver-log "$DEVLOG" -- \
     "$(entry "$SHOTS/qa_four.png" d AC1)" 2>/dev/null)"
-  assert $? "first publish exits 0"
+  assert "first publish exits 0"
   [ "$(git --git-dir="$ORIGIN" show qa-evidence:eng-12/first/qa_four.png 2>/dev/null)" = four ]
-  assert $? "first publish creates qa-evidence on the real origin"
+  assert "first publish creates qa-evidence on the real origin"
   [ "$(printf '%s\n' "$OUT" | jq -r .url 2>/dev/null)" = "https://github.com/o/r/blob/qa-evidence/eng-12/first/qa_four.png" ]
-  assert $? "first publish prints the URL of the file that landed on origin"
+  assert "first publish prints the URL of the file that landed on origin"
   ! git -C "$REPO" show-ref --verify --quiet refs/heads/qa-evidence
-  assert $? "first publish leaves no local qa-evidence branch in the checkout"
+  assert "first publish leaves no local qa-evidence branch in the checkout"
   [ "$(git --git-dir="$ORIGIN" log --format='%ae %ce' qa-evidence | sort -u)" = "spec@example.com spec@example.com" ]
-  assert $? "first publish commits as the checkout's repo-local identity"
+  assert "first publish commits as the checkout's repo-local identity"
 
   # Lose the first-create race: origin's hook creates qa-evidence and
   # rejects the first push, as a concurrent creator would.
@@ -137,7 +138,7 @@ HOOK
     "$(entry "$SHOTS/qa_seven.png" d AC1)" 2>/dev/null)"
   [ "$(git --git-dir="$ORIGIN" show qa-evidence:eng-12/race/qa_seven.png 2>/dev/null)" = seven ] \
     && [ "$(printf '%s\n' "$OUT" | jq -r .url 2>/dev/null)" = "https://github.com/o/r/blob/qa-evidence/eng-12/race/qa_seven.png" ]
-  assert $? "a first publish that loses the create race adopts origin's branch and still lands with its URL"
+  assert "a first publish that loses the create race adopts origin's branch and still lands with its URL"
 
   REPO="$(build_repo "$SH_NAME-relative" fresh)"
   ORIGIN="$SCRATCH/$SH_NAME-relative-origin.git"
@@ -146,7 +147,53 @@ HOOK
   OUT="$("$SH" "$CLI" --repo "$REPO" --ticket ENG-12 --branch fix/rel --gh-repo o/r --devserver-log "$DEVLOG" -- \
     "$(entry "$SHOTS/qa_five.png" d AC1)" 2>/dev/null)"
   [ "$(git --git-dir="$ORIGIN" show qa-evidence:eng-12/rel/qa_five.png 2>/dev/null)" = five ] && [ -n "$OUT" ]
-  assert $? "a relative-path origin URL resolves against the checkout: first publish lands on origin"
+  assert "a relative-path origin URL resolves against the checkout: first publish lands on origin"
+
+  DECOY="$REPO/.agentic/worktrees/$SH_NAME-relative-origin.git"
+  git init -q --bare -b main "$DECOY"
+  printf '#!/bin/sh\nif [ ! -e rejected ]; then touch rejected; exit 1; fi\n' > "$ORIGIN/hooks/pre-receive"
+  chmod +x "$ORIGIN/hooks/pre-receive"
+  echo second > "$SHOTS/second.png"
+  OUT="$("$SH" "$CLI" --repo "$REPO" --ticket ENG-12 --branch fix/rel --gh-repo o/r --devserver-log "$DEVLOG" -- \
+    "$(entry "$SHOTS/second.png" d AC2)" 2>/dev/null)"
+  test -f "$ORIGIN/rejected" &&
+    test "$(git --git-dir="$ORIGIN" show qa-evidence:eng-12/rel/second.png 2>/dev/null)" = second &&
+    test ! -e "$SHOTS/second.png" && test -n "$OUT"
+  assert "steady publish and retry use the original checkout's relative origin"
+  test -d "$DECOY" && ! git --git-dir="$DECOY" show-ref --quiet
+  assert "no push reaches a same-named repository relative to the carrier"
+
+  REPO="$(build_repo "$SH_NAME-obstacles")"
+  ORIGIN="$SCRATCH/$SH_NAME-obstacles-origin.git"
+  mkdir -p "$REPO/a/test/zdir.png"
+  ln -s absent "$REPO/a/test/zbad.png"
+  echo protected > "$REPO/a/test/zdir.png/child"
+  git -C "$REPO" add a
+  git -C "$REPO" commit -qm obstacles
+  git -C "$REPO" push -q origin HEAD:qa-evidence
+  echo good > "$SHOTS/good.png"
+  echo blocked > "$SHOTS/zbad.png"
+  echo blocked > "$SHOTS/zdir.png"
+  OUT="$("$SH" "$CLI" --repo "$REPO" --ticket A --branch test --gh-repo o/r --devserver-log "$DEVLOG" -- \
+    "$(entry "$SHOTS/good.png" d AC1)" "$(entry "$SHOTS/zbad.png" d AC2)" \
+    "$(entry "$SHOTS/zdir.png" d AC3)" 2>"$SCRATCH/$SH_NAME-obstacles.err")"
+  printf '%s\n' "$OUT" | jq -se 'length == 1 and .[0].criterion_id == "AC1"' >/dev/null &&
+    grep -q 'screenshots=3 | urls=1' "$SCRATCH/$SH_NAME-obstacles.err" &&
+    test "$(git --git-dir="$ORIGIN" show qa-evidence:a/test/good.png 2>/dev/null)" = good &&
+    test ! -e "$SHOTS/good.png"
+  assert "a valid sibling publishes despite linked and directory destinations"
+  test "$(git --git-dir="$ORIGIN" show qa-evidence:a/test/zbad.png)" = absent &&
+    test "$(git --git-dir="$ORIGIN" show qa-evidence:a/test/zdir.png/child)" = protected &&
+    test -f "$SHOTS/zbad.png" && test -f "$SHOTS/zdir.png"
+  assert "unsafe destinations and their sources remain unchanged"
+  ! ls -d "$REPO"/.agentic/worktrees/qa-evidence-* >/dev/null 2>&1
+  assert "unsafe destinations leave no dirty carrier"
+  BEFORE="$(git --git-dir="$ORIGIN" rev-parse qa-evidence)"
+  OUT="$("$SH" "$CLI" --repo "$REPO" --ticket A --branch test --gh-repo o/r --devserver-log "$DEVLOG" -- \
+    "$(entry "$SHOTS/zbad.png" d AC2)" 2>/dev/null)"
+  test -z "$OUT" && test -f "$SHOTS/zbad.png" &&
+    test "$(git --git-dir="$ORIGIN" rev-parse qa-evidence)" = "$BEFORE"
+  assert "a batch with no safe destinations publishes nothing"
 
   REPO="$(build_repo "$SH_NAME-noorigin" fresh)"
   git -C "$REPO" remote remove origin
@@ -154,7 +201,7 @@ HOOK
   OUT="$("$SH" "$CLI" --repo "$REPO" --ticket ENG-12 --branch fix/none --gh-repo o/r --devserver-log "$DEVLOG" -- \
     "$(entry "$SHOTS/qa_six.png" d AC1)" 2>"$SCRATCH/$SH_NAME-noorigin.err")"
   [ -z "$OUT" ] && grep -q 'no origin remote; QA evidence not published' "$SCRATCH/$SH_NAME-noorigin.err"
-  assert $? "no origin: no URL, and stderr says why"
+  assert "no origin: no URL, and stderr says why"
 
   REPO="$(build_repo "$SH_NAME-reject")"
   ORIGIN="$SCRATCH/$SH_NAME-reject-origin.git"
@@ -163,21 +210,79 @@ HOOK
   echo three > "$SHOTS/qa_three.png"
   OUT="$("$SH" "$CLI" --repo "$REPO" --ticket ENG-12 --branch fix/x --gh-repo o/r --devserver-log "$DEVLOG" -- \
     "$(entry "$SHOTS/qa_three.png" d AC1)" 2>/dev/null)"
-  assert $? "rejected push still exits 0 (soft-fail)"
+  assert "rejected push still exits 0 (soft-fail)"
   [ -z "$OUT" ]
-  assert $? "rejected push prints no URL records"
+  assert "rejected push prints no URL records"
+  test -f "$SHOTS/qa_three.png"
+  assert "failed transport leaves evidence available for retry"
+
+  REPO="$(build_repo "$SH_NAME-filter" fresh)"
+  ORIGIN="$SCRATCH/$SH_NAME-filter-origin.git"
+  mkdir "$SHOTS/other"
+  for MODE in first steady; do
+    echo good > "$SHOTS/qa_good.png"
+    echo admin > "$SHOTS/admin.png"
+    echo collision > "$SHOTS/collision.png"
+    echo another > "$SHOTS/other/collision.png"
+    echo malformed > "$SHOTS/malformed.png"
+    ln -s "$SHOTS/admin.png" "$SHOTS/$MODE-link.png"
+    OUT="$("$SH" "$CLI" --repo "$REPO" --ticket ENG-12 --branch "feature/$MODE" --gh-repo o/r --devserver-log "$DEVLOG" -- \
+      "$(entry "$SHOTS/qa_good.png" 'guest view' 1 | jq -c '.criterion_id=1')" \
+      "$(entry "$SHOTS/admin.png" 'guest blocked' 2 | jq -c '.result="FAIL"')" \
+      "$(entry "$SHOTS/malformed.png" d 3 | jq -c 'del(.result)')" \
+      "$(entry "$SHOTS/collision.png" d 4)" "$(entry "$SHOTS/other/collision.png" d 5)" \
+      "$(entry "$SHOTS/$MODE-link.png" d 6)" "$(entry "$SHOTS/missing.png" d 7)" \
+      "$(entry "$SHOTS/$(printf '%0260d' 0).png" d 8)" \
+      'not JSON' 2>"$SCRATCH/$SH_NAME-$MODE-filter.err")"
+    assert "$MODE mixed batch soft-fails invalid entries"
+    printf '%s\n' "$OUT" | jq -se 'length == 1 and .[0].result == "PASS" and .[0].criterion_id == "1" and (.[0].url | endswith("/qa_good.png"))' >/dev/null
+    assert "$MODE emits one URL for the eligible screenshot only"
+    test "$(git --git-dir="$ORIGIN" ls-tree -r --name-only qa-evidence -- "eng-12/$MODE/")" = "eng-12/$MODE/qa_good.png" &&
+      test "$(git --git-dir="$ORIGIN" show "qa-evidence:eng-12/$MODE/qa_good.png")" = good
+    assert "$MODE publishes exactly the eligible bytes"
+    test ! -e "$SHOTS/qa_good.png" && test -L "$SHOTS/$MODE-link.png" &&
+      test -f "$SHOTS/malformed.png" && test -f "$SHOTS/admin.png" &&
+      test -f "$SHOTS/collision.png" && test -f "$SHOTS/other/collision.png"
+    assert "$MODE keeps rejected and ambiguous inputs"
+  done
+
+  BEFORE="$(git --git-dir="$ORIGIN" rev-parse qa-evidence)"
+  echo excluded > "$SHOTS/denied.png"
+  echo target > "$SHOTS/other/target.png"
+  ln -s "$SHOTS/other" "$SHOTS/linked"
+  echo invalid > "$SHOTS/invalid.png"
+  echo hidden > "$SHOTS/.hidden.png"
+  echo text > "$SHOTS/unrelated.txt"
+  echo duplicate > "$SHOTS/duplicate.png"
+  OUT="$("$SH" "$CLI" --repo "$REPO" --ticket ENG-12 --branch fix/denied --gh-repo o/r --devserver-log "$DEVLOG" -- \
+    "$(entry "$SHOTS/linked/target.png" d AC2)" \
+    "$(entry "$SHOTS/invalid.png" d AC3 | jq -c '.criterion_id=true')" \
+    "$(entry "$SHOTS/.hidden.png" d AC4)" "$(entry "$SHOTS/unrelated.txt" d AC5)" \
+    "$(entry "$SHOTS/duplicate.png" d AC6 | sed 's/"result":/"result":"FAIL","result":/')" \
+    "$(entry "$SHOTS/denied.png" d AC1 | jq -c '.result="BLOCKED"')" 2>/dev/null)"
+  test -z "$OUT" && test -f "$SHOTS/denied.png" &&
+    test -f "$SHOTS/other/target.png" && test -f "$SHOTS/invalid.png" &&
+    test -f "$SHOTS/.hidden.png" && test -f "$SHOTS/unrelated.txt" && test -f "$SHOTS/duplicate.png" &&
+    test "$(git --git-dir="$ORIGIN" rev-parse qa-evidence)" = "$BEFORE"
+  assert "rejected-only batch leaves remote and input unchanged"
+
+  OUT="$("$SH" "$CLI" --repo "$REPO" --ticket ENG-12 --branch fix/.. --gh-repo o/r --devserver-log "$DEVLOG" -- \
+    "$(entry "$SHOTS/denied.png" d AC1)" 2>/dev/null)"
+  test -z "$OUT" && test -f "$SHOTS/denied.png" &&
+    test "$(git --git-dir="$ORIGIN" rev-parse qa-evidence)" = "$BEFORE"
+  assert "unsafe branch slug cannot redirect accepted evidence"
 
   REPO="$(build_repo "$SH_NAME-empty")"
   ORIGIN="$SCRATCH/$SH_NAME-empty-origin.git"
   OUT="$("$SH" "$CLI" --repo "$REPO" --ticket ENG-12 --branch fix/x --gh-repo o/r --devserver-log "$DEVLOG" -- \
     "$(entry "$SHOTS/missing.png" d AC1)" 2>/dev/null)"
-  assert $? "nothing to copy exits 0"
+  assert "nothing to copy exits 0"
   [ -z "$OUT" ] && [ "$(git --git-dir="$ORIGIN" rev-parse qa-evidence)" = "$(git --git-dir="$ORIGIN" rev-parse main)" ]
-  assert $? "nothing to copy publishes nothing"
+  assert "nothing to copy publishes nothing"
 
   "$SH" "$CLI" --repo "$REPO" --ticket ENG-12 --branch fix/x >/dev/null 2>&1
   [ $? -eq 2 ]
-  assert $? "missing --gh-repo exits 2"
+  assert "missing --gh-repo exits 2"
 }
 
 run_suite bash3 /bin/bash

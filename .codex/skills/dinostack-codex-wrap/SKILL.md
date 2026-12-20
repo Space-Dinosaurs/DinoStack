@@ -581,7 +581,7 @@ The net behavior of Part A is unchanged by this extraction: the cited reference 
 
 **`sid` rendering and namespace.** Staged entries take `sid` = `"s"` + decimal arrival index (`s0`, `s1`, ...). Fresh entries take `sid` = `"f"` + decimal arrival index (`f0`, `f1`, ...). Both are non-empty strings, disjoint by prefix. **Two live failure modes this prevents:** an integer `0` is falsy and raises a misleading "entry missing required 'sid'"; and staged and fresh entries are validated for uniqueness **against each other**, so two independently 0-based numberings collide, abort the run, leave staging untouched, and make every later run abort identically. **`sid` values MUST be echoed back verbatim; do not re-number.**
 
-The drain algorithm is defined normatively and executably in `$AE_REPO_DIR/bin/tests/drain_model.py`. It is NOT restated here. The contract is one sentence: **an entry is removed from staging if and only if it was PRESENTED to the adjudicator this run - whatever verdict it received, including rejection on the merits.**
+`$AE_REPO_DIR/bin/tests/drain_model.py` defines the drain. Before writing either memory file, verify that every staged or fresh `sid` presented this run has an explicit verdict. A missing or null verdict fails the whole table. On success, remove exactly the presented entries from staging, including explicit rejections.
 
 **The routing contract - that this step is reached at all - is defined in `$AE_REPO_DIR/bin/tests/reach_model.py` (invariant R1).** Any edit to the Step 0-pre short-circuit criteria, the zero-substance criteria, the light-path trigger, or the skip test below changes the routing surface that invariant covers.
 

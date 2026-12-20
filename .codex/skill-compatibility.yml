@@ -32,6 +32,16 @@
       "source_token": "content/references/skeptic-protocol.md"
     },
     {
+      "expected_target": "content/agents/skeptic.md",
+      "generated_token": "$AE_REPO_DIR/content/agents/skeptic.md",
+      "kind": "operational",
+      "occurrence_hash": "07fdb4734316516e90f284d5988324a9a55e44090cb923071e93f11ae22c2c59",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "content/agents/skeptic.md"
+    },
+    {
       "expected_target": "content/references/conductor-operating-rules.md",
       "generated_token": "$AE_REPO_DIR/content/references/conductor-operating-rules.md",
       "kind": "operational",
@@ -650,6 +660,16 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/worktree-lifecycle.md"
+    },
+    {
+      "expected_target": "content/references/planning-artifacts.md",
+      "generated_token": "$AE_REPO_DIR/content/references/planning-artifacts.md",
+      "kind": "operational",
+      "occurrence_hash": "3e77d0c8592782f17a327f97228c7d1b30a6cf6e200b46fb8918c46bf73639bb",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "content/references/planning-artifacts.md"
     },
     {
       "expected_target": "hooks/session-start-wrap.sh",
@@ -1602,16 +1622,6 @@
       "source_token": "Task"
     },
     {
-      "expected_target": "dinostack-codex-brief",
-      "generated_token": "$dinostack-codex-brief",
-      "kind": "operational",
-      "occurrence_hash": "b2c6ca749af33b9869095132180ef8eea73769592dd7364abbfbe8c570fe3e79",
-      "resolution_mode": "native-skill",
-      "scope": "dinostack-repository",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "/ds-brief"
-    },
-    {
       "expected_target": "dinostack-codex-implement-ticket",
       "generated_token": "$dinostack-codex-implement-ticket",
       "kind": "operational",
@@ -1892,16 +1902,6 @@
       "source_token": ".agentic/"
     },
     {
-      "expected_target": "content/agents/skeptic.md",
-      "generated_token": "$AE_REPO_DIR/content/agents/skeptic.md",
-      "kind": "operational",
-      "occurrence_hash": "d5f2f82f5d8430df15f58f819299f0c9aefaf5b28b79f1b3221ece2a40cbbf32",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "content/agents/skeptic.md"
-    },
-    {
       "expected_target": "content/SKILL.md",
       "generated_token": "$AE_REPO_DIR",
       "kind": "operational",
@@ -1930,6 +1930,16 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/task-state-file.md"
+    },
+    {
+      "expected_target": "content/references/planning-artifacts.md",
+      "generated_token": "$AE_REPO_DIR/content/references/planning-artifacts.md",
+      "kind": "operational",
+      "occurrence_hash": "d741d51efaf90afc6f20c70180172a1b37339f44425e4ca8f90f791889d68748",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "content/references/planning-artifacts.md"
     },
     {
       "expected_target": "dinostack-codex",
@@ -2320,16 +2330,6 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/delegation-detail.md"
-    },
-    {
-      "expected_target": "content/references/planning-artifacts.md",
-      "generated_token": "$AE_REPO_DIR/content/references/planning-artifacts.md",
-      "kind": "operational",
-      "occurrence_hash": "f7cba331bc86090ea51e99b6c9a2e3b708ad3e5cd7d1d6035c27b0265ae25cb2",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "content/references/planning-artifacts.md"
     },
     {
       "expected_target": "content/references/capture-classification.md",
@@ -4660,6 +4660,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "Task"
+    },
+    {
+      "expected_target": "filesystem read",
+      "generated_token": "Read",
+      "kind": "semantic-reference",
+      "occurrence_hash": "841c9c53955663146ddc8e5b7e2de51da7a63956ceb889c7d1b60d7cd60f5ff1",
+      "resolution_mode": "compatibility-preamble",
+      "scope": "codex-harness",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "Read"
     },
     {
       "expected_target": "bin/ds-emit",
@@ -7502,16 +7512,6 @@
       "source_token": "<cwd>/.agentic/"
     },
     {
-      "expected_target": "bin/tests/drain_model.py",
-      "generated_token": "$AE_REPO_DIR/bin/tests/drain_model.py",
-      "kind": "operational",
-      "occurrence_hash": "3e5f9ba29ce685d1f90b806ac1bfd1b3da6c5b85368b097d88fe71214da16f58",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "bin/tests/drain_model.py"
-    },
-    {
       "expected_target": "true",
       "generated_token": "true",
       "kind": "operational",
@@ -8330,6 +8330,16 @@
       "scope": "codex-harness",
       "source": "content/commands/ds-wrap.md",
       "source_token": "$CLAUDE_CODE_SESSION_ID"
+    },
+    {
+      "expected_target": "bin/tests/drain_model.py",
+      "generated_token": "$AE_REPO_DIR/bin/tests/drain_model.py",
+      "kind": "operational",
+      "occurrence_hash": "67ce96141782fec71259e37ab78236f85bd3ab95817c9eccbf94115c984e8ec6",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "bin/tests/drain_model.py"
     },
     {
       "expected_target": "filesystem read",

@@ -54,6 +54,70 @@ or duplicate registrations before retrying. `ds-doctor --json` reports
 source and delivery state. Trust remains unverified until tested in a fresh
 session. `ds-doctor --fix` does not edit project instructions.
 
+## Shared project corrections
+
+For a small set of project rules approved for the model and delegated workers,
+create a regular UTF-8 file at `.agentic/corrections.md` in each participating
+Git worktree. Check ignore rules before sharing it. Keep private notes out.
+Merge the following into `.agentic/config.json` for the selected adapters.
+
+```json
+{
+  "project_corrections": {"version": 1, "claude": "required", "codex": "required"}
+}
+```
+
+Omit an adapter or set it to `off` to disable delivery for that adapter.
+Project opt-out wins. Without a root `AGENTS.md`, the hook checks the first
+existing import in `CLAUDE.md` for the activation marker. It stays within
+the worktree and checks at most 32 imports and 1 MiB per file. When an
+oversized file has no complete marker in that prefix, the hook reports
+uncertain activation and withholds corrections. Duplicate configuration
+keys also prevent delivery. There is no automatic migration from existing memory.
+Keep existing Claude main-only imports and lookup settings as intended.
+To roll back, remove the new object and start a fresh session. A change cannot
+erase context already sent to a model.
+
+Update the installation, verify hook trust and start a new session so the
+Codex matcher change takes effect. Claude Code and Codex use the existing
+discovery hook on main-session startup, resume, compact and clear events
+where the host emits them. Lookup pointers still run only on startup.
+The serialized response budget is 8,500 characters including JSON escaping,
+framing, pointers and warnings. An oversized file produces a read request
+instead of a fragment. Missing or unsafe required files produce a request
+to resolve the source before affected work. Child sessions rely on the
+[worker handoff procedure](../content/references/subagent-protocol.md).
+Recheck when switching projects, including when no lifecycle event fires.
+These requests guide agents. They cannot enforce a read or prevent an
+unrelated browser, API or shell action.
+
+Run `ds-doctor --json` from the intended directory and inspect the
+`project_instructions` rows. The selected config directory follows
+`AGENTIC_CONFIG_DIR`, then the harness environment variable, then its
+standard home. The report distinguishes an omitted setting from explicit
+`off`. `available` means the correction fits the estimated startup response.
+`startup` counts discovery registrations and `lifecycle` counts registrations
+covering recovery with the helper installed. A negative count means unknown.
+Neither inspection nor emitted text proves model receipt. Verify a synthetic
+marker after startup, compaction and handoff before relying on delivery.
+
+Codex estimates cumulative project bytes from the root to the current
+directory, excluding global guidance. Each directory contributes its first
+nonempty `AGENTS.override.md`, `AGENTS.md` or configured fallback. The report
+shows estimated bytes included over file size. The default is 32,768 bytes.
+A larger `project_doc_max_bytes` in the selected `config.toml` can still
+overflow. DinoStack never changes that setting. CLI overrides, additional
+configuration layers and runtime trust can change actual behavior. Python
+before 3.11 lacks the TOML parser. Unsupported settings and unsafe sources
+make estimates uncertain. Claude inspection lists local instruction files,
+simple `@AGENTS.md` imports and known legacy memory ownership only.
+An import may be present on disk and absent from the actual prompt.
+
+The recovery prompt addresses silent loss of late project rules. Retire it
+when hosts guarantee complete delivery and verified recovery. Run
+`python3 -m pytest -q bin/tests/test_project_instructions.py` in DinoStack
+for disposable profile, budget, privacy and lifecycle tests.
+
 ## Delivery by harness
 
 | Adapter | Preferred route | Managed fallback |

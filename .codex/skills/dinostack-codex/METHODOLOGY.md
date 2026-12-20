@@ -359,6 +359,8 @@ Preamble:
 
 The promotion gate that sits between orchestration-planner output and the first engineer spawn: 0-1 Elevated units -> no Brief; 2-5 -> Brief; 6+ or cross-track or multi-session -> Plan. See `$AE_REPO_DIR/content/references/planning-artifacts.md` for the trigger table, track definition, gate-semantics authoring sequences, Brief template, Plan-tier directory layout, promotion mechanics, and `qa_default_skip` definition.
 
+**Every Elevated unit needs an outcome rubric before its first review.** Reuse the confirmed Brief rubric or encode only the operator's accepted criteria in the architect plan before plan review. Without an architect plan, the conductor includes the typed rubric inline in both engineer and Skeptic briefs. Ask only for missing intent that cannot be derived. See `$AE_REPO_DIR/content/references/planning-artifacts.md` §Brief template.
+
 **What blocks engineer spawn:**
 - Missing required artifact at any tier.
 - Brief or Plan Skeptic finds Critical or Major findings: same loop semantics as architect-plan Skeptic (re-route limits apply, max 3 fix passes).
@@ -367,7 +369,7 @@ The promotion gate that sits between orchestration-planner output and the first 
 - Cross-artifact alignment check has an unresolved UNCOVERED success criterion: blocks the Skeptic-on-Brief from running until resolved.
 
 **What does not block:**
-- Risk class = Elevated single-unit: no Brief required. The architect plan is the artifact.
+- A single Elevated unit needs no separate Brief.
 - A non-empty "Deferred defaults" section does not trigger the Open Questions hard gate ($AE_CORE_SKILL_ROOT/METHODOLOGY.md §Delegation).
 
 ## Risk Classification
@@ -683,5 +685,5 @@ Claude Code locks each isolation worktree (a double-force `git worktree remove -
 | **Code standards detail** | implementing or modifying code in a specific language, or writing a discovery-based check | `$AE_REPO_DIR/content/references/code-standards-detail.md` §Per-Language Strict Defaults - TypeScript/JS/Python/Go/Rust/Next.js linter and typecheck configs; §Browser Verification - `agent-browser` usage patterns; §Discovery-Based Check Discipline - empty-discovery-set hard-fail requirement |
 | **Conventions detail** | consulting the intent layer, context economy, or external comment rules | `$AE_REPO_DIR/content/references/conventions-detail.md` §The Intent Layer - artifact list, Project Config toggle catalog; §Context Economy - context-window discipline; §External Comment Discipline - PR/review comment, ticket description, commit message, and assembled PR-body rules |
 | **Capture classification** | deciding whether to write a learning entry at a mandatory trigger | `$AE_REPO_DIR/content/references/capture-classification.md` - guardrail-first precedence chain, two-gate MUST/SHOULD/SKIP table, per-trigger declaration format. Mandatory triggers and the `Capture:` block format: `$AE_REPO_DIR/content/references/conductor-operating-rules.md §learnings-agent` |
-| **Outcome rubric** | authoring or reviewing a Brief for Elevated work | `$AE_REPO_DIR/content/references/planning-artifacts.md` - line schema (`{id, line, verification_type: deterministic \| judgment}`), field guidance (distinct from Verification gate commands - the operator's semantic definition of done), verification-gate `Rubric lines resolved` subsection. Co-authored via `product-discovery` step 5b (staged to `docs/overview/_proposed/outcome-rubric.md`) and confirmed before Brief authoring; `$dinostack-codex-brief` Section 3 copies the staged draft or elicits rubric lines inline. Independent Skeptic grades judgment lines adversarially (step 3.5 in `$AE_REPO_DIR/content/agents/skeptic.md`); absence on Elevated is a Critical finding |
+| **Outcome rubric** | preparing or reviewing any Elevated unit | `$AE_REPO_DIR/content/references/planning-artifacts.md` §Brief template (schema and field guidance), `$AE_REPO_DIR/content/agents/skeptic.md` step 3.5 (independent grading) |
 | **Trigger catalog and open-goal loops** | setting up an action-triggered workflow or declaring a measured goal condition rather than a fixed unit list | `$AE_REPO_DIR/content/references/trigger-catalog.md` - three trigger types (manual / scheduled / action-triggered), open-goal loop contract (trigger / action / measured condition / hard-stop), yolo-guard: a trigger fires the conductor (never a worker-spawn bypass), risk classification plus a fresh Skeptic apply on every iteration regardless of how the loop was started |

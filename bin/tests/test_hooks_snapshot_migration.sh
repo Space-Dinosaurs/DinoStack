@@ -114,9 +114,9 @@ assert os.access(home / ".local/bin/ds-memory", os.X_OK)
 config = home / ("." + adapter) / ("hooks.json" if adapter == "codex" else "settings.json")
 groups = json.loads(config.read_text())["hooks"]["SessionStart"]
 needle = "memory-discovery.sh" if adapter == "codex" else "DINOSTACK_MEMORY_DISCOVERY="
-[(matcher, cmd)] = [(b["matcher"], h["command"]) for b in groups for h in b["hooks"]
+[(matcher, cmd)] = [(b.get("matcher"), h["command"]) for b in groups for h in b["hooks"]
                     if needle in h.get("command", "")]
-assert matcher == ("*" if adapter == "claude" else "startup")
+assert matcher == {"claude": "*", "codex": None, "gemini": "startup"}[adapter]
 [engine] = (home / ".agentic/hooks-snapshot").glob("*/hooks/memory_discovery.py")
 assert engine.is_file() and not engine.is_symlink() and home.resolve() in engine.resolve().parents
 project = home / "project"
@@ -134,6 +134,18 @@ assert invoke() == ""
 }))
 context = json.loads(invoke())["hookSpecificOutput"]["additionalContext"]
 assert f"ds-memory search --adapter {adapter}" in context and "PRIVATE_CANARY" not in context
+if adapter in ("claude", "codex"):
+    (project / ".agentic/config.json").write_text(json.dumps({
+        "memory_discovery": {"version": 1, adapter: {"notes": "lookup"}},
+        "project_corrections": {"version": 1, adapter: "required"}
+    }))
+    (project / ".agentic/corrections.md").write_text("PUBLIC_CANARY")
+    for source in ("startup", "resume", "compact", "clear"):
+        event["source"] = source
+        text = json.loads(invoke())["hookSpecificOutput"]["additionalContext"]
+        assert "PUBLIC_CANARY" in text and "PRIVATE_CANARY" not in text
+        assert ("ds-memory search" in text) == (source == "startup")
+    event["source"] = "startup"
 engine.unlink()
 assert invoke() == ""
 PY

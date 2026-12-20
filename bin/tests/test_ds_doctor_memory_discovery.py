@@ -113,6 +113,7 @@ def test_opencode_installed_plugin_and_unsupported_native(home):
     ("conflict", 1, "absent", "conflict", "WARN"),
 ])
 def test_doctor_routing(home, monkeypatch, state, native, fallback, mode, severity):
+    monkeypatch.setattr(memory, "_instructions", lambda *_: None)
     discovery = SimpleNamespace(
         ADAPTERS=("claude",), ERRORS=(ValueError,), worktree=Path,
         _settings=lambda root: {"claude": {"notes": "private marker"}},
@@ -132,7 +133,8 @@ def test_doctor_routing(home, monkeypatch, state, native, fallback, mode, severi
     assert not doc.has_unresolved_findings()
 
 
-def test_unconfigured_project_skips_instruction_and_profile_reads(home, monkeypatch):
+def test_unconfigured_lookup_skips_fallback_and_profile_reads(home, monkeypatch):
+    monkeypatch.setattr(memory, "_instructions", lambda *_: None)
     discovery = SimpleNamespace(
         ADAPTERS=("claude", "cursor", "codex"), ERRORS=(ValueError,), worktree=Path,
         _settings=lambda root: {}, discovery_status=pytest.fail,
