@@ -233,8 +233,9 @@ def test_publication_fetch_pins_remote_base(tmp_path):
     repo = fixture.build_knowledge_consumer_shape(tmp_path, ONLY_MEMORY)
     head = git(repo, "rev-parse", "HEAD")
     tree = git(repo, "rev-parse", "HEAD^{tree}")
-    advanced = git(repo, "commit-tree", tree, "-p", head, "-m", "advance remote")
-    git(repo, "push", str(repo.origin_dir), f"{advanced}:refs/heads/{repo.branch_name}")
+    origin = str(repo.origin_dir)
+    advanced = git(repo, "-C", origin, "commit-tree", tree, "-p", head, "-m", "advance remote")
+    git(repo, "-C", origin, "update-ref", f"refs/heads/{repo.branch_name}", advanced, head)
     assert git(repo, "rev-parse", f"origin/{repo.branch_name}") == head
     result, _, _ = wrap(repo, "--publish")
     assert result["publication"] == "pushed"
