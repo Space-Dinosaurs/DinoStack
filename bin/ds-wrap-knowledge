@@ -56,7 +56,7 @@ def regular(path):
     return path
 
 
-def state(name, required=False):
+def state(name):
     path = regular(ROOT / ".agentic" / name)
     if path.exists():
         try:
@@ -65,8 +65,6 @@ def state(name, required=False):
                 return data
         except ValueError:
             pass
-        if required:
-            raise ValueError(f"invalid {path}")
     return {}
 
 
@@ -124,9 +122,9 @@ def gate(name, excluded, pin, prior):
 
 
 def candidates(pin, outcome):
-    excluded = state("config.json", required=True).get("knowledge_commit_exclude", [])
+    excluded = state("config.json").get("knowledge_commit_exclude", [])
     if not isinstance(excluded, list) or not all(isinstance(item, str) for item in excluded):
-        raise ValueError("invalid knowledge_commit_exclude in .agentic/config.json")
+        excluded = []
     prior = state("knowledge-commit-state.json")
     files = {}
     for name in FILES:

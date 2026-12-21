@@ -191,12 +191,24 @@ def test_gates_prior_capture_and_first_file(tmp_path):
     assert git(repo, "rev-parse", result["local_commit"] + "^") == git(repo, "rev-parse", "baseline")
 
 
+@pytest.mark.parametrize(
+    "config", ["{", "[]", '{"knowledge_commit_exclude":"MEMORY.md"}', '{"knowledge_commit_exclude":[null,"MEMORY.md"]}']
+)
+def test_gates_malformed_config_defaults_to_no_exclusions(tmp_path, config):
+    repo = fixture.build_knowledge_consumer_shape(tmp_path, ONLY_MEMORY)
+    (repo.repo_dir / ".agentic/config.json").write_text(config)
+    result, _, _ = wrap(repo)
+    assert result["status"] == "local-only"
+    assert result["files_committed_local"] == [MEMORY]
+    assert git(repo, "show", f"{result['local_commit']}:{MEMORY}") == (repo.repo_dir / MEMORY).read_text().strip()
+
+
 @pytest.mark.parametrize("unsafe", ["config", "worktree"])
 def test_gates_unsafe_setup(tmp_path, unsafe):
     repo = fixture.build_knowledge_consumer_shape(tmp_path, ONLY_MEMORY)
     state = repo.repo_dir / ".agentic"
     if unsafe == "config":
-        (state / "config.json").write_text('{"knowledge_commit_exclude":"MEMORY.md"}')
+        (state / "config.json").symlink_to(tmp_path / "config.json")
     else:
         (state / "worktrees").symlink_to(tmp_path)
     result, _, trace = wrap(repo)

@@ -89,7 +89,7 @@ CLI tools
   Workflow helpers            ds-codex-dispatch ds-codex-session-id ds-continuation ds-defer ds-emit
                               ds-evidence ds-keepalive-wrap ds-pr-delivery-record ds-qa-evidence-publish
                               ds-ticket-ci ds-ticket-commit ds-ticket-finish ds-ticket-grant ds-ticket-setup
-                              ds-wrap-acquire-lock ds-wrap-release-lock
+                              ds-wrap-acquire-lock ds-wrap-knowledge ds-wrap-release-lock
 
 Usage patterns
 
