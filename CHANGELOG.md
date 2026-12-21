@@ -3,10 +3,18 @@
 
 # Changelog
 
+## 2026-12-21
+
+### Uncategorized
+
+- **#1172** [Save eligible wrap memory locally before optional publication](https://github.com/Space-Dinosaurs/DinoStack/pull/1172) - tyson-solara6
+
 ## 2026-12-20
 
 ### Uncategorized
 
+- **#1171** [Restore scoped task state after compaction in Claude Code and Codex](https://github.com/Space-Dinosaurs/DinoStack/pull/1171) - tyson-solara6
+- **#1170** [Detect missing project instructions, recover shared corrections and protect QA publication](https://github.com/Space-Dinosaurs/DinoStack/pull/1170) - tyson-solara6
 - **#1167** [Refresh changed DinoStack guidance in active Claude Code and Codex sessions](https://github.com/Space-Dinosaurs/DinoStack/pull/1167) - tyson-solara6
 
 ## 2026-12-19
@@ -2502,7 +2510,6 @@
 
 - **#52** [align methodology with parallel-by-default philosophy](https://github.com/Space-Dinosaurs/DinoStack/pull/52) - tyson-solara6
 - **#49** [inject corpus-level dimension signal into editor brief](https://github.com/Space-Dinosaurs/DinoStack/pull/49) - tyson-solara6
-- **#44** [interactive planning command + downstream wiring](https://github.com/Space-Dinosaurs/DinoStack/pull/44) - tyson-solara6
 
 ### Fixes
 
@@ -2511,12 +2518,9 @@
 ### Documentation
 
 - **#53** [regenerate infographics with full label fidelity](https://github.com/Space-Dinosaurs/DinoStack/pull/53) - tyson-solara6
-- **#43** [add planning-tier slide deck + partial-rebuild deploy guidance](https://github.com/Space-Dinosaurs/DinoStack/pull/43) - tyson-solara6
 
 ### Maintenance
 
 - **#51** [formalize conductor-vs-subagent worktree mental model](https://github.com/Space-Dinosaurs/DinoStack/pull/51) - tyson-solara6
 - **#48** [trigger redeploy under fullmetalblanket identity (rebase)](https://github.com/Space-Dinosaurs/DinoStack/pull/48) - tyson-solara6
 - **#47** [trigger redeploy under fullmetalblanket identity](https://github.com/Space-Dinosaurs/DinoStack/pull/47) - tyson-solara6
-- **#46** [trigger redeploy with team-authorized author](https://github.com/Space-Dinosaurs/DinoStack/pull/46) - tyson-solara6
-- **#45** [rebaseline methodology SHA after PR #44](https://github.com/Space-Dinosaurs/DinoStack/pull/45) - tyson-solara6
