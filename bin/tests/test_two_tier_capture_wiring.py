@@ -98,4 +98,4 @@ def test_ds_wrap_part_e_excludes_compiled_memory_md():
 
 def test_ds_wrap_part_g_ships_new_shards_with_memory_md():
     part_g = _text("content/commands/ds-wrap.md").split("**Part G - Knowledge-file commit.**", 1)[1]
-    assert "ds-memory-capture new-shards --ref origin/<BASE_BRANCH>" in part_g
+    assert "ds-memory-capture new-shards --ref <pinned-sha>" in part_g

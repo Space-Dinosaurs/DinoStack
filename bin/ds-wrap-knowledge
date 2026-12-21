@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""Purpose: Capture wrap knowledge independently of remote publication.
+Public API: ds-wrap-knowledge --base NAME [--publish | --no-commit] at the project root.
+Upstream deps: Git, ds-migrate, ds-memory-capture, ds-emit.
+Downstream consumers: /ds-wrap Part G reads the JSON event data on stdout.
+Failure modes: Diagnostics on stderr and a soft-failure outcome, never a forced cleanup.
+Performance: One linked checkout per non-empty capture, network only with --publish.
+"""
+
+import argparse
+import json
+import os
+import re
+import secrets
+import shlex
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+BIN = Path(__file__).resolve().parent
+ROOT = Path.cwd()
+MEMORY = "MEMORY.md"
+FILES = (MEMORY, "decisions.md", ".agentic/learnings.md", "AGENTS.md", ".agentic/tracking.md")
+SHARDS = Path(".agentic/memory-shards")
+ERRORS = (ValueError, RuntimeError, OSError, subprocess.SubprocessError)
+
+
+def warn(message):
+    print("[wrap: Part G]", " ".join(str(message).splitlines()), file=sys.stderr)
+
+
+def run(*args, cwd=ROOT, allow=(0,), remote=False):
+    env = os.environ.copy()
+    if not remote:
+        env["GIT_ALLOW_PROTOCOL"] = ""
+    proc = subprocess.run(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=90)
+    if proc.returncode not in allow:
+        raise RuntimeError(proc.stderr.decode(errors="replace").strip() or f"{args[0]} failed ({proc.returncode})")
+    return proc
+
+
+def git(*args, **kwargs):
+    return run("git", *args, **kwargs).stdout.decode().strip()
+
+
+def safe(path):
+    if path.resolve() != path or path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+        raise ValueError(f"unsafe path {path}")
+    return path
+
+
+def regular(path):
+    if safe(path).exists() and (not path.is_file() or path.stat().st_nlink != 1):
+        raise ValueError(f"expected regular file at {path}")
+    return path
+
+
+def state(name, required=False):
+    path = regular(ROOT / ".agentic" / name)
+    if path.exists():
+        try:
+            data = json.loads(path.read_bytes())
+            if isinstance(data, dict):
+                return data
+        except ValueError:
+            pass
+        if required:
+            raise ValueError(f"invalid {path}")
+    return {}
+
+
+def baseline(base, publish):
+    ref = f"refs/heads/{base}"
+    git("check-ref-format", ref)
+    if publish:
+        tracking = f"refs/remotes/origin/{base}"
+        try:
+            git(
+                "fetch", "--no-tags", "--no-recurse-submodules", "--refmap=", "origin", f"{ref}:{tracking}", remote=True
+            )
+            return git("rev-parse", "--verify", tracking + "^{commit}"), True
+        except ERRORS as error:
+            warn(f"fetch unavailable, using local baseline only: {error}")
+    for local in (ref, "HEAD"):
+        sha = git("rev-parse", "--verify", "-q", local + "^{commit}", allow=(0, 1))
+        if sha:
+            return sha, False
+    raise ValueError("no local base commit or HEAD available")
+
+
+def matches(sha, name, data):
+    blob = run("git", "cat-file", "blob", f"{sha}:{name}", allow=(0, 128))
+    return blob.returncode == 0 and blob.stdout == data
+
+
+def gate(name, excluded, pin, prior):
+    path = ROOT / name
+    if not os.path.lexists(path):
+        return "absent", None
+    if name in excluded:
+        warn(f"{name} is excluded via knowledge_commit_exclude - not committed.")
+        return "excluded", None
+    regular(path)
+    verify = run(BIN / "ds-migrate", "verify-commit-path", name, "--project-root", ROOT, allow=(0, 1, 2))
+    if verify.returncode == 1:
+        warn(f"ERROR: {name} is ignored (DEFEATED NEGATION). Fix .gitignore by hand, then re-run ds-migrate apply.")
+        return "ignored", None
+    if not run("git", "check-ignore", "-q", "--", name, allow=(0, 1)).returncode:
+        warn(f"{name} is gitignored (rule: {git('check-ignore', '-v', '--', name)}) - not committed.")
+        return "ignored", None
+    data = path.read_bytes()
+    if matches(pin, name, data):
+        return "unchanged", None
+    sha = str(prior.get("commit", ""))
+    if (
+        re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", sha)
+        and git("rev-parse", "--verify", "-q", sha + "^{commit}", allow=(0, 1))
+        and matches(sha, name, data)
+    ):
+        warn(f"{name} already captured on the ticket PR branch {prior.get('branch')} (commit {sha}).")
+        return "already-captured", None
+    return "uncaptured", data
+
+
+def candidates(pin, outcome):
+    excluded = state("config.json", required=True).get("knowledge_commit_exclude", [])
+    if not isinstance(excluded, list) or not all(isinstance(item, str) for item in excluded):
+        raise ValueError("invalid knowledge_commit_exclude in .agentic/config.json")
+    prior = state("knowledge-commit-state.json")
+    files = {}
+    for name in FILES:
+        try:
+            reason, data = gate(name, excluded, pin, prior)
+        except ERRORS as error:
+            warn(f"{name} could not be captured: {error}")
+            outcome["files_uncaptured"].append(name)
+            continue
+        if name == MEMORY:
+            outcome["memory"] = reason
+        if reason in ("excluded", "ignored"):
+            outcome["files_skipped_ignored"].append(name)
+        if data is not None:
+            files[name] = data
+    if MEMORY in files and safe(ROOT / SHARDS).is_dir():
+        for shard in (ROOT / SHARDS).glob("*.md"):
+            regular(shard)
+        shards = run(BIN / "ds-memory-capture", "--dir", ROOT, "new-shards", "--ref", pin)
+        if shards.stderr:
+            raise RuntimeError(shards.stderr.decode(errors="replace"))
+        for name in shards.stdout.decode().splitlines():
+            if Path(name).parent != SHARDS:
+                raise ValueError(f"unexpected shard path {name}")
+            files[name] = regular(ROOT / name).read_bytes()
+    return files
+
+
+def check_carrier(path, branch, head):
+    if (
+        safe(path) != Path(git("rev-parse", "--show-toplevel", cwd=path))
+        or git("rev-parse", "--absolute-git-dir", cwd=path) == git("rev-parse", "--absolute-git-dir")
+        or git("symbolic-ref", "HEAD", cwd=path) != f"refs/heads/{branch}"
+        or git("rev-parse", "HEAD", cwd=path) != head
+        or git("rev-parse", f"refs/heads/{branch}") != head
+        or (path / git("rev-parse", "--git-common-dir", cwd=path)).resolve()
+        != Path(git("rev-parse", "--git-common-dir")).resolve()
+    ):
+        raise RuntimeError("knowledge worktree, branch or tip changed")
+
+
+def deletion_warning(path, pin, today):
+    targets = state("compression-state.json").get("targets", {})
+    memory = targets.get(str(ROOT / MEMORY), {}) if isinstance(targets, dict) else {}
+    for line in git("diff", "--cached", "--numstat", "--no-renames", pin, cwd=path).splitlines():
+        _, deleted, name = line.split("\t", 2)
+        if deleted in ("-", "0"):
+            continue
+        detail = f"{name} has {deleted} deleted lines vs {pin}"
+        if name == MEMORY and isinstance(memory, dict) and memory.get("last_compressed_at") == today:
+            warn(
+                f"NOTE: {detail} - Part E compressed this file this session under Skeptic fact-loss review "
+                "(pre-compression backups at .agentic/wrap/memory-backups/)."
+            )
+        else:
+            warn(
+                f"WARNING: {detail} - this commit may revert content another session already merged. "
+                "Review the PR diff carefully before merging."
+            )
+
+
+def cleanup(path, branch, pin, files):
+    try:
+        head = git("rev-parse", "HEAD", cwd=path)
+        check_carrier(path, branch, head)
+        if head == pin:
+            for name, data in files.items():
+                dest = regular(path / name)
+                if dest.exists() and dest.read_bytes() == data:
+                    if git("--literal-pathspecs", "ls-tree", pin, "--", name):
+                        git(
+                            "--literal-pathspecs",
+                            "restore",
+                            "--source",
+                            pin,
+                            "--staged",
+                            "--worktree",
+                            "--",
+                            name,
+                            cwd=path,
+                        )
+                    else:
+                        git("--literal-pathspecs", "restore", "--staged", "--", name, cwd=path, allow=(0, 1))
+                        dest.unlink()
+        git("worktree", "remove", str(safe(path)))
+    except ERRORS as error:
+        warn(f"could not remove {path}: {error}")
+
+
+def commit(pin, files, outcome):
+    now = datetime.now(timezone.utc)
+    branch = f"chore/knowledge-{now:%Y%m%d}-{secrets.token_hex(3)}"
+    path = safe(ROOT / ".agentic/worktrees" / branch)
+    if path.exists():
+        raise ValueError(f"worktree path already exists: {path}")
+    copied = {}
+    try:
+        git("worktree", "add", "-b", branch, str(path), pin)
+        outcome["branch"] = branch
+        check_carrier(path, branch, pin)
+        for name, data in files.items():
+            dest = regular(path / name)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+            copied[name] = data
+        git("--literal-pathspecs", "add", "--", *files, cwd=path)
+        staged = git("write-tree", cwd=path)
+        changed = run("git", "diff", "--no-renames", "--name-only", "-z", pin, staged).stdout.decode()
+        if set(changed.split("\0")[:-1]) != set(files) or not all(matches(staged, f, d) for f, d in files.items()):
+            raise RuntimeError("staged paths or content differ from intended knowledge files")
+        outcome["files_staged"] = list(files)
+        if not all(git("config", key, cwd=path, allow=(0, 1)) for key in ("user.name", "user.email")):
+            outcome["status"] = "failed"
+            raise ValueError("git user.name/user.email not configured")
+        deletion_warning(path, pin, now.date().isoformat())
+        check_carrier(path, branch, pin)
+        outcome["status"] = "commit-failed"
+        names = ", ".join(Path(name).name for name in files)
+        git("commit", "-s", "-m", f"chore(knowledge): capture {names} from session", cwd=path)
+        sha = git("rev-parse", "HEAD", cwd=path)
+        check_carrier(path, branch, sha)
+        if git("show", "-s", "--format=%P %T", sha) != f"{pin} {staged}":
+            raise RuntimeError("commit parent or tree changed")
+        return sha
+    finally:
+        if path.is_dir() and (path / ".git").is_file():
+            cleanup(path, branch, pin, copied)
+
+
+def capture(args, outcome):
+    if args.no_commit:
+        outcome.update(status="commit-skipped", memory="prohibited")
+        return
+    pin, publish = baseline(args.base, args.publish)
+    files = candidates(pin, outcome)
+    if not files:
+        if not outcome["files_uncaptured"]:
+            outcome["status"] = "no-changes"
+        return
+    sha = commit(pin, files, outcome)
+    branch = outcome["branch"]
+    outcome.update(
+        status="local-only",
+        local_commit=sha,
+        files_committed_local=list(files),
+        publication="unavailable" if args.publish else "withheld",
+    )
+    if MEMORY in files:
+        outcome["memory"] = "captured"
+    if publish:
+        outcome.update(status="push-failed", publication="failed")
+        if git("rev-parse", f"refs/heads/{branch}") != sha:
+            raise ValueError("local branch changed before push")
+        git(
+            "-c",
+            "push.followTags=false",
+            "push",
+            "--recurse-submodules=no",
+            "-u",
+            "origin",
+            f"{sha}:refs/heads/{branch}",
+            remote=True,
+        )
+        outcome.update(status="committed", publication="pushed", files_committed=list(files))
+        warn(f"gh pr create --base {shlex.quote(args.base)} --head {branch}")
+
+
+def main():
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--base", required=True)
+    flags = parser.add_mutually_exclusive_group()
+    flags.add_argument("--publish", action="store_true")
+    flags.add_argument("--no-commit", action="store_true")
+    args = parser.parse_args()
+    outcome = dict(
+        site="wrap-part-g",
+        status="setup-failed",
+        branch=None,
+        local_commit=None,
+        files_staged=[],
+        files_committed=[],
+        files_committed_local=[],
+        files_skipped_ignored=[],
+        files_uncaptured=[],
+        publication="not-applicable",
+        memory="uncaptured",
+    )
+    try:
+        for name in git("rev-parse", "--local-env-vars").splitlines():
+            os.environ.pop(name, None)
+        os.environ.update(
+            AGENTIC_DIR=".agentic",
+            GIT_TERMINAL_PROMPT="0",
+            GIT_NO_LAZY_FETCH="1",
+            GIT_NO_REPLACE_OBJECTS="1",
+            GIT_OPTIONAL_LOCKS="0",
+        )
+        if Path(git("rev-parse", "--show-toplevel")) != ROOT:
+            raise ValueError("invoke from the project root")
+        try:
+            capture(args, outcome)
+        except ERRORS as error:
+            warn(f"{outcome['status']}: {error}")
+        regular(ROOT / ".agentic/events.jsonl")
+        run(BIN / "ds-emit", "knowledge_commit", "-", "-", json.dumps(outcome))
+    except ERRORS as error:
+        warn(error)
+    print(json.dumps(outcome))
+
+
+if __name__ == "__main__":
+    main()

@@ -155,7 +155,7 @@ Applies Part G's per-file gating (`content/commands/ds-wrap.md` §Part G - Knowl
 For each file that survives gating, compute a tracker key `<path>:<hash>` where `<hash>` is the first 8 hex characters of the SHA-256 of `git diff origin/<BASE_BRANCH> -- <path>` (the file's own pending diff, not its full contents). If that exact key is not already present in `.agentic/.knowledge-strand-surfaced`, emit at the next user-facing turn boundary:
 
 ```
-KNOWLEDGE-STRAND: <file1>, <file2> have local changes not yet committed - run /ds-wrap to capture and commit them.
+KNOWLEDGE-STRAND: <file1>, <file2> differ from origin/<BASE_BRANCH>. Check the latest wrap branch before using /ds-wrap to capture outstanding changes.
 [phase: knowledge-strand]
 ```
 
