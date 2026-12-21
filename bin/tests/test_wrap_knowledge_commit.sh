@@ -89,7 +89,12 @@ else
   _fail "zero-substance skip enumeration in $WRAP does not mention Part G - a zero-substance session would leave Part G's skip condition undocumented (spec item 11)."
 fi
 
-if grep -qF 'the Part G outcome (files committed and the pushed branch name' "$WRAP"; then
+if grep -qF 'ds-wrap-knowledge --base "$BASE_BRANCH"' "$WRAP" &&
+   grep -qF 'Pass `--no-commit`' "$WRAP" &&
+   grep -qF 'Add `--publish` only with existing authorization' "$WRAP" &&
+   grep -qF 'the Part G outcome (verified local files, branch and SHA' "$WRAP" &&
+   grep -qF 'report its own `memory` result' "$WRAP" &&
+   ! grep -qF 'Commit it before ending the session' "$WRAP"; then
   _pass "relay-confirmation block reports the Part G outcome"
 else
   _fail "relay-confirmation block in $WRAP does not report the Part G outcome - spec item 12 requires the confirmation to include it."

@@ -91,6 +91,10 @@ bin/ds-status::instead of a bare relative Path(".agentic/...") that would
 bin/ds-status::lock_dir = _agentic_root() / ".agentic" / "wrap" / "lock"
 bin/ds-tracker::return Path(cwd or Path.cwd()) / ".agentic" / TRACKER_FILE
 bin/ds-wrap-acquire-lock::lockPath = path.join(resolveAgenticCwd(cwd), '.agentic', 'wrap', 'lock');
+bin/ds-wrap-knowledge::SHARDS = Path(".agentic/memory-shards")
+bin/ds-wrap-knowledge::path = regular(ROOT / ".agentic" / name)
+bin/ds-wrap-knowledge::path = safe(ROOT / ".agentic/worktrees" / branch)
+bin/ds-wrap-knowledge::regular(ROOT / ".agentic/events.jsonl")
 bin/ds-wrap-release-lock::* hardcoded path.join(cwd, '.agentic', 'wrap', 'lock')).
 bin/ds-wrap-release-lock::const LOCK_SUFFIX = path.join('.agentic', 'wrap', 'lock');
 bin/ds-wrap-release-lock::let lockPath = path.join(resolveAgenticCwd(cwd), '.agentic', 'wrap', 'lock');

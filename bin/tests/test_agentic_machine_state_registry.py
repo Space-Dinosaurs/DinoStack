@@ -118,6 +118,8 @@ REVIEWED_NOT_DISPOSABLE: Dict[str, str] = {
     "identity.yml": "protected: operator identity override",
     "team.yml": "protected: operator team config",
     "learnings.md": "protected: curated learnings",
+    "tracking.md": "protected: project tracking notes captured by ds-wrap-knowledge",
+    "knowledge-commit-state.json": "protected: ticket commit used to avoid duplicate wrap captures",
     "corrections.md": "protected: project-authored corrections shared with workers",
     "memory.md": "protected: legacy fact store",
     "memory": "protected: auto-memory directory",

@@ -6492,26 +6492,6 @@
       "source_token": ".claude/settings.local.json"
     },
     {
-      "expected_target": ".agentic/memory-pending.md",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/memory-pending.md",
-      "kind": "operational",
-      "occurrence_hash": "092800ff26f3b9e09e452ce5f4867402593a09261f06d39a3e17946e244a88f6",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/memory-pending.md"
-    },
-    {
-      "expected_target": ".gitignore",
-      "generated_token": "$AE_PROJECT_DIR/.gitignore",
-      "kind": "operational",
-      "occurrence_hash": "097ccd3ba345c6e111ebe9e73f0926a9de07f307b3b287b930e8f9de9a4ba7a8",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".gitignore"
-    },
-    {
       "expected_target": "content/commands/ds-init-project.md",
       "generated_token": "manual workflow 'ds-init-project' via `$AE_REPO_DIR/bin/ds-codex-dispatch command ds-init-project`",
       "kind": "operational",
@@ -6560,16 +6540,6 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": "<cwd>/.agentic/memory-pending.md"
-    },
-    {
-      "expected_target": ".agentic/tracking.md",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/tracking.md",
-      "kind": "operational",
-      "occurrence_hash": "0b467a30c0ea1743392db5d909d9e85ce6c957b06cb77ac2ab35918865fd7fe5",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/tracking.md"
     },
     {
       "expected_target": "content/references/skeptic-protocol.md",
@@ -6712,6 +6682,16 @@
       "source_token": ".agentic/wrap/deferred-activity.jsonl.draining.<pid>"
     },
     {
+      "expected_target": ".agentic/worktrees/<branch-name>",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/worktrees/<branch-name>",
+      "kind": "operational",
+      "occurrence_hash": "12fa4104a4b14a8d77fa7907222e090fb4a84d5192bce81587595dd0d1ecf4f3",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": ".agentic/worktrees/<branch-name>"
+    },
+    {
       "expected_target": ".agentic/memory-pending.md",
       "generated_token": "$AE_PROJECT_DIR/.agentic/memory-pending.md",
       "kind": "operational",
@@ -6730,16 +6710,6 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-wrap.md",
       "source_token": "content/agents/wrap-ticket.md"
-    },
-    {
-      "expected_target": ".agentic/worktrees/<branch-name>",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/worktrees/<branch-name>",
-      "kind": "operational",
-      "occurrence_hash": "176e8a9c654b9e96f44e0d22c4cb2c0c81953be808be1d6dbb9f48f7c129c417",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/worktrees/<branch-name>"
     },
     {
       "expected_target": ".claude/settings.local.json",
@@ -6895,16 +6865,6 @@
       "expected_target": "dinostack-codex-wrap",
       "generated_token": "$dinostack-codex-wrap",
       "kind": "operational",
-      "occurrence_hash": "21ace12ef005695cf69aeb2f6b6b8d2401b1dd5cc285d9d7c84b6c6255bd1f78",
-      "resolution_mode": "native-skill",
-      "scope": "dinostack-repository",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "/ds-wrap"
-    },
-    {
-      "expected_target": "dinostack-codex-wrap",
-      "generated_token": "$dinostack-codex-wrap",
-      "kind": "operational",
       "occurrence_hash": "22cdb281e91847127e2a27d8cd3b58136bfbdcbca11cfbb49d1038ddb5e9915b",
       "resolution_mode": "native-skill",
       "scope": "dinostack-repository",
@@ -6950,16 +6910,6 @@
       "scope": "dinostack-repository",
       "source": "content/commands/ds-wrap.md",
       "source_token": "`/ds-init-project`"
-    },
-    {
-      "expected_target": ".agentic/learnings.md",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/learnings.md",
-      "kind": "operational",
-      "occurrence_hash": "244a0c3ca16dd2c23d944a0ebd0946db6c5371c13514d31854028ece5cd2edbd",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/learnings.md"
     },
     {
       "expected_target": "~/.codex/projects/[hash]/context.md",
@@ -7072,16 +7022,6 @@
       "source_token": "/tmp"
     },
     {
-      "expected_target": ".agentic/learnings.md",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/learnings.md",
-      "kind": "operational",
-      "occurrence_hash": "281a29e48f819b1120bb53f4b3e40d8539d61b384589f563333ac7646109d64f",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/learnings.md"
-    },
-    {
       "expected_target": "content/commands/ds-wrap.md",
       "generated_token": "$AE_REPO_DIR/content/commands/ds-wrap.md",
       "kind": "operational",
@@ -7192,16 +7132,6 @@
       "source_token": ".agentic/memory.md"
     },
     {
-      "expected_target": "dinostack-codex-wrap",
-      "generated_token": "$dinostack-codex-wrap",
-      "kind": "operational",
-      "occurrence_hash": "2e1575ea114dc49846bd9fbb2f4c1cceea733c36efd47a553bc2b70b980fc447",
-      "resolution_mode": "native-skill",
-      "scope": "dinostack-repository",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "/ds-wrap"
-    },
-    {
       "expected_target": ".agentic/tracker.yml",
       "generated_token": "$AE_PROJECT_DIR/.agentic/tracker.yml",
       "kind": "operational",
@@ -7250,16 +7180,6 @@
       "scope": "codex-harness",
       "source": "content/commands/ds-wrap.md",
       "source_token": "Read"
-    },
-    {
-      "expected_target": ".agentic/wrap/lock",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/wrap/lock",
-      "kind": "operational",
-      "occurrence_hash": "313524ba9cbcf26e51c676fefdc5d369de761df8af688692c35103fd51d41407",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/wrap/lock"
     },
     {
       "expected_target": ".agentic/learnings.md",
@@ -7342,16 +7262,6 @@
       "source_token": "hooks/tests/test-wrap-context-format-golden.js"
     },
     {
-      "expected_target": ".agentic/wrap/memory-backups/",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/wrap/memory-backups/",
-      "kind": "operational",
-      "occurrence_hash": "3686615b36c3713a0440195b944b2a17ff35d9b4c855000adcc9f04f2b5f0509",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/wrap/memory-backups/"
-    },
-    {
       "expected_target": "then",
       "generated_token": "then",
       "kind": "operational",
@@ -7360,6 +7270,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-wrap.md",
       "source_token": "then"
+    },
+    {
+      "expected_target": ".agentic/config.json",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/config.json",
+      "kind": "operational",
+      "occurrence_hash": "37db726d3b5db5e5b08dad2f85e0fef1c5fe2b54f69f1f3d1df1311efa6a251c",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": ".agentic/config.json"
     },
     {
       "expected_target": "~/.codex/projects/[hash]/context.md",
@@ -7482,16 +7402,6 @@
       "source_token": "`<cwd>/.agentic/context.md` is now a DERIVED ROLLUP: `_wrap.md` (this curated region, everything up to the `## Session Activity` sentinel) plus one block per per-session shard in `<cwd>/.agentic/context.d/` (everything from the sentinel onward), recomposed on every Stop turn. Every session still READS `context.md` as its first action - that contract is unchanged. What changed is that `/ds-wrap` must never write `context.md` directly: the next Stop turn regenerates it, so a direct write is silently discarded. Write `_wrap.md` and let the rollup pick it up."
     },
     {
-      "expected_target": ".agentic/learnings.md",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/learnings.md",
-      "kind": "operational",
-      "occurrence_hash": "3caf61531d4d57adcec69c549a6a08d8e1a7fd7e32d110615378738915f17ca3",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/learnings.md"
-    },
-    {
       "expected_target": "node",
       "generated_token": "node",
       "kind": "operational",
@@ -7592,16 +7502,6 @@
       "source_token": ".gitignore"
     },
     {
-      "expected_target": "bin/ds-emit",
-      "generated_token": "$AE_REPO_DIR/bin/ds-emit",
-      "kind": "operational",
-      "occurrence_hash": "45b0a9fda6e9c4bfe8d222e1f4a478ad6d9e2246cb39a4b5fbb5dc5b0fa6e9b4",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "bin/ds-emit"
-    },
-    {
       "expected_target": "$HOME/.claude",
       "generated_token": "$AE_SHARED_CONFIG_DIR",
       "kind": "operational",
@@ -7630,16 +7530,6 @@
       "scope": "display-only",
       "source": "content/commands/ds-wrap.md",
       "source_token": "/dev"
-    },
-    {
-      "expected_target": "content/commands/ds-implement-ticket.md",
-      "generated_token": "$AE_REPO_DIR/content/commands/ds-implement-ticket.md",
-      "kind": "operational",
-      "occurrence_hash": "464cd1c112da11bbf74ba80de5d51d0d74f2822691c500da4af4615642e34a0b",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "content/commands/ds-implement-ticket.md"
     },
     {
       "expected_target": "dinostack-codex-wrap",
@@ -7742,16 +7632,6 @@
       "source_token": "/ds-wrap"
     },
     {
-      "expected_target": "dinostack-codex-wrap",
-      "generated_token": "$dinostack-codex-wrap",
-      "kind": "operational",
-      "occurrence_hash": "4fb87439fd84ed748b7c910942d493f3d663d90ac25a2c0e7f7df86c88dd09f7",
-      "resolution_mode": "native-skill",
-      "scope": "dinostack-repository",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "/ds-wrap"
-    },
-    {
       "expected_target": "shell",
       "generated_token": "Bash",
       "kind": "semantic-reference",
@@ -7830,6 +7710,16 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": ".agentic/agents-md-pending.md"
+    },
+    {
+      "expected_target": ".agentic/memory-pending.md",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/memory-pending.md",
+      "kind": "operational",
+      "occurrence_hash": "52d3e2031eaed7a3ae5df685ee8bfdef29c778123a696aca156f7a7d772d4fbe",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": ".agentic/memory-pending.md"
     },
     {
       "expected_target": "shell",
@@ -7920,16 +7810,6 @@
       "scope": "codex-harness",
       "source": "content/commands/ds-wrap.md",
       "source_token": "Write"
-    },
-    {
-      "expected_target": "dinostack-codex-wrap",
-      "generated_token": "$dinostack-codex-wrap",
-      "kind": "operational",
-      "occurrence_hash": "575045f5c3aa549b3001ad9251b48bb47d6b24067f68082b26617c88dfa30ebb",
-      "resolution_mode": "native-skill",
-      "scope": "dinostack-repository",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "/ds-wrap"
     },
     {
       "expected_target": "dinostack-codex-wrap",
@@ -8132,6 +8012,16 @@
       "source_token": ".agentic/"
     },
     {
+      "expected_target": "dinostack-codex-wrap",
+      "generated_token": "$dinostack-codex-wrap",
+      "kind": "operational",
+      "occurrence_hash": "5f920cc1b33c44d916d9dd7c1161c65fcca5a3a68d54d841dde91de7f00137fc",
+      "resolution_mode": "native-skill",
+      "scope": "dinostack-repository",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "/ds-wrap"
+    },
+    {
       "expected_target": ".agentic/<name>.md",
       "generated_token": "$AE_PROJECT_DIR/.agentic/<name>.md",
       "kind": "operational",
@@ -8200,16 +8090,6 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": ".agentic/_wrap.md"
-    },
-    {
-      "expected_target": "content/rules/conventions.md",
-      "generated_token": "$AE_REPO_DIR/content/rules/conventions.md",
-      "kind": "operational",
-      "occurrence_hash": "64488a3c2992872c0e930f0f789b2274a0e4ef16e8a480da6aae2fb0144837e8",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "content/rules/conventions.md"
     },
     {
       "expected_target": "dinostack-codex-wrap",
@@ -8462,16 +8342,6 @@
       "source_token": "echo"
     },
     {
-      "expected_target": "hashed-source-occurrence",
-      "generated_token": "/dev",
-      "kind": "display-only",
-      "occurrence_hash": "7197fdc7db3f0f476dea5dbb1c495140a0fabf4421effe08f9ae2befd487ce73",
-      "resolution_mode": "display-only",
-      "scope": "display-only",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "/dev"
-    },
-    {
       "expected_target": "dinostack-codex-wrap",
       "generated_token": "$dinostack-codex-wrap",
       "kind": "operational",
@@ -8692,6 +8562,16 @@
       "source_token": "/ds-wrap"
     },
     {
+      "expected_target": ".agentic/wrap/memory-backups/",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/wrap/memory-backups/",
+      "kind": "operational",
+      "occurrence_hash": "7cd4ed17b8434855956e5cae954062898e88ba517cd1715952c4bb976e3b8e18",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": ".agentic/wrap/memory-backups/"
+    },
+    {
       "expected_target": "hashed-source-occurrence",
       "generated_token": "-C",
       "kind": "display-only",
@@ -8710,16 +8590,6 @@
       "scope": "dinostack-repository",
       "source": "content/commands/ds-wrap.md",
       "source_token": "ds-retire-carrier <path>"
-    },
-    {
-      "expected_target": "dinostack-codex-implement-ticket",
-      "generated_token": "$dinostack-codex-implement-ticket",
-      "kind": "operational",
-      "occurrence_hash": "7f0353eb078fa9628c542ec93884f0b22998b20e13e6c9585cebd2cf2791cde4",
-      "resolution_mode": "native-skill",
-      "scope": "dinostack-repository",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "/ds-implement-ticket"
     },
     {
       "expected_target": ".claude/",
@@ -8812,6 +8682,16 @@
       "source_token": "~/.claude"
     },
     {
+      "expected_target": "dinostack-codex-implement-ticket",
+      "generated_token": "$dinostack-codex-implement-ticket",
+      "kind": "operational",
+      "occurrence_hash": "829f93592f0ee9d02f8fba98b4da6e1ee77d892e44885d962ef65d7331b83a15",
+      "resolution_mode": "native-skill",
+      "scope": "dinostack-repository",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "/ds-implement-ticket"
+    },
+    {
       "expected_target": "content/commands/ds-ticket-status-sync.md",
       "generated_token": "manual workflow 'ds-ticket-status-sync' via `$AE_REPO_DIR/bin/ds-codex-dispatch command ds-ticket-status-sync`",
       "kind": "operational",
@@ -8860,6 +8740,16 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": ".agentic/wrap/last-wrap"
+    },
+    {
+      "expected_target": ".agentic/agents-md-pending.md",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/agents-md-pending.md",
+      "kind": "operational",
+      "occurrence_hash": "8689060956532817191da5f42d7e9e53f1c6388792d276127c76feaf825016f1",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": ".agentic/agents-md-pending.md"
     },
     {
       "expected_target": ".agentic/wrap/lock",
@@ -9022,6 +8912,16 @@
       "source_token": "content/references/wrap-context-format.md"
     },
     {
+      "expected_target": "dinostack-codex-wrap",
+      "generated_token": "$dinostack-codex-wrap",
+      "kind": "operational",
+      "occurrence_hash": "922fb9bba94d42268ba03489232a6ccfeae12785edee83fdf3184bb03828ecc1",
+      "resolution_mode": "native-skill",
+      "scope": "dinostack-repository",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "/ds-wrap"
+    },
+    {
       "expected_target": ".agentic/",
       "generated_token": "$AE_PROJECT_DIR/.agentic/",
       "kind": "operational",
@@ -9150,16 +9050,6 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": ".gitignore"
-    },
-    {
-      "expected_target": ".agentic/agents-md-pending.md",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/agents-md-pending.md",
-      "kind": "operational",
-      "occurrence_hash": "9896a21f46c20349bbc356de57ecd0eb6eb2a1ab1c2060c87e40f2dd7b742229",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/agents-md-pending.md"
     },
     {
       "expected_target": ".agentic/loop-state-*.json",
@@ -9312,6 +9202,16 @@
       "source_token": "`/ds-wrap-deferred`"
     },
     {
+      "expected_target": "content/commands/ds-implement-ticket.md",
+      "generated_token": "$AE_REPO_DIR/content/commands/ds-implement-ticket.md",
+      "kind": "operational",
+      "occurrence_hash": "a32928ef13019f77a6bfba381cb49cc042c23d1524a57daf157f508c16999018",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "content/commands/ds-implement-ticket.md"
+    },
+    {
       "expected_target": "apply_patch",
       "generated_token": "Write",
       "kind": "semantic-reference",
@@ -9422,16 +9322,6 @@
       "source_token": "**Pre-flight lock acquisition.** /ds-wrap writes to several shared project-local files. See the Consumers list under the Atomic write discipline (NORMATIVE) section in content/references/wrap-context-format.md: the 17 sites - 3 in the merge algorithm, 14 in ds-wrap.md. The lock window also covers `.agentic/compression-state.json`, which is outside that Consumers list because it is machine state rather than a human-facing document. It does NOT write `context.md` - that file is a derived rollup and is deliberately lock-free. Concurrent /ds-wrap runs in the same project would clobber each other. Acquire a project-local lock before proceeding:"
     },
     {
-      "expected_target": ".agentic/learnings.md",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/learnings.md",
-      "kind": "operational",
-      "occurrence_hash": "aad2efdbb555306c792de931a0ccff99c323c1f486d4828209f870ec8b9f86fa",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/learnings.md"
-    },
-    {
       "expected_target": "content/references/skeptic-protocol.md",
       "generated_token": "$AE_REPO_DIR/content/references/skeptic-protocol.md",
       "kind": "operational",
@@ -9452,16 +9342,6 @@
       "source_token": "/dev"
     },
     {
-      "expected_target": ".agentic/learnings.md",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/learnings.md",
-      "kind": "operational",
-      "occurrence_hash": "accf367b6d6167a60ea44bf0028fcbe702b81cd8e0f15ea7891f72d3f6bbbd22",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/learnings.md"
-    },
-    {
       "expected_target": "dinostack-codex-wrap",
       "generated_token": "$dinostack-codex-wrap",
       "kind": "operational",
@@ -9480,16 +9360,6 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": ".agentic/memory-capture-inbox.md"
-    },
-    {
-      "expected_target": "dinostack-codex-wrap",
-      "generated_token": "$dinostack-codex-wrap",
-      "kind": "operational",
-      "occurrence_hash": "ae54b5b2921e6f0d8d041457eec228a82a7d42ceae447a7d54254a7905636c4d",
-      "resolution_mode": "native-skill",
-      "scope": "dinostack-repository",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "/ds-wrap"
     },
     {
       "expected_target": ".agentic/wrap/memory-backups/",
@@ -9862,26 +9732,6 @@
       "source_token": "<cwd>/.claude/memory.md"
     },
     {
-      "expected_target": "bin/ds-tracker",
-      "generated_token": "$AE_REPO_DIR/bin/ds-tracker",
-      "kind": "operational",
-      "occurrence_hash": "bee7d895069ca5e9112df98ccebb71dac8a00723ff36131b20e27d3bf72146a5",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "bin/ds-tracker"
-    },
-    {
-      "expected_target": ".agentic/",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/",
-      "kind": "operational",
-      "occurrence_hash": "bf81f2103ac27de94edfac2febbd20f4f4cb78d55f5ddc7ad7218184a6b967a9",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/"
-    },
-    {
       "expected_target": ".agentic/tracking.md",
       "generated_token": "$AE_PROJECT_DIR/.agentic/tracking.md",
       "kind": "operational",
@@ -9900,6 +9750,16 @@
       "scope": "dinostack-repository",
       "source": "content/commands/ds-wrap.md",
       "source_token": "/ds-implement-ticket"
+    },
+    {
+      "expected_target": ".agentic/knowledge-commit-state.json",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/knowledge-commit-state.json",
+      "kind": "operational",
+      "occurrence_hash": "c0e0c75552301512869b485d5591d7830ce1a833297f8a88ba166b34325bb770",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": ".agentic/knowledge-commit-state.json"
     },
     {
       "expected_target": "dinostack-codex-wrap",
@@ -10002,6 +9862,16 @@
       "source_token": "bin/tests/drain_model.py"
     },
     {
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "/dev",
+      "kind": "display-only",
+      "occurrence_hash": "c3c70c6a9cad81ae3b036e32399413c92dca1bd13e551e8eae0275578ae96b7e",
+      "resolution_mode": "display-only",
+      "scope": "display-only",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "/dev"
+    },
+    {
       "expected_target": "dinostack-codex-wrap",
       "generated_token": "$dinostack-codex-wrap",
       "kind": "operational",
@@ -10012,14 +9882,14 @@
       "source_token": "/ds-wrap"
     },
     {
-      "expected_target": ".agentic/knowledge-commit-state.json",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/knowledge-commit-state.json",
+      "expected_target": "content/rules/conventions.md",
+      "generated_token": "$AE_REPO_DIR/content/rules/conventions.md",
       "kind": "operational",
-      "occurrence_hash": "c467ec70789b2dbe890278ce12fcf1f5e6252b185e34b1d0de2028ea611128fc",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
+      "occurrence_hash": "c440afbfb918b20b6a7bbeb701ade387ec3f91307e607c8241bc5476b7a96a3f",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
       "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/knowledge-commit-state.json"
+      "source_token": "content/rules/conventions.md"
     },
     {
       "expected_target": "$HOME/.claude",
@@ -10062,6 +9932,16 @@
       "source_token": "content/references/conductor-operating-rules.md"
     },
     {
+      "expected_target": ".agentic/learnings.md",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/learnings.md",
+      "kind": "operational",
+      "occurrence_hash": "c6f08e17e9496c3c049fcd5c90db0742e57e5d4117c29ad5a9ae747a5d91efc7",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": ".agentic/learnings.md"
+    },
+    {
       "expected_target": "true",
       "generated_token": "true",
       "kind": "operational",
@@ -10072,24 +9952,14 @@
       "source_token": "true"
     },
     {
-      "expected_target": ".agentic/config.json",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/config.json",
-      "kind": "operational",
-      "occurrence_hash": "c8662be8316be9dd316edc743b0489a738bf8a05b1779046b18af5d42fb1427e",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
+      "expected_target": "filesystem read",
+      "generated_token": "Read",
+      "kind": "semantic-reference",
+      "occurrence_hash": "c928ae3dfe3dc0d0eba031e55acb5e46a13bc9a4282467b97d593951cdb62ff2",
+      "resolution_mode": "compatibility-preamble",
+      "scope": "codex-harness",
       "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/config.json"
-    },
-    {
-      "expected_target": "content/references/conductor-operating-rules.md",
-      "generated_token": "$AE_REPO_DIR/content/references/conductor-operating-rules.md",
-      "kind": "operational",
-      "occurrence_hash": "c92729a2a4cf27b7833cf00547d7c02ec0d622fc90c4c2ed2f53db2cc5bf3ed6",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "content/references/conductor-operating-rules.md"
+      "source_token": "Read"
     },
     {
       "expected_target": "gh",
@@ -10100,16 +9970,6 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-wrap.md",
       "source_token": "gh"
-    },
-    {
-      "expected_target": "apply_patch",
-      "generated_token": "Write",
-      "kind": "semantic-reference",
-      "occurrence_hash": "ca39fd83b9684bee7c44ac674b50a009396bf6f63c47faf23e0c13a08a542720",
-      "resolution_mode": "compatibility-preamble",
-      "scope": "codex-harness",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "Write"
     },
     {
       "expected_target": ".gitignore",
@@ -10562,6 +10422,16 @@
       "source_token": ".claude/settings.local.json"
     },
     {
+      "expected_target": ".agentic/wrap/lock",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/wrap/lock",
+      "kind": "operational",
+      "occurrence_hash": "e8735d7b03648994a40ae2cf854f3420367015f8dbaea531f9bb6784c9321e77",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": ".agentic/wrap/lock"
+    },
+    {
       "expected_target": "bin/ds-retire-carrier",
       "generated_token": "$AE_REPO_DIR/bin/ds-retire-carrier --list-holds",
       "kind": "operational",
@@ -10670,16 +10540,6 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": ".agentic/deploy.md"
-    },
-    {
-      "expected_target": "dinostack-codex-wrap",
-      "generated_token": "$dinostack-codex-wrap",
-      "kind": "operational",
-      "occurrence_hash": "ebcbf14ccae3ea38fcbfee39e9f4cf2ba2c9ae228f0faa6d3919b636a471d1e1",
-      "resolution_mode": "native-skill",
-      "scope": "dinostack-repository",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "/ds-wrap"
     },
     {
       "expected_target": "dinostack-codex-wrap",
@@ -10842,16 +10702,6 @@
       "source_token": "fi"
     },
     {
-      "expected_target": ".agentic/learnings.md",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/learnings.md",
-      "kind": "operational",
-      "occurrence_hash": "f442fb389319afdd98ba1a6e192fa045d29b80014ae20ac3a7fcfa751d56c503",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/learnings.md"
-    },
-    {
       "expected_target": ".agentic/findings.md",
       "generated_token": "$AE_PROJECT_DIR/.agentic/findings.md",
       "kind": "operational",
@@ -10910,16 +10760,6 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": ".agentic/_wrap.md"
-    },
-    {
-      "expected_target": "dinostack-codex-wrap",
-      "generated_token": "$dinostack-codex-wrap",
-      "kind": "operational",
-      "occurrence_hash": "fa8aebadc3022a6cb3f79d6ff0ae8961d894c8e99759a2c1461cf4e6cc1daa58",
-      "resolution_mode": "native-skill",
-      "scope": "dinostack-repository",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "/ds-wrap"
     },
     {
       "expected_target": ".claude/context.md",
@@ -11002,16 +10842,6 @@
       "source_token": "/ds-implement-ticket"
     },
     {
-      "expected_target": ".agentic/tracking.md",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/tracking.md",
-      "kind": "operational",
-      "occurrence_hash": "fdb804a75f4be00020ae1bb49673bc100ad729f934d6e6fc0bf195c022f3138f",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/tracking.md"
-    },
-    {
       "expected_target": "filesystem read",
       "generated_token": "Read",
       "kind": "semantic-reference",
@@ -11020,6 +10850,16 @@
       "scope": "codex-harness",
       "source": "content/commands/ds-wrap.md",
       "source_token": "Read"
+    },
+    {
+      "expected_target": "content/references/conductor-operating-rules.md",
+      "generated_token": "$AE_REPO_DIR/content/references/conductor-operating-rules.md",
+      "kind": "operational",
+      "occurrence_hash": "ffc333e4c54c0e511c43ddcbb1fa6b1f61bf4d31522cae38faef3dcf739016d5",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "content/references/conductor-operating-rules.md"
     },
     {
       "expected_target": ".agentic/learnings.md",
