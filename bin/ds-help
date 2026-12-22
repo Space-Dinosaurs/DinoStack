@@ -75,6 +75,8 @@ CLI tools
                               ds-lane wait <name>
                               ds-lane help
   ds-doctor                   Check install health, PATH and which ds-lane will run.
+  ds-heavy                    Run a full test suite or build in the machine's one heavy-run slot.
+                              ds-heavy <command>
 
   Setup and status            ds-help ds-status ds-config ds-configure ds-identity ds-disable
                               ds-update ds-migrate ds-disk ds-agentic-repair

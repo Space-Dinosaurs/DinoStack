@@ -23,6 +23,7 @@ Run `ds-update` from anywhere, no arguments.
 | Repair drift        | `ds-doctor --fix`           | Fix broken symlinks/hooks (e.g. after moving the repo)                                                           |
 | Check cross-harness | `ds-doctor --cross-harness` | Validate team.yml / role-models.yml, referenced harnesses, and model handles (add `--json` for machine output) |
 | Free disk space     | `ds-disk`                   | List aged agent temp dirs and large items; `--sweep` deletes only the aged, unheld temp dirs                  |
+| Heavy runs          | `ds-heavy <command>`        | Run a full test suite or build one at a time per machine; a second one waits and names the holder             |
 
 After `ds-update`, the first ordinary prompt in an active Claude Code or Codex chat records a baseline. Later prompts automatically request a reread of changed guidance sections. For earlier changes or a full reread, send **DinoStack refresh** as the entire message. See [Refreshing an open session](docs/updating.md#refreshing-an-open-session).
 

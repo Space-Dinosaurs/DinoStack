@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""
+Purpose: Run one heavy command (full test suite, build) at a time per user
+         account. Waits for a kernel-held lock, runs the command, and frees
+         the slot when the command or this process ends. Added after three
+         `pnpm test:config` runs from different sessions overlapped and took
+         the load from 25 to 37 on 16 cores. Retire it when the harness or the
+         test runner limits heavy runs across sessions.
+
+Public API: ds-heavy <command> [args...]   (rules: `ds-heavy --help`)
+            Exit: the command's own status; 128+n if a signal ended it (or
+            ended the wait); 127 not found; 126 not executable; 2 usage.
+            Exports DS_HEAVY_SLOT=<holder pid> to the command, so a nested
+            call runs directly instead of waiting on itself.
+
+Upstream deps: Python 3.9+ stdlib only (fcntl, so POSIX only).
+               ~/.agentic/heavy.lock, mode 0600: the flock is the slot; its
+               one JSON line {pid, since, cwd} serves the wait line and the
+               nested check. Never unlinked: concurrent unlink is not
+               exclusive on APFS.
+
+Downstream consumers: content/rules/code-standards.md "Resource Use".
+
+Failure modes: an unusable lock file warns and runs the command without a
+               slot. SIGKILL of ds-heavy frees the slot while its command may
+               still run. TERM, HUP and INT go to the command's process group,
+               and the slot stays held until that group is empty.
+
+Performance: polls every 0.2 s while waiting; otherwise the command's own time.
+"""
+
+from __future__ import annotations
+
+import collections
+import fcntl
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+POLL_S = 0.2
+SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+
+HELP = """\
+usage: ds-heavy <command> [args...]
+
+Waits for the machine's one heavy-run slot, runs the command, frees the slot.
+For a compound command: ds-heavy bash -c 'build && test'
+
+- Wrap full test suites and builds, not a run of a few affected test files.
+- Never wrap a dev server (it would hold the slot) or an agent-browser command
+  (the browser reaper could then no longer close it).
+- If the wait plus the run may pass your tool's time limit, start it in the
+  background. Never start a second copy.
+- Nested use is safe: a ds-heavy inside a ds-heavy command runs directly.
+- The slot frees when the command exits, even if it left children running.
+  Stop those yourself. After TERM, HUP or INT it frees once the command's
+  process group is gone; a descendant in its own process group can outlive it.
+- After a SIGKILL of ds-heavy, check for its surviving command and stop it.
+"""
+
+
+def say(message: str) -> None:
+    try:
+        print(f"ds-heavy: {message}", file=sys.stderr, flush=True)
+    except OSError:
+        pass
+
+
+class Signals:
+    """Queues TERM/HUP/INT until the command's process group exists, then forwards them."""
+
+    def __init__(self) -> None:
+        self.pending: collections.deque = collections.deque()
+        self.pgid = None
+        self.forwarded = False
+        for sig in SIGNALS:
+            # An inherited "ignore" (nohup) stays, so the command inherits it too.
+            if signal.getsignal(sig) != signal.SIG_IGN:
+                signal.signal(sig, self._on_signal)
+
+    def _on_signal(self, sig, _frame) -> None:
+        self.pending.append(sig)
+        if self.pgid is not None:
+            self.forward()
+
+    def forward(self) -> None:
+        while True:
+            try:
+                sig = self.pending.popleft()
+            except IndexError:
+                return
+            self.forwarded = True
+            try:
+                os.killpg(self.pgid, sig)
+            except OSError:
+                pass
+
+    def exit_if_pending(self) -> None:
+        if self.pending:
+            sys.exit(128 + self.pending[0])
+
+
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
+def group_alive(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
+def live_holder(fd: int):
+    """The recorded holder, or None when the record is unreadable or names a dead pid."""
+    try:
+        record = json.loads(os.pread(fd, 65536, 0).split(b"\n", 1)[0])
+        pid, since, cwd = int(record["pid"]), float(record["since"]), str(record["cwd"])
+        held_since = time.strftime("%H:%M", time.localtime(since))
+    except (OSError, ValueError, TypeError, KeyError, OverflowError):
+        return None
+    if pid <= 0 or not pid_alive(pid):
+        return None
+    return pid, since, held_since, cwd
+
+
+def write_record(fd: int) -> None:
+    try:
+        cwd = os.getcwd()
+    except OSError:
+        cwd = "?"
+    line = json.dumps({"pid": os.getpid(), "since": time.time(), "cwd": cwd}).encode() + b"\n"
+    os.pwrite(fd, line, 0)
+    os.ftruncate(fd, len(line))
+
+
+def take_slot(signals: Signals) -> bool:
+    """Wait for the slot. True once held; False for a nested call or an unusable lock file."""
+    path = Path.home() / ".agentic" / "heavy.lock"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Not inherited by the command: a leftover daemon must not keep the slot.
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        started, shown = time.monotonic(), None
+        while True:
+            signals.exit_if_pending()
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                pass
+            holder = live_holder(fd)
+            if holder:
+                pid, since, held_since, cwd = holder
+                if os.environ.get("DS_HEAVY_SLOT") == str(pid):
+                    os.close(fd)
+                    return False
+                if shown != (pid, since):
+                    shown = (pid, since)
+                    say(f"waiting for the heavy-run slot: held since {held_since} by pid {pid} in {cwd}")
+            time.sleep(POLL_S)
+        try:
+            write_record(fd)
+        except OSError:
+            os.close(fd)
+            raise
+    except OSError as exc:
+        say(f"no slot ({exc.strerror or exc}); running without it")
+        return False
+    if shown:
+        say(f"got the slot after {time.monotonic() - started:.0f}s")
+    return True
+
+
+def run(command, env, signals: Signals) -> int:
+    signals.exit_if_pending()
+    try:
+        # close_fds=False keeps descriptors the caller opened, such as bash's <(...).
+        proc = subprocess.Popen(command, env=env, start_new_session=True, close_fds=False)
+    except FileNotFoundError:
+        say(f"{command[0]}: not found")
+        return 127
+    except OSError as exc:
+        say(f"{command[0]}: {exc.strerror or exc}")
+        return 126
+    signals.pgid = proc.pid
+    signals.forward()
+    status = proc.wait()
+    while signals.forwarded and group_alive(proc.pid):
+        time.sleep(POLL_S)
+    return 128 - status if status < 0 else status
+
+
+def main(argv) -> int:
+    if argv and argv[0] in ("-h", "--help"):
+        sys.stdout.write(HELP)
+        return 0
+    if not argv or argv[0].startswith("-"):
+        sys.stderr.write(HELP.split("\n", 1)[0] + "\n")
+        return 2
+    signals = Signals()
+    env = dict(os.environ)
+    if take_slot(signals):
+        env["DS_HEAVY_SLOT"] = str(os.getpid())
+    return run(argv, env, signals)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
