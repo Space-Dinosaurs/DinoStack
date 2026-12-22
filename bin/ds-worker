@@ -73,8 +73,15 @@ def main() -> None:
     if args.pop("command") == "prepare":
         print(json.dumps(reservations.prepare(args, reservations.launcher(args.pop("harness")))))
     else:
-        sessions = {os.environ.get(name) for name in reservations.SESSION_VARIABLES.values()} - {None, ""}
-        reservations.release(args["dispatch_id"], sessions.pop() if len(sessions) == 1 else None, args["force"])
+        refusal = ValueError()
+        # One harness can inherit another's session variable, so either may be the owner.
+        for name in reservations.SESSION_VARIABLES.values():
+            try:
+                reservations.release(args["dispatch_id"], os.environ.get(name), args["force"])
+                return
+            except reservations.Refused as exc:
+                refusal = exc
+        raise refusal
 
 
 if __name__ == "__main__":

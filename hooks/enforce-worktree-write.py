@@ -188,6 +188,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -317,6 +318,11 @@ def _load_is_git_worktree():
         return lambda *a, **k: False
 
 
+def _is_cross_repo_role(value) -> bool:
+    """The harness accepts other cases and separators for an agent type."""
+    return isinstance(value, str) and re.sub(r"[\W_]", "", value).casefold() == CROSS_REPO_ROLE.replace("-", "")
+
+
 def _load_reservations():
     import importlib.util as _ilu
 
@@ -347,26 +353,28 @@ def _deny(data: dict, reason: str, logged: str) -> None:
 def _check_reservations(data: dict) -> None:
     """Exit with the final decision for a cross-repository worker, or refuse a
     write into someone else's reserved checkout. Otherwise return."""
-    worker = data.get("agent_type") == CROSS_REPO_ROLE
+    worker = _is_cross_repo_role(data.get("agent_type"))
     if not worker and not os.path.lexists(os.path.expanduser("~/.agentic/workers/reservations.sqlite3")):
         return
     hint = ""
     try:
         reservations = _load_reservations()
-        caller = reservations.claude_caller(data)
+        caller = reservations.claude_caller(data, CROSS_REPO_ROLE if worker else None)
         name = data["tool_input"]["file_path"]
         if worker:
             reservations.check_worker_targets(reservations.worker_checkout(caller), [name])
             sys.exit(0)
         target = os.path.join(data.get("cwd") or "", os.path.expanduser(name.strip()))
-        if not reservations.reserved_by_other(caller, [target]):
+        # A tool may collapse ".." before following links, so check both readings.
+        targets = [target, os.path.normpath(target)]
+        if not reservations.reserved_by_other(caller, targets):
             return
         reason = "This checkout is reserved for another worker."
         if caller.agent:
             reason += " Report to the conductor."
         else:
             try:
-                hint = "\n" + reservations.conductor_hint([target])
+                hint = "\n" + reservations.conductor_hint(targets)
             except Exception:
                 pass
     except Exception as exc:

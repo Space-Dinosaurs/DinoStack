@@ -73,7 +73,8 @@ Purpose: PreToolUse hook that mechanically enforces the worktree-isolation
          reservation (hooks/lib/worker_reservation.py): PreToolUse claims it
          and PostToolUse links the launched worker to it. The reservation
          prefix is refused on every other type. A launch of this type is
-         denied whenever the check cannot complete.
+         denied whenever the check cannot complete, and under any spelling
+         other than the exact name.
 
 Trigger: PostToolUse(Agent), and PreToolUse on tool_name in {"Task", "Agent"} (registration is
          shared with the other spawn-guard hooks' matcher loop in
@@ -93,8 +94,10 @@ Public API: Run as a Claude Code PreToolUse hook (matcher: "Task", "Agent").
             when denying, exits 0 always. On PostToolUse(Agent) a failed link
             writes {"decision": "block"} so the conductor stops the worker.
 
-Upstream deps: Python 3 stdlib only (json, os, sys). Reads the
+Upstream deps: Python 3 stdlib. Reads the
                AE_WORKTREE_ISOLATION_GUARD_DISABLE env var (kill-switch).
+               Loads the sibling hooks/lib/worker_reservation.py for a
+               `cross-repo-engineer` launch, which is denied if that fails.
                Soft-dependency on the sibling hooks/lib/enforcement_log.py
                fire-logging helper (dynamic import via a `_load_log_fire()`
                wrapper mirroring every other enforce-*.py hook's pattern,
@@ -145,9 +148,13 @@ Failure modes: Except for `cross-repo-engineer` launches (above), fail-open
     - tool_input null, missing, or not a dict: exit 0 - cannot make an
       enforcement decision without a dict to inspect (same discipline as
       enforce-background-spawn.py's raw_tinput handling).
+    - subagent_type is `cross-repo-engineer` in any spelling: the
+      reservation decides, and any failure denies. On PostToolUse a failed
+      link blocks instead, since the worker already started.
+    - Any other type whose prompt starts with the reservation prefix: deny.
+    - PostToolUse for any other type: allow.
     - subagent_type absent, not a string, or not one of MANDATED_ROLES:
-      allow unconditionally - this hook only ever concerns the three
-      mandated roles, regardless of isolation state. There is deliberately
+      otherwise allow, regardless of isolation state. There is deliberately
       no `isinstance(role, str)` short-circuit: a non-hashable role (e.g. a
       list) raises inside the membership test, caught by the outer
       `except Exception` and exiting 0 - the same ALLOW a short-circuit
@@ -160,11 +167,12 @@ Failure modes: Except for `cross-repo-engineer` launches (above), fail-open
       True, a typo): deny, with an actionable message naming the exact
       fix and the governing rule - never tells the operator to go read a
       file.
-    - Any unexpected exception anywhere: exit 0 (fail-open), matching
+    - Any unexpected exception outside the reservation check: exit 0 (fail-open), matching
       every other enforce-*.py hook's defense-in-depth contract.
 
 Performance: < 5 ms per call (in-memory JSON parse only, no file I/O on the
-             allow path, no network I/O).
+             allow path, no network I/O). A `cross-repo-engineer` launch also
+             runs Git and SQLite, within one 3-second deadline.
 
 Exemption-list decision: unlike the two sibling worktree
 guards (`enforce-worktree-read.py`/`enforce-worktree-write.py`), this hook
@@ -264,6 +272,11 @@ def _deny(data: dict, reason: str) -> None:
     sys.exit(0)
 
 
+def _is_cross_repo_role(value) -> bool:
+    """The harness accepts other cases and separators for an agent type."""
+    return isinstance(value, str) and re.sub(r"[\W_]", "", value).casefold() == CROSS_REPO_ROLE.replace("-", "")
+
+
 def _load_reservations():
     import importlib.util as _ilu
 
@@ -279,6 +292,8 @@ def _check_reserved_launch(data: dict, tool_input: dict) -> None:
     """Claim this launch's reservation, or bind it once the launch returned."""
     binding = data.get("hook_event_name") == "PostToolUse"
     try:
+        if tool_input["subagent_type"] != CROSS_REPO_ROLE:
+            raise ValueError(f"use the exact name '{CROSS_REPO_ROLE}' as subagent_type")
         match = _DISPATCH_PREFIX.match(tool_input["prompt"])
         if not match:
             raise ValueError("the prompt does not start with the message_prefix from ds-worker prepare")
@@ -352,7 +367,7 @@ def main() -> None:
         # preference (deletion over a narrowed rewrite for an unfalsifiable
         # claim), it is omitted rather than kept as decorative.
         role = raw_tinput.get("subagent_type")
-        if role == CROSS_REPO_ROLE:
+        if _is_cross_repo_role(role):
             _check_reserved_launch(data, raw_tinput)
             sys.exit(0)
         if data.get("hook_event_name") == "PostToolUse":

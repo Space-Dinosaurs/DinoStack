@@ -15,6 +15,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 ROLE = "cross-repo-engineer"
+SPELLINGS = ("Cross Repo Engineer", "CROSS_REPO_ENGINEER", "crossRepoEngineer")
 ISOLATION, WRITE, READ = (f"enforce-worktree-{name}.py" for name in ("isolation-spawn", "write", "read"))
 
 
@@ -75,9 +76,9 @@ class World:
         assert result.returncode == 0, result.stderr
         return json.loads(result.stdout)
 
-    def codex(self, checkout, *args):
+    def codex(self, checkout, *args, **env):
         command = args or ("prepare-worker", "--role", "engineer", "--task", "t1", "--risk", "Low", "--checkout", checkout)
-        return subprocess.run([REPO / "bin/ds-codex-dispatch", *command], cwd=self.b, env=self.env,
+        return subprocess.run([REPO / "bin/ds-codex-dispatch", *command], cwd=self.b, env={**self.env, **env},
                               capture_output=True, text=True)
 
     def hook(self, script, tool, tool_input, event="PreToolUse", env=None, **fields):
@@ -177,13 +178,15 @@ def test_worker_writes_nothing_else_first_run_or_resumed(linked):
 def test_unlinked_and_released_workers_write_nothing(world):
     def refused_everywhere():
         for target in (world.checkout / "x", world.own / "x", world.a / "x", world.b / "x", world.home / "scratch"):
-            assert "no live reservation" in world.write(target)
+            for role in (ROLE, *SPELLINGS):
+                assert "no live reservation" in world.write(target, role=role)
 
     refused_everywhere()
     reservation = world.reserve()
     refused_everywhere()
     assert "not claimed" in world.link(reservation)
     assert world.launch(reservation) == ""
+    assert "not claimed by this launch" in world.link(reservation, tool_use_id="other")
     refused_everywhere()
     assert world.worker("release", reservation["dispatch_id"]).returncode == 0
     late = world.link(reservation)
@@ -202,6 +205,8 @@ def test_refused_launches_leave_the_reservation_usable(world):
         ("message_prefix", dict(prompt="Write code")),
         ("message_prefix", dict(prompt=forged + "\nBrief")),
         ("unknown worker reservation", dict(prompt=forged.replace(reservation["dispatch_id"], "0" * 32) + "\nBrief")),
+        *(("exact name", dict(role=role)) for role in SPELLINGS),
+        *(("exact name", dict(role=role, prompt="Write code", isolation=None)) for role in SPELLINGS),
         ("carries a worker reservation", dict(role="engineer")),
         ("carries a worker reservation", dict(role="general-purpose")),
     ):
@@ -247,7 +252,8 @@ def test_prepare_refusals(world):
     refused("pass --harness", CLAUDE_CODE_SESSION_ID=None)
     refused("pass --harness", CODEX_THREAD_ID="codex")
     refused("not limit cross-repository workers on codex", CLAUDE_CODE_SESSION_ID=None, CODEX_THREAD_ID="codex")
-    refused("AE_WORKTREE_WRITE_GUARD_DISABLE", AE_WORKTREE_WRITE_GUARD_DISABLE="1")
+    for switch in ("AE_WORKTREE_WRITE_GUARD_DISABLE", "AE_WORKTREE_ISOLATION_GUARD_DISABLE"):
+        refused(switch, **{switch: "1"})
     for drop in (("PostToolUse", "Agent"), ("PreToolUse", "MultiEdit")):
         world.register(REPO, drop=drop)
         refused(f"for {drop[0]}({drop[1]}); run")
@@ -268,7 +274,8 @@ def test_prepare_refusals(world):
     refused("not active")
     agents.write_text("BASE_BRANCH: main\n")
     assert not (world.home / ".agentic/workers").exists()
-    assert world.prepare("--harness", "claude", CODEX_THREAD_ID="codex").returncode == 0
+    assert world.prepare("--harness", "claude", CODEX_THREAD_ID="codex",
+                         AGENTIC_CONFIG_DIR=str(world.profile)).returncode == 0
 
 
 def test_single_review_follows_the_profile(world):
@@ -383,16 +390,77 @@ def test_overlap_and_both_stores_exclude_each_other(world):
     assert world.codex(None, "release-worker", token).returncode == 0
     (world.b / ".git/dinostack-workers.sqlite3").write_bytes(b"")
     assert world.worker("release", world.reserve(checkout=world.sibling)["dispatch_id"]).returncode == 0
-    for _ in range(3):
-        with ThreadPoolExecutor(2) as pool:
-            ours = pool.submit(world.prepare, checkout=world.sibling)
-            theirs = pool.submit(world.codex, world.sibling)
-        ours, theirs = ours.result(), theirs.result()
-        assert ours.returncode or theirs.returncode
-        if not ours.returncode:
-            world.worker("release", json.loads(ours.stdout)["dispatch_id"])
-        if not theirs.returncode:
-            world.codex(None, "release-worker", json.loads(theirs.stdout)["dispatch_id"])
+
+
+PAUSE = """
+import os, pathlib, sqlite3, time
+folder, connect = pathlib.Path(__file__).parent, sqlite3.connect
+class Paused(sqlite3.Connection):
+    def pause(self):
+        (folder / "reached").touch()
+        while not (folder / "go").exists():
+            time.sleep(0.01)
+    def execute(self, sql, *args):
+        if sql == "COMMIT":
+            self.pause()
+        return super().execute(sql, *args)
+    def __exit__(self, *args):
+        self.pause()
+        return super().__exit__(*args)
+sqlite3.connect = lambda *args, **kwargs: connect(*args, factory=Paused, **kwargs)
+"""
+
+
+@pytest.mark.parametrize("paused", ["ds-worker", "ds-codex-dispatch"])
+def test_forced_race_between_the_stores_has_one_winner(world, tmp_path, paused):
+    """One prepare completes while the other is held just before its commit."""
+    def ours(**env):
+        return world.prepare(checkout=world.sibling, **env)
+
+    def theirs(**env):
+        return world.codex(world.sibling, **env)
+
+    first, second = (ours, theirs) if paused == "ds-worker" else (theirs, ours)
+    gate = tmp_path / "gate"
+    gate.mkdir()
+    (gate / "sitecustomize.py").write_text(PAUSE)
+    with ThreadPoolExecutor(1) as pool:
+        held = pool.submit(first, PYTHONPATH=str(gate))
+        try:
+            limit = time.monotonic() + 30
+            while not (gate / "reached").exists():
+                assert not held.done() and time.monotonic() < limit, held.done() and held.result()
+                time.sleep(0.01)
+            winner = second()
+        finally:
+            (gate / "go").touch()
+        loser = held.result()
+    assert winner.returncode == 0, winner.stderr
+    assert loser.returncode and "reserv" in loser.stderr, loser
+
+
+@pytest.mark.parametrize("kind", ["group-writable", "symlink"])
+def test_missing_store_does_not_affect_codex_workers(world, kind):
+    folder = world.home / ".agentic"
+    real = folder if kind == "group-writable" else world.home / "dotfiles"
+    real.mkdir(exist_ok=True)
+    if kind == "symlink":
+        folder.symlink_to(real)
+    real.chmod(0o775)
+    assert "unsafe type, owner or permissions" in world.prepare().stderr
+    result = world.codex(world.checkout)
+    assert result.returncode == 0, result.stderr
+
+
+def test_prepare_refuses_a_repository_too_slow_to_launch(world, tmp_path):
+    (tmp_path / "git").write_text(f"""#!/bin/sh
+case " $* " in *" status "*) sleep 3;; esac
+exec {shutil.which("git")} "$@"
+""")
+    (tmp_path / "git").chmod(0o755)
+    result = world.prepare(PATH=f"{tmp_path}:{world.env['PATH']}")
+    assert result.returncode == 2 and "too slow" in result.stderr
+    assert not (world.home / ".agentic/workers").exists()
 
 
 def test_git_overrides_do_not_redirect_the_checks(world):
@@ -410,12 +478,13 @@ def test_target_nested_inside_the_chat_repository(tmp_path):
     reservation = world.reserve()
     target = world.checkout / "AGENTS.md"
 
-    def read(path):
-        return world.write(path, tool="Read", script=READ)
+    def read(path, **fields):
+        return world.write(path, tool="Read", script=READ, **fields)
 
     assert read(target)
     assert world.launch(reservation) == "" and world.link(reservation) == ""
     assert read(target) == "" and world.write(target, tool="Edit") == ""
+    assert read(target, role=SPELLINGS[0]) == ""
     assert read(world.a / "AGENTS.md") and read(world.b / "AGENTS.md")
     assert read(world.own / "AGENTS.md") == ""
     (home / ".agentic/workers/reservations.sqlite3").write_bytes(b"damaged" * 100)
@@ -428,6 +497,9 @@ def test_release_by_another_session_and_unenforced_harness(linked):
     other = dict(CLAUDE_CODE_SESSION_ID="other")
     assert "--force" in world.worker("release", token, **other).stderr
     assert world.worker("release", token, "--force", **other).returncode == 0
+    both = world.reserve()
+    assert world.launch(both) == ""
+    assert world.worker("release", both["dispatch_id"], CODEX_THREAD_ID="codex").returncode == 0
     claimed = world.reserve()
     assert world.launch(claimed) == ""
     assert "--force" in world.worker("release", claimed["dispatch_id"], **other).stderr

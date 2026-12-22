@@ -465,12 +465,15 @@ ds-worker prepare --checkout <B>/.agentic/worktrees/<task> --role cross-repo-eng
 | Harness | Refused by hooks |
 |---|---|
 | Claude Code | The worker's Write, Edit and MultiEdit anywhere but its worktree, and everywhere before it is linked or after release. The same tools for every other caller inside a reserved worktree. An invalid launch. |
-| Codex | Not supported yet: `ds-worker prepare` refuses there. |
+| Codex | Not supported yet: `ds-worker prepare` refuses there, and Codex is not kept out of a worktree reserved from Claude Code. |
 | Other harnesses | Nothing. `prepare` still checks and reserves the worktree and prints `enforced: false`; the rules above are instructions only. |
 
 **Known limitations**
 
 - Shell commands are not checked on any harness. A worker's shell can write anywhere, and any shell under the same account can change the reservations.
+- Hooks that are disabled or not installed enforce nothing. `prepare` checks this once; a switch set afterwards still turns the limits off.
+- An ordinary agent or the conductor can still write anywhere else in B without a reservation. Only the reserved worktree is protected.
+- `prepare` refuses a repository whose checks are too slow to repeat at launch.
 - If Claude Code kills a hook at its time limit, or Python cannot start, that call goes ahead.
 - If the reservation store cannot be read, the worker is refused, but other callers are no longer kept out of its worktree.
 - NotebookEdit and MCP tools used by other callers are not checked. A project that defines its own `cross-repo-engineer` agent can give it tools that are not checked.

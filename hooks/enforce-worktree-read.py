@@ -192,6 +192,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -366,10 +367,18 @@ def _relpath_or_none(target: str, root: str):
     return rel
 
 
+CROSS_REPO_ROLE = "cross-repo-engineer"
+
+
+def _is_cross_repo_role(value) -> bool:
+    """The harness accepts other cases and separators for an agent type."""
+    return isinstance(value, str) and re.sub(r"[\W_]", "", value).casefold() == CROSS_REPO_ROLE.replace("-", "")
+
+
 def _in_reserved_checkout(data: dict, target: str) -> bool:
     """Whether a linked cross-repository worker is reading its own checkout.
     Any failure means no, so today's rule decides."""
-    if data.get("agent_type") != "cross-repo-engineer":
+    if not _is_cross_repo_role(data.get("agent_type")):
         return False
     try:
         import importlib.util as _ilu
@@ -379,7 +388,7 @@ def _in_reserved_checkout(data: dict, target: str) -> bool:
         reservations = _ilu.module_from_spec(spec)  # type: ignore[arg-type]
         spec.loader.exec_module(reservations)
         reservations.set_deadline(_START + 3)
-        checkout = reservations.worker_checkout(reservations.claude_caller(data))
+        checkout = reservations.worker_checkout(reservations.claude_caller(data, CROSS_REPO_ROLE))
         return _relpath_or_none(target, str(checkout)) is not None
     except Exception:
         return False

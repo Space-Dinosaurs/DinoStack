@@ -55,6 +55,7 @@ HARNESSES = ("claude", "codex", "gemini", "cursor", "kimi", "opencode", "copilot
 SESSION_VARIABLES = {"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID"}
 GIT_OVERRIDES = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 TIME_LIMIT = "the worker check reached its time limit"
+CLAIM_RECHECK_SECONDS = 2  # leaves a margin inside the 3-second deadline of one hook run
 
 _deadline: Optional[float] = None
 
@@ -196,11 +197,14 @@ def _source_root() -> Path:
     return Path(json.loads(metadata.read_bytes())["source_repo_dir"]) if metadata.is_file() else root
 
 
-def _status(project: Path, harness: str) -> Optional[dict]:
+def _status(project: Path, harness: str) -> dict:
     codex = harness == "codex"
     result = _run([str(_source_root() / "bin/ds-status"), *(["--codex"] if codex else []), "--json"],
-                  cwd=project, drop=() if codex else ("CODEX_HOME",))
-    return None if result.returncode else json.loads(result.stdout)
+                  cwd=project, drop=() if codex else ("CODEX_HOME", "AGENTIC_CONFIG_DIR"))
+    if result.returncode:
+        raise Refused(f"cannot read the DinoStack status of {project}: "
+                      f"{result.stderr.strip() or f'ds-status exited {result.returncode}'}")
+    return json.loads(result.stdout)
 
 
 def check_scope(scope: dict) -> None:
@@ -230,8 +234,7 @@ def check_evidence(project: Path, args: dict, harness: str) -> Optional[dict]:
             raise Refused("single review cannot replace a supplied plan or review; use full Elevated dispatch")
         if args["risk"] != "Elevated" or args["role"] not in ("engineer", CROSS_REPO_ROLE):
             raise Refused("single review is only available for an eligible Elevated engineer")
-        status = _status(project, harness)
-        if status is None or status["profile"] not in ("default", "relaxed"):
+        if _status(project, harness)["profile"] not in ("default", "relaxed"):
             raise Refused("single review requires a validated default or relaxed profile")
         return None
     if args["risk"] != "Elevated":
@@ -315,7 +318,9 @@ def verify_worker(project: Path, args: dict, harness: str, fetch: bool) -> dict:
         raise Refused(f"worker branch must match the approved ticket branch {ticket}")
     if (not branch or fields.count(f"branch {branch}") != 1
             or branch == f"refs/heads/{base}" or git(checkout, "rev-parse", "HEAD") != revision
-            or git(checkout, "status", "--porcelain", "--untracked-files=normal")):
+            # The repository's own programs must not run here or decide what looks clean.
+            or git(checkout, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+                   "status", "--porcelain", "--untracked-files=normal")):
         raise Refused(f"use a clean dedicated worker branch at origin/{target}")
     return dict(checkout=str(checkout), branch=branch, revisions=revisions, base=base, approval=approval,
                 gitdir=git(checkout, "rev-parse", "--absolute-git-dir"))
@@ -327,6 +332,20 @@ def recheck_worker(project: Path, record: dict, harness: str) -> None:
         raise Refused("review evidence changed after preparation; verify scope and prepare a new dispatch")
     if any(record[key] != value for key, value in current.items()):
         raise Refused("worker checkout changed after preparation; prepare a new dispatch")
+
+
+def _check_claim_speed(project: Path, record: dict, harness: str) -> None:
+    global _deadline
+    outer, _deadline = _deadline, time.monotonic() + CLAIM_RECHECK_SECONDS
+    try:
+        recheck_worker(project, record, harness)
+    except Refused as exc:
+        if str(exc) != TIME_LIMIT:
+            raise
+        raise Refused(f"this repository is too slow to launch into: the check repeated at launch took more than "
+                      f"{CLAIM_RECHECK_SECONDS} seconds; run git status in the checkout to find the cause") from None
+    finally:
+        _deadline = outer
 
 
 def prefix(record: dict, token: str) -> str:
@@ -346,12 +365,13 @@ def _owned(path: Path, kind: int, forbidden: int) -> None:
 def _store_path(create: bool) -> Optional[Path]:
     folder = Path.home() / ".agentic/workers"
     path = folder / "reservations.sqlite3"
+    if not create and not os.path.lexists(folder):
+        return None
     try:
-        if create:
-            for parent in (folder.parent, folder):
+        for parent, forbidden in ((folder.parent, 0o022), (folder, 0o077)):
+            if create:
                 parent.mkdir(mode=0o700, exist_ok=True)
-        _owned(folder.parent, stat.S_IFDIR, 0o022)
-        _owned(folder, stat.S_IFDIR, 0o077)
+            _owned(parent, stat.S_IFDIR, forbidden)
         if create:
             try:
                 os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
@@ -591,12 +611,13 @@ def prepare(args: dict, launcher: dict) -> dict:
     project = resolve_project(str(_worktrees(checkout)[0][0]))
     if Path(args["target_repo"]).resolve() != project:
         raise Refused("--target-repo is not the main worktree of the checkout's repository")
-    status = _status(project, harness)
-    if status is None or status["active"] is not True:
+    if _status(project, harness)["active"] is not True:
         raise Refused(f"DinoStack is not active in {project}")
     record = dict(args, launcher=launcher, target_repo=str(project))
     record.update(verify_worker(project, record, harness, fetch=True))
     common = Path(git(project, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    if harness in GUARDED:
+        _check_claim_speed(project, record, harness)
 
     token = secrets.token_hex(16)
     with _open(write=True, create=True) as db:
@@ -705,7 +726,9 @@ def check_worker_targets(checkout: Path, targets) -> None:
             raise Refused("the path is a symlink, hardlink or other alias")
         if checkout not in path.parents:
             raise Refused(f"this worker may only write files in {checkout}")
-        if any(part.casefold() == ".git" for part in path.relative_to(checkout).parts):
+        # HFS+ ignores some invisible characters, so compare files as well as names.
+        if (any(part.casefold() == ".git" for part in path.relative_to(checkout).parts)
+                or _inside(name, str(checkout / ".git"))):
             raise Refused("Git metadata is not writable")
         if any(checkout in parent.parents and os.path.lexists(parent / ".git") for parent in path.parents):
             raise Refused("the path is inside another repository or worktree")
