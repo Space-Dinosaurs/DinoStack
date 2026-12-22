@@ -1,8 +1,8 @@
 """
-Purpose: Cross-site consistency pin for the "N of 18 agents write files"
+Purpose: Cross-site consistency pin for the "N of 19 agents write files"
          fact and its full name enumeration, which live at 5 sites with no
          mechanical link between them: docs/index.html (two independent
-         occurrences), docs/slides/agent-team-slides.md, the full 18-row
+         occurrences), docs/slides/agent-team-slides.md, the full 19-row
          table in content/references/agent-team.md, and the 10-row subset
          table in content/agents/orchestration-planner.md. Round 2 of
          DS-return-contract Unit 4 corrected docs/index.html:1594 to
@@ -17,7 +17,7 @@ Public API: pytest test functions only; no importable helpers are consumed
 Upstream dependencies: docs/index.html; docs/slides/agent-team-slides.md;
          content/references/agent-team.md; content/agents/orchestration-
          planner.md; content/agents/*.md (only for the derived master list
-         of 18 real agent basenames - never a hand-typed literal).
+         of 19 real agent basenames - never a hand-typed literal).
 
 Downstream consumers: .github/workflows/bin-tests.yml python-bin-tests job,
          which runs `pytest bin/tests/ -q` - full-directory glob discovery,
@@ -27,13 +27,13 @@ Failure modes: pure static analysis, no I/O beyond reading these 4 text
          files plus globbing content/agents/*.md for the master name list.
          This is deliberately a PURE CONSISTENCY pin, not a judgment call
          about whether a Bash-heredoc-only report write counts as "writes
-         files" - content/references/agent-team.md's full 18-row table is
+         files" - content/references/agent-team.md's full 19-row table is
          treated as the derived source of truth (it is the only site that
          enumerates every agent with an explicit per-row Yes/No, so it is
          the one site a human edits when the underlying fact changes), and
          every other site is asserted to AGREE with it, both on the
-         numeral ("N of 18") and on the full set of writer names. The
-         orchestration-planner.md table is a 10-row SUBSET of the 18 (its
+         numeral ("N of 19") and on the full set of writer names. The
+         orchestration-planner.md table is a 10-row SUBSET of the 19 (its
          own "Available agents" list, not a full enumeration), so it is
          checked differently: every agent it lists must have the same
          Yes/No writes-files verdict as the full table, not that its
@@ -95,9 +95,9 @@ def _enumeration_span(line: str) -> str:
     agents. The writer enumeration sits either before or after the literal
     "write files" cue depending on the site's sentence structure (docs/
     index.html lists it after "write files:"; the slides deck lists it
-    before "write files -"), so this strips only the one unrelated full-18
+    before "write files -"), so this strips only the one unrelated full-19
     listing that can appear earlier in the same line (docs/index.html's
-    opening "18 named agents (...)" parenthetical, which is not the writer
+    opening "19 named agents (...)" parenthetical, which is not the writer
     enumeration) and returns the rest of the line for name matching."""
     return _FULL_AGENT_LIST_RE.sub("", line)
 

@@ -80,7 +80,7 @@ if [[ ${#STAGED_PY[@]} -gt 0 ]]; then
     # eligible (e.g. bin/ds-emit is bash and must NOT be added). Lint the
     # real bin/ds-* content files, not their bin/agentic-* compat symlinks.
     MYPY_PY_ARGS=(
-      bin/ds-calibrate bin/ds-codex-dispatch bin/ds-codex-session-id
+      bin/ds-calibrate bin/ds-codex-dispatch bin/ds-codex-session-id bin/ds-worker
       bin/ds-configure bin/ds-cost bin/ds-disable
       bin/ds-doctor bin/ds-help bin/ds-identity bin/ds-memory
       bin/ds-migrate bin/ds-models bin/ds-parse-subagent-usage
@@ -211,7 +211,7 @@ if git diff --cached --name-only | grep -q "^content/"; then
   echo "[pre-commit] content/ changes detected - running builds..."
   # Capture the stamp script's own "stamped <relpath>" lines rather than
   # globbing content/agents/*.md wholesale below - the glob would silently
-  # sweep in ANY unstaged edit to ANY of the 18 hand-authored agent files,
+  # sweep in ANY unstaged edit to ANY of the hand-authored agent files,
   # including files the stamp script did not touch (unlike every other
   # entry in the git-add list below, which are all generated artifacts).
   STAMP_OUTPUT="$(bash "$REPO_DIR/scripts/stamp-agent-fragments.sh")"

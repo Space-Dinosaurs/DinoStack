@@ -33,7 +33,8 @@ EXEMPT_ROLES = {
 }
 GATED_ROLES = {
     "investigator", "debugger", "architect", "orchestration-planner",
-    "engineer", "security-auditor", "dependency-auditor", "perf-analyst",
+    "engineer", "cross-repo-engineer", "security-auditor", "dependency-auditor",
+    "perf-analyst",
     "adr-generator", "adr-drift-detector", "general-purpose",
     "release-orchestrator",
 }

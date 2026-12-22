@@ -1030,6 +1030,11 @@
         <td style="padding: 10px 12px; vertical-align: top;"><code>ds-heavy &lt;command&gt;</code></td>
         <td style="padding: 10px 12px; color: var(--text-muted); vertical-align: top;">Run a full test suite or build one at a time per machine; a second one waits and names the holder</td>
       </tr>
+      <tr style="border-top: 1px solid var(--border-faint);">
+        <td style="padding: 10px 12px; vertical-align: top;">Work in another repo</td>
+        <td style="padding: 10px 12px; vertical-align: top;"><code>ds-worker prepare</code></td>
+        <td style="padding: 10px 12px; color: var(--text-muted); vertical-align: top;">Reserve a worktree of another repository for one approved worker; <code>ds-worker release ID</code> ends it</td>
+      </tr>
     </tbody>
   </table>
   <p class="desc">Full details: <a href="updating.md">updating.md</a></p>
@@ -1658,13 +1663,13 @@
   <div style="margin-bottom: 8px;">
     <div id="proto-agent-team" style="margin-bottom: 16px; border-bottom: 1px solid var(--border-faint); padding-bottom: 12px;">
       <div style="font-family: 'Nunito Sans', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: -0.025em; color: var(--violet); margin-bottom: 4px;">agent-team.md <span class="load-badge on-demand">on demand</span></div>
-      <div style="font-family: 'Nunito Sans', sans-serif; font-size: 15px; font-weight: 400; color: var(--text-secondary);">The Team Playbook - 18 named agents, 5 composed flows, decision rules, and spawn instructions.</div>
+      <div style="font-family: 'Nunito Sans', sans-serif; font-size: 15px; font-weight: 400; color: var(--text-secondary);">The Team Playbook - 19 named agents, 5 composed flows, decision rules, and spawn instructions.</div>
     </div>
     <div class="two-col">
       <div>
         <div class="rel-card" style="border-color: rgba(176,107,255,0.2);">
           <h4 style="color: #b06bff;">The Team</h4>
-          <p class="desc">18 named agents (investigator, debugger, security-auditor, architect, orchestration-planner, engineer, skeptic, qa-engineer, adr-generator, adr-drift-detector, perf-analyst, product-discovery, release-orchestrator, dependency-auditor, learning-extractor, goal-condition-evaluator, wrap-ticket, learnings-agent). Most agents are read-only - 11 of 18 write files: adr-generator, engineer, learning-extractor, learnings-agent, product-discovery, release-orchestrator, wrap-ticket, and (Bash-heredoc only, no Write/Edit grant, scoped to their own <code>.agentic/audit-reports/</code> report file or, for qa-engineer, <code>/tmp/qa-reports/</code> - deliberately <code>/tmp/</code>, not <code>.agentic/</code>, since qa-engineer always runs isolation: "worktree") adr-drift-detector, dependency-auditor, perf-analyst, and qa-engineer. Full descriptions in the Agent Layer section below.</p>
+          <p class="desc">19 named agents (investigator, debugger, security-auditor, architect, orchestration-planner, engineer, cross-repo-engineer, skeptic, qa-engineer, adr-generator, adr-drift-detector, perf-analyst, product-discovery, release-orchestrator, dependency-auditor, learning-extractor, goal-condition-evaluator, wrap-ticket, learnings-agent). Most agents are read-only - 12 of 19 write files: adr-generator, cross-repo-engineer, engineer, learning-extractor, learnings-agent, product-discovery, release-orchestrator, wrap-ticket, and (Bash-heredoc only, no Write/Edit grant, scoped to their own <code>.agentic/audit-reports/</code> report file or, for qa-engineer, <code>/tmp/qa-reports/</code> - deliberately <code>/tmp/</code>, not <code>.agentic/</code>, since qa-engineer always runs isolation: "worktree") adr-drift-detector, dependency-auditor, perf-analyst, and qa-engineer. Full descriptions in the Agent Layer section below.</p>
         </div>
       </div>
       <div>
@@ -1752,6 +1757,7 @@
           <li><strong>adr-drift-detector</strong> - audits codebase compliance against Architecture Decision Records</li>
           <li><strong>adr-generator</strong> - creates comprehensive ADRs with structured formatting</li>
           <li><strong>qa-engineer</strong> - verifies changes in a real browser, runs test suites, validates against acceptance criteria. Each run reports the verified revision when known and the scenario, method, viewport, theme and story for each execution, even without screenshots. Ticket reviews keep retries separate so a later pass cannot erase an earlier failure. For UI-visible changes, spawned IN PARALLEL with the Skeptic (single message, both background) - sign-off requires both to pass. Closes the browser session and kills the dev server it started on every exit path, because nothing it launched is reaped when its run ends (see <code>worktree-lifecycle.md</code> §Agent-spawned process lifetime ownership).</li>
+          <li><strong>cross-repo-engineer</strong> - implements one approved change in a prepared worktree of another repository, reserved with <code>ds-worker prepare</code>. On Claude Code its file tools are refused everywhere else, and other callers' file tools are kept out of that worktree. Shell commands are not checked.</li>
           <li><strong>perf-analyst</strong> - profiles CPU, memory, and latency hotspots; produces a measured findings brief for the engineer. Does not implement fixes.</li>
           <li><strong>release-orchestrator</strong> - sequences the full release from pre-flight gates through version bump, tag, deploy, and post-deploy verification. Enforces gates; refuses to proceed when any check fails.</li>
           <li><strong>dependency-auditor</strong> - supply-chain review: CVE scanning, license compliance, and lockfile analysis across all detected ecosystems. Read-only; produces a findings brief for the engineer.</li>
@@ -1766,7 +1772,7 @@
   <div class="note">
     <strong>Key constraint:</strong> Only the main session agent (conductor) spawns agents. No agent spawns other agents.<br>
     <strong>Isolation:</strong> Agents run in background by default. Can use <code>isolation: "worktree"</code> for git-isolated work.<br>
-    <strong>Most agents are read-only - 11 of 18 write files: adr-generator, engineer, learning-extractor, learnings-agent, product-discovery, release-orchestrator, wrap-ticket, and (Bash-heredoc only, no Write/Edit grant, scoped to their own <code>.agentic/audit-reports/</code> report file or, for qa-engineer, <code>/tmp/qa-reports/</code> - deliberately <code>/tmp/</code>, not <code>.agentic/</code>, since qa-engineer always runs isolation: "worktree") adr-drift-detector, dependency-auditor, perf-analyst, and qa-engineer.</strong> Gold left border = writes files.
+    <strong>Most agents are read-only - 12 of 19 write files: adr-generator, cross-repo-engineer, engineer, learning-extractor, learnings-agent, product-discovery, release-orchestrator, wrap-ticket, and (Bash-heredoc only, no Write/Edit grant, scoped to their own <code>.agentic/audit-reports/</code> report file or, for qa-engineer, <code>/tmp/qa-reports/</code> - deliberately <code>/tmp/</code>, not <code>.agentic/</code>, since qa-engineer always runs isolation: "worktree") adr-drift-detector, dependency-auditor, perf-analyst, and qa-engineer.</strong> Gold left border = writes files.
   </div>
 </div>
 

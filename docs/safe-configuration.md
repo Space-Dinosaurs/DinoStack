@@ -155,13 +155,18 @@ installed separately:
   `enforce-worktree-read.py` - denies a worktree-isolated subagent's
   Write/Edit/MultiEdit when the target resolves inside the primary checkout
   instead of the agent's own worktree; never fires on a conductor
-  (main-session) write; disable via `AE_WORKTREE_WRITE_GUARD_DISABLE=1`.
+  (main-session) write under that rule. It also limits a `cross-repo-engineer`
+  to the worktree reserved for it with `ds-worker prepare`, and denies every
+  other caller, the conductor included, inside a reserved worktree; disable via
+  `AE_WORKTREE_WRITE_GUARD_DISABLE=1`.
 - [`enforce-worktree-isolation-spawn.py`](../hooks/enforce-worktree-isolation-spawn.py)
   - PreToolUse (Task/Agent; enforcement scoped to "Agent"); denies an `Agent` spawn of `engineer`, `qa-engineer`,
   or `release-orchestrator` when `tool_input.isolation` is not exactly the
   string `"worktree"`, including when the key is entirely absent; `Task`
   spawns are not enforced (no real-payload capture exists proving `Task`
-  omits `isolation` the same way `Agent` does); disable via
+  omits `isolation` the same way `Agent` does). It also denies a
+  `cross-repo-engineer` launch without a valid `ds-worker` reservation, and links
+  the launched worker to it on PostToolUse (Agent); disable via
   `AE_WORKTREE_ISOLATION_GUARD_DISABLE=1`.
 - [`enforce-guarded-rm.py`](../hooks/enforce-guarded-rm.py)
   - PreToolUse (Bash); denies an `rm` command whose operand expands an
@@ -239,6 +244,14 @@ Code, the mandate itself is mechanically backstopped at the spawn call by
 `enforce-worktree-isolation-spawn.py` (see §Hooks above), which denies a
 non-isolated `Agent` spawn of the three mandated roles outright; other
 adapters rely on the prose rule alone.
+
+A `cross-repo-engineer` works in a worktree of another repository, reserved with
+`ds-worker prepare` after you approve that repository. On Claude Code its file
+tools are refused everywhere else. Its shell commands are not checked, so treat
+the limit as protection against mistakes, not against a hostile worker. If a
+hook is killed at its time limit, the call goes ahead. Details:
+[subagent-protocol.md](../content/references/subagent-protocol.md), "Worker in
+another repository".
 
 ## Risk profiles
 

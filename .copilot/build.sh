@@ -10,7 +10,7 @@
 #          .github/skills/dinostack/SKILL.md (trigger-loaded methodology
 #          body - Copilot's native Agent Skills primitive; description-
 #          matched and injected on trigger rather than always-resident),
-#          .github/agents/*.md (18 agent files for Copilot agent picker),
+#          .github/agents/*.md (19 agent files for Copilot agent picker),
 #          .github/prompts/*.prompt.md (one per content/commands/*.md),
 #          .github/instructions/content-engineering.instructions.md,
 #          .github/hooks/* (hook scripts),

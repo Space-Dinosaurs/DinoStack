@@ -172,6 +172,7 @@ REVIEWED_NOT_DISPOSABLE: Dict[str, str] = {
     ".identity-nudged": "not-project: ~/.agentic sentinel",
     "heavy.lock": "not-project: ~/.agentic heavy-run slot lock held by bin/ds-heavy",
     "hooks-snapshot": "not-project: ~/.agentic hooks snapshot directory",
+    "workers": "not-project: ~/.agentic worker reservation store written by hooks/lib/worker_reservation.py",
     "compact-reload": "not-project: ~/.agentic/compact-reload per-session markers from hooks/compact-skill-reload.py",
     ".snapshot-meta.json": "not-project: hooks snapshot metadata",
     ".rolled-up.json": "not-project: ~/.agentic/learnings-shards bookkeeping",

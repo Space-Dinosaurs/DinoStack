@@ -369,7 +369,7 @@ The draft state is a mechanical merge gate - <code>gh pr merge</code> refuses a 
 <div class="card"><strong>debugger</strong><br/>Root-cause analysis</div>
 <div class="card"><strong>orchestration-planner</strong><br/>Picks the team and sequencing</div>
 <div class="card"><strong>architect</strong><br/>Designs before coding</div>
-<div class="card"><strong>engineer</strong><br/>Implements changes</div>
+<div class="card"><strong>engineer</strong><br/>Implements changes (cross-repo-engineer: in another repo)</div>
 <div class="card"><strong>skeptic</strong><br/>Adversarial review</div>
 <div class="card"><strong>qa-engineer</strong><br/>Runtime verification</div>
 <div class="card"><strong>security-auditor</strong><br/>Threat modeling</div>

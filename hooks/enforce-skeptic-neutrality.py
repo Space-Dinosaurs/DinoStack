@@ -724,8 +724,8 @@ _PROVENANCE_RE = re.compile(r'\[verified:|\[verified-local:|\[verified-by-execut
 # runs from the snapshot rather than from the live checkout, a strictly
 # worse failure mode than the closed-set gap this fixes.
 _KNOWN_AGENT_SLUGS = (
-    "adr-drift-detector", "adr-generator", "architect", "debugger",
-    "dependency-auditor", "engineer", "goal-condition-evaluator",
+    "adr-drift-detector", "adr-generator", "architect", "cross-repo-engineer",
+    "debugger", "dependency-auditor", "engineer", "goal-condition-evaluator",
     "investigator", "learning-extractor", "learnings-agent",
     "orchestration-planner", "perf-analyst", "product-discovery",
     "qa-engineer", "release-orchestrator", "security-auditor",

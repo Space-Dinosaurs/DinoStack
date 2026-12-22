@@ -117,6 +117,7 @@ Opus for agents whose output is acted on without independent re-verification; So
 | security-auditor | 3 | opus | Spec-mandated Tier 3; threat-model depth |
 | architect | 3 | opus | Plans are built on without re-derivation |
 | engineer | 3 | opus | Implementation ships once reviewed; fewer loops |
+| cross-repo-engineer | 3 | opus | Same work as engineer, in another repository |
 | debugger | 3 | opus | Root cause drives the fix directly |
 | orchestration-planner | 3 | opus | Decomposition shapes every downstream unit |
 | product-discovery | 3 | opus | Requirements synthesis others build on |

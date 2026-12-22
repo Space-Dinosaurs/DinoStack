@@ -232,7 +232,7 @@ content/
   references/   53 reference docs (agent-team, base-branch-sync, skeptic-protocol,
                     qa-gate, capability-preflight, events-log, planning-artifacts, ...)
   commands/     28 command files (ds-implement-ticket, ds-init-project, ds-wrap, ds-brief, ...)
-  agents/       18 agent definitions (architect, engineer, skeptic, qa-engineer, ...)
+  agents/       19 agent definitions (architect, engineer, skeptic, qa-engineer, ...)
   fragments/    shared wording kernels transcluded into multiple agents/*.md files
 ```
 

@@ -225,6 +225,7 @@ Think of named agents as a small team of specialists you can dispatch. The main 
   .columns-3 .card:nth-child(8) { border-left-color: #2fd4c4; }
   .columns-3 .card:nth-child(9) { border-left-color: #ff7a5d; }
   .columns-3 .card:nth-child(10) { border-left-color: #4ea3ff; }
+  .columns-3 .card:nth-child(11) { border-left-color: #3ad99a; }
   h2 { margin-bottom: 0.25em; }
   .tier { font-size: 0.85em; color: #6a7c97; margin-top: 0.2em; }
 </style>
@@ -240,6 +241,7 @@ Think of named agents as a small team of specialists you can dispatch. The main 
 <div class="card"><strong>wrap-ticket</strong><br/>Per-ticket learnings capture at Phase 11b (PR open). Appends durable learnings to MEMORY.md (or its shards), decisions.md, and .agentic/_wrap.md.<div class="tier">Default Tier: 1</div></div>
 <div class="card"><strong>learnings-agent</strong><br/>Session-scoped background learnings capture. Receives learning events in real-time and writes structured entries to .agentic/learnings.md immediately.<div class="tier">Default Tier: 1</div></div>
 <div class="card"><strong>goal-condition-evaluator</strong><br/>Cheap per-turn stop-condition check for open-goal loops. Gates continuation only, never correctness/safety.<div class="tier">Default Tier: 1</div></div>
+<div class="card"><strong>cross-repo-engineer</strong><br/>Implements one approved change in a reserved worktree of another repository.<div class="tier">Default Tier: 3</div></div>
 </div>
 
 ---
@@ -249,7 +251,7 @@ Think of named agents as a small team of specialists you can dispatch. The main 
 - Spawned into their own **isolated worktree** - their own files, their own context
 - Given a **structured brief** - goal, constraints, acceptance criteria, non-goals
 - Do their narrow job and return a **structured result** - not raw transcript
-- Most agents are read-only analysis/planning. `engineer`, `adr-generator`, `release-orchestrator`, `learning-extractor`, `learnings-agent`, `wrap-ticket`, `product-discovery`, and (Bash-heredoc only, scoped to their own `.agentic/audit-reports/` or, for `qa-engineer`, `/tmp/qa-reports/` - deliberately `/tmp/`, not `.agentic/`, since this agent always runs `isolation: "worktree"`) `adr-drift-detector`, `dependency-auditor`, `perf-analyst`, and `qa-engineer` write files - 11 of 18.
+- Most agents are read-only analysis/planning. `engineer`, `cross-repo-engineer`, `adr-generator`, `release-orchestrator`, `learning-extractor`, `learnings-agent`, `wrap-ticket`, `product-discovery`, and (Bash-heredoc only, scoped to their own `.agentic/audit-reports/` or, for `qa-engineer`, `/tmp/qa-reports/` - deliberately `/tmp/`, not `.agentic/`, since this agent always runs `isolation: "worktree"`) `adr-drift-detector`, `dependency-auditor`, `perf-analyst`, and `qa-engineer` write files - 12 of 19.
 
 <div class="callout">
 The main thread never sees their raw work - only their conclusion. That's the whole point: heavy work without heavy context.

@@ -372,6 +372,7 @@ SHAPE_ASSIGNMENTS = {
     "product-discovery.md": 1,
     "security-auditor.md": 1,
     # Shape 2 - structured schema-object return.
+    "cross-repo-engineer.md": 2,
     "engineer.md": 2,
     "learning-extractor.md": 2,
     "learnings-agent.md": 2,

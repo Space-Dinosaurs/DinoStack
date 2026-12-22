@@ -56,8 +56,6 @@
 .opencode/plugins/session-context.ts::const projectDir = path.join(cwd, ".agentic");
 .opencode/plugins/session-context.ts::const shardDir = path.join(cwd, ".agentic", "context.d");
 bin/_telemetry.py::primary_events_path = primary_root(cwd_events_path.parent.parent) / ".agentic" / "events.jsonl"
-# Read-only check that the linked checkout is beneath the resolved project's worktree directory.
-bin/ds-codex-dispatch::or project / ".agentic/worktrees" not in checkout.parents):
 bin/ds-compression-state-recover::backup = path.join(root, '.agentic/compression-state.recovery-' + crypto.randomUUID() + '.json');
 bin/ds-compression-state-recover::const statePath = path.join(root, '.agentic/compression-state.json');
 bin/ds-compression-state-recover::temp = path.join(root, '.agentic/.compression-state-' + crypto.randomUUID() + '.tmp');
@@ -133,6 +131,8 @@ hooks/lib/state-mark.js::* directory-read failure; (b) each keyed row ('.agentic
 hooks/lib/state-mark.js::const agenticDir = path.join(resolveAgenticCwd(cwd), '.agentic');
 hooks/lib/state-mark.js::const filePath = path.join(resolveAgenticCwd(cwd), '.agentic', candidate.file);
 hooks/lib/state-mark.js::const filePath = path.join(resolveAgenticCwd(cwd), '.agentic', candidate.file);#2
+# Read-only check that the linked checkout is beneath the resolved project's worktree directory.
+hooks/lib/worker_reservation.py::or project / ".agentic/worktrees" not in checkout.parents):
 hooks/lib/wrap-marker.js::return path.join(resolveAgenticCwd(cwd), '.agentic');
 hooks/post-tool-use-capture-nudge.js::const agenticDir = path.join(resolveAgenticCwd(cwd), '.agentic');
 hooks/post-tool-use-capture-nudge.js::const agenticDir = path.join(resolveAgenticCwd(cwd), '.agentic');#2
