@@ -112,8 +112,11 @@ class World:
         nested = self.checkout / "nested"
         if not nested.exists():
             git(self.b, "worktree", "add", "-qb", "nested", str(nested))
-            (self.checkout / "link").symlink_to(self.b)
-            (self.checkout / "alias").symlink_to(self.b / "AGENTS.md")
+            plain = self.home / "plain"
+            plain.mkdir()
+            (plain / "file").touch()
+            (self.checkout / "link").symlink_to(plain)
+            (self.checkout / "alias").symlink_to(plain / "file")
             os.link(self.b / "AGENTS.md", self.checkout / "hard")
         return (self.a / "x", self.own / "x", self.b / "AGENTS.md", self.sibling / "x", nested / "x",
                 self.checkout / ".git", self.checkout / ".GIT", self.b / ".git/worktrees/one/HEAD",
