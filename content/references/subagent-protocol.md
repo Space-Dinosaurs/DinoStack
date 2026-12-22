@@ -474,6 +474,7 @@ ds-worker prepare --checkout <B>/.agentic/worktrees/<task> --role cross-repo-eng
 - Hooks that are disabled or not installed enforce nothing. `prepare` checks once that they are installed; a switch set afterwards still turns the limits off. On Codex it does not check whether hooks are turned on or trusted, so confirm that in `/hooks`.
 - An ordinary agent or the conductor can still write anywhere else in B without a reservation. Only the reserved worktree is protected.
 - `prepare` refuses a repository whose checks are too slow to repeat at launch.
+- The target cannot be a submodule, a clone made with `--separate-git-dir`, or a bare repository's worktree. `prepare` refuses all three.
 - If Claude Code or Codex kills a hook at its time limit, that call goes ahead. The hooks stop themselves earlier and refuse the worker. On Claude Code the call also goes ahead if Python cannot start.
 - If the reservation store cannot be read, the worker is refused, but other callers are no longer kept out of its worktree.
 - On Codex, while DinoStack is off for the folder, a patch from another caller that the hook cannot read is allowed.

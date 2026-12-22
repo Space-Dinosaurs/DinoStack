@@ -127,3 +127,12 @@ def test_generated_roles_and_guidance_keep_scope_contract():
             assert "standing-correction" in body
         else:
             assert "accepted source" in body and "missing outcomes" in body and "unrequested behavior" in body
+
+
+@non_claude
+def test_cross_repo_engineer_instructions_contain_the_engineer_rules():
+    worker_text, rules = (
+        tomllib.loads((worker.REPO / f".codex/agents/{role}.toml").read_text())["developer_instructions"]
+        for role in ("cross-repo-engineer", "engineer"))
+    assert worker_text.endswith(rules)
+    assert "<agents>" not in worker_text and "ds-codex-dispatch agent" not in worker_text
