@@ -143,9 +143,11 @@ conductor can still update local planning and instruction files, but cannot
 patch worker worktrees.
 
 Two limits hold even where DinoStack is off: a bound worker may patch only its
-own checkout, and nobody else may patch a reserved checkout. For a worker's
-patch run through the shell from another folder, DinoStack counts as on when it
-is on for that folder or for the chat's folder.
+own checkout, and nobody else may patch a reserved checkout. The hooks see a
+shell command as a patch only when Codex does: one `apply_patch` heredoc, alone
+or after a single `cd <folder> &&`. Any other form, such as several patches
+in one command, runs unchecked. For a worker's shell patch from another folder,
+DinoStack counts as on when it is on for that folder or for the chat's folder.
 
 When the worker has stopped or the launch has conclusively failed, release
 the reservation from any folder, including after an interrupted session.
@@ -164,7 +166,8 @@ the supported path. Codex may start a worker in its parent's directory.
 Each worker must explicitly select its assigned checkout for every operation.
 These checks cover trusted launch and patch events. Shell commands, external
 tools and other filesystem writes remain outside their scope. They cannot
-protect against mislabelled roles, early release or disabled hooks. If Codex
+protect against mislabelled roles, early release, or disabled or untrusted
+hooks, which preparation does not detect. If Codex
 kills a hook at its time limit, the call goes ahead; the hooks stop themselves
 earlier and refuse. Keep the check until the
 host enforces equivalent prerequisite and exclusive-checkout guarantees.

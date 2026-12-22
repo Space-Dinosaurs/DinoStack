@@ -52,8 +52,13 @@ def guidance(status, raw, cwd):
 def read_status(helpers, cwd, timeout):
     if not isinstance(cwd, str) or not Path(cwd).is_absolute():
         raise ValueError("expected an absolute hook cwd")
-    result = subprocess.run([helpers / "ds-status", "--codex", "--json"], cwd=cwd,
-                            stdout=subprocess.PIPE, check=True, timeout=timeout)
+    try:
+        # A leftover child that inherits this hook's stderr would keep Codex waiting until it kills the hook.
+        result = subprocess.run([helpers / "ds-status", "--codex", "--json"], cwd=cwd,
+                                capture_output=True, check=True, timeout=timeout)
+    except subprocess.SubprocessError as exc:
+        sys.stderr.write((exc.stderr or b"").decode(errors="replace"))
+        raise
     status = json.loads(result.stdout)
     if not isinstance(status["active"], bool):
         raise ValueError("unresolved activation")

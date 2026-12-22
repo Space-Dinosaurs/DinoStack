@@ -29,7 +29,7 @@ def patch_names(event):
     names = []
     previous = None
     for line in lines[1:-1]:
-        header = re.fullmatch(r"\*\*\* (Add File|Delete File|Update File|Move to): ([^\r\x00]+)", line)
+        header = re.fullmatch(r"\*\*\* (Add File|Delete File|Update File|Move to): ([^\x00-\x1f\x7f]+)", line)
         if header:
             action, name = header.groups()
             if action == "Move to" and previous != "Update File":

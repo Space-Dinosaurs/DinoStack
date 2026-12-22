@@ -76,6 +76,12 @@ class CodexWorld(World):
         return self.fire("apply_patch", dict(command=f"*** Begin Patch\n{text}\n*** End Patch"),
                          tool_target_is_remote=False, **identity, **fields)
 
+    def limit_hooks(self, seconds):
+        hook = self.snapshot / ".codex/hooks/activation.py"
+        text, count = re.subn(r"(?m)^(DEADLINE = time\.monotonic\(\) \+) \d+", rf"\1 {seconds}", hook.read_text())
+        assert count == 1
+        hook.write_text(text)
+
     def shell_patch(self, target, cwd=None, chat=None, **fields):
         """A patch run through the shell carries the folder the child chose, and the chat's folder."""
         return self.patch(target, cwd=str(cwd or self.off), workspace_cwd=str(chat or self.b),
@@ -207,6 +213,35 @@ def test_everyone_else_is_kept_out_of_the_reserved_checkout(linked):
     assert "delegate shippable edit" in world.patch(world.a / "code.py", None)
 
 
+def test_control_characters_cannot_disguise_a_path(linked):
+    """Codex drops tabs from a relative name, so ".<TAB>." means ".."."""
+    world, _ = linked
+    move = "*** Update File: a.py\n*** Move to: .\t./two/x\n@@\n-a\n+b"
+    for fields in (dict(target=".\t./two/x"), dict(target=".g\tit"), dict(target=None, body=move)):
+        assert ROLE in world.shell_patch(cwd=world.checkout, **fields), fields
+    folder = world.b / ".agentic/tmp"
+    folder.mkdir()
+    for cwd, target in ((folder, ".\t./worktrees/one/x"), (folder.parent, ".\t./shipped.py")):
+        assert world.patch(target, None, cwd=str(cwd)), target
+    assert world.patch("notes.md", None, cwd=str(folder)) == ""
+
+
+def test_hung_git_does_not_hold_the_hook_open(world):
+    config = world.profile / "agentic-engineering.json"
+    good = config.read_text()
+    config.write_text("{")
+    assert "malformed Codex config" in world.patch(world.a / "x", None)
+    config.write_text(good)
+    tools = world.home / "hung"
+    tools.mkdir()
+    (tools / "git").write_text("#!/bin/sh\nexec sleep 12\n")
+    (tools / "git").chmod(0o755)
+    world.limit_hooks(2)
+    start = time.monotonic()
+    assert "timed out" in world.patch(world.a / "x", None, env=dict(PATH=f"{tools}:{world.env['PATH']}"))
+    assert time.monotonic() - start < 9
+
+
 def test_unusable_store_or_library_refuses_only_the_worker(linked):
     world, _ = linked
     store = world.home / ".agentic/workers/reservations.sqlite3"
@@ -235,7 +270,7 @@ def test_locked_store_is_decided_inside_the_hook_limit(linked):
     limit = int(re.search(r"^DEADLINE = time\.monotonic\(\) \+ (\d+)", hook.read_text(), re.M)[1])
     groups = json.loads((world.snapshot / ".codex/config/hooks.json").read_text())["hooks"]["PreToolUse"]
     assert limit < next(group["hooks"][0]["timeout"] for group in groups if "apply_patch" in group.get("matcher", ""))
-    hook.write_text(hook.read_text().replace(f"time.monotonic() + {limit}", "time.monotonic() + 3"))
+    world.limit_hooks(3)
     with sqlite3.connect(world.home / ".agentic/workers/reservations.sqlite3") as db:
         db.execute("BEGIN EXCLUSIVE")
         for child, refused in ((CHILD, True), (None, False)):
