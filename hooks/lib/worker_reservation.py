@@ -318,7 +318,7 @@ def verify_worker(project: Path, args: dict, harness: str, fetch: bool) -> dict:
         raise Refused(f"worker branch must match the approved ticket branch {ticket}")
     if (not branch or fields.count(f"branch {branch}") != 1
             or branch == f"refs/heads/{base}" or git(checkout, "rev-parse", "HEAD") != revision
-            # The repository's own programs must not run here or decide what looks clean.
+            # These flags turn off its fsmonitor and hooks. Clean filters stay on: Git needs them to judge cleanliness.
             or git(checkout, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
                    "status", "--porcelain", "--untracked-files=normal")):
         raise Refused(f"use a clean dedicated worker branch at origin/{target}")
@@ -343,7 +343,8 @@ def _check_claim_speed(project: Path, record: dict, harness: str) -> None:
         if str(exc) != TIME_LIMIT:
             raise
         raise Refused(f"this repository is too slow to launch into: the check repeated at launch took more than "
-                      f"{CLAIM_RECHECK_SECONDS} seconds; run git status in the checkout to find the cause") from None
+                      f"{CLAIM_RECHECK_SECONDS} seconds; to find the cause, run in the checkout: git -c core.fsmonitor=false "
+                      "-c core.hooksPath=/dev/null status --porcelain --untracked-files=normal") from None
     finally:
         _deadline = outer
 
