@@ -3,6 +3,13 @@
 
 # Changelog
 
+## 2026-12-22
+
+### Features
+
+- **#1174** [let a project add its own profile markers to the orphan browser sweep](https://github.com/Space-Dinosaurs/DinoStack/pull/1174) - tyson-solara6
+- **#1173** [ds-heavy runs full suites and builds one at a time per machine](https://github.com/Space-Dinosaurs/DinoStack/pull/1173) - tyson-solara6
+
 ## 2026-12-21
 
 ### Uncategorized
@@ -2522,5 +2529,3 @@
 ### Maintenance
 
 - **#51** [formalize conductor-vs-subagent worktree mental model](https://github.com/Space-Dinosaurs/DinoStack/pull/51) - tyson-solara6
-- **#48** [trigger redeploy under fullmetalblanket identity (rebase)](https://github.com/Space-Dinosaurs/DinoStack/pull/48) - tyson-solara6
-- **#47** [trigger redeploy under fullmetalblanket identity](https://github.com/Space-Dinosaurs/DinoStack/pull/47) - tyson-solara6
