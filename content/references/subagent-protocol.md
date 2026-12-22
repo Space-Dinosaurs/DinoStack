@@ -416,6 +416,76 @@ git -C $REPO worktree add ${REPO}/.agentic/worktrees/${FEATURE_BRANCH}-${unit_sl
 
 The `unit_slug` comes from the orchestration-planner's JSONL block. The conductor controls merge ordering (via `merge_order` from the planner) and retires each unit checkout at its own completion and deletes a sub-branch once `$FEATURE_BRANCH` contains its tip (merge `--no-ff` keeps it attributable in the graph); see `content/references/worktree-lifecycle.md` §Carrier lifecycle by purpose. This model preserves attributable merge history in the git graph - each unit's sub-branch is visible in `git log --graph`, making conflict locality traceable.
 
+### Worker in another repository
+
+A chat in repository A can send one `cross-repo-engineer` to one prepared worktree of repository B. Use it only when the operator approved work in B, in chat. Work inside A keeps using `engineer`.
+
+**Before the launch**
+
+1. Get the operator's approval for B's path and note a reference to that message. The tool checks that the path matches the worktree. It cannot check that approval was given.
+2. Read B's `AGENTS.md`. DinoStack must be active in B. Outside a bypass permission mode, ask the operator to run `/add-dir <B>` first; Claude Code may still prompt for each action.
+3. Create a clean worktree of B on a new branch at the tip of its base branch: `git -C <B> fetch origin`, then `git -C <B> worktree add <B>/.agentic/worktrees/<task> -b <branch> origin/<base>`.
+4. For Elevated work, have the plan reviewed against that tip and save the approval as JSON outside B's worktree:
+
+```json
+{
+  "task": "example-42",
+  "reviewer": "skeptic",
+  "verdict": "approved",
+  "open_questions": [],
+  "base_commit": "<full commit ID of B's origin/<base>>",
+  "plan_sha256": "<SHA-256 of the plan file>",
+  "scope": {
+    "source_ref": "operator:msg-17",
+    "outcome": "Users can export the current selection",
+    "acceptance": ["The export contains only the selected rows"],
+    "architecture": "preserved",
+    "correction_check": "none-applicable"
+  }
+}
+```
+
+   `source_ref` starts with `operator:`, `ticket:` or `decision:`. For an approved architecture change, set `architecture` to `approved-change` and add `approval_ref: "operator:<ref>"`. `correction_check` is `none-applicable`, `memory-verified` or `inbox-verified`. Low and Trivial work omits both files. Work on the single-review route passes `--single-review` instead of them. For an existing remote ticket branch, add `--ticket-branch NAME` and use that branch's tip as `base_commit`.
+5. Reserve the worktree:
+
+```bash
+ds-worker prepare --checkout <B>/.agentic/worktrees/<task> --role cross-repo-engineer \
+  --task <task> --risk Elevated --plan <plan> --review <review.json> \
+  --target-repo <B> --target-approval operator:<ref>
+```
+
+   On a harness other than Claude Code and Codex, always add `--harness NAME`; a session variable inherited from another harness would otherwise be used.
+
+**The launch.** Spawn `cross-repo-engineer` as a background agent with worktree isolation. That isolated folder belongs to A and stays unused. Start the prompt with the printed `message_prefix`, unchanged, then the usual brief: B's project instructions, its gates, and the branch name. Tell the worker to use file tools for every edit and to name the worktree in every shell command. One reservation starts one worker.
+
+**Afterwards.** Stop the worker, then run `ds-worker release <dispatch_id>`. Retire B's worktree as usual (`content/references/worktree-lifecycle.md` §Carrier lifecycle by purpose). For a fix pass, release and send a fresh worker: push the branch, prepare again with `--ticket-branch`, and use a review whose `base_commit` is its tip. If the launch was refused after the reservation was used, no worker started, or a message says the worker could not be linked, stop any worker, release and prepare again. From another session, a used reservation needs `--force`.
+
+**What is enforced**
+
+| Harness | Refused by hooks |
+|---|---|
+| Claude Code | The worker's Write, Edit and MultiEdit anywhere but its worktree, and everywhere before it is linked or after release. The same tools for every other caller inside a reserved worktree. An invalid launch. |
+| Codex | Not supported yet: `ds-worker prepare` refuses there, and Codex is not kept out of a worktree reserved from Claude Code. |
+| Other harnesses | Nothing. `prepare` still checks and reserves the worktree and prints `enforced: false`; the rules above are instructions only. |
+
+**Known limitations**
+
+- Shell commands are not checked on any harness. A worker's shell can write anywhere, and any shell under the same account can change the reservations.
+- Hooks that are disabled or not installed enforce nothing. `prepare` checks this once; a switch set afterwards still turns the limits off.
+- An ordinary agent or the conductor can still write anywhere else in B without a reservation. Only the reserved worktree is protected.
+- `prepare` refuses a repository whose checks are too slow to repeat at launch.
+- If Claude Code kills a hook at its time limit, or Python cannot start, that call goes ahead.
+- If the reservation store cannot be read, the worker is refused, but other callers are no longer kept out of its worktree.
+- NotebookEdit and MCP tools used by other callers are not checked. A project that defines its own `cross-repo-engineer` agent can give it tools that are not checked.
+- A resumed worker's shell can start in A's main checkout. Its file tools keep the same limit.
+- File tools are refused while B's worktree is mid-rebase, inside its submodules, and for symlinked or hardlinked files.
+- On Claude Code, the target repository cannot be inside the launching repository's folder: Claude Code's own isolation check blocks the worker's edits and Git commands there. `prepare` refuses this layout when it runs from the launching repository.
+- If Claude Code does not know the `cross-repo-engineer` type, open a new chat.
+- If the isolation hook is registered twice with different commands, such as in a profile and a project, the second run refuses the launch. Keep one registration, then release and prepare again.
+- A reservation has no time limit. It holds the worktree until it is released.
+
+**Retirement condition:** remove this section, `ds-worker`, the agent and the library once the harnesses offer isolated launches into another repository with write limits.
+
 ### When NOT needed
 
 - A single agent working alone — no parallel agent to collide with

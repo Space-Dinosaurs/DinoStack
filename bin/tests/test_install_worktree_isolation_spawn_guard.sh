@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Purpose: Assert that .claude/install.sh wires the two PreToolUse(Task,
-#          Agent) worktree-isolation-spawn guard blocks
+#          Agent) and the one PostToolUse(Agent) worktree-isolation-spawn blocks
 #          (enforce-worktree-isolation-spawn.py) with a GUARDED command
 #          string (`test -f <path> && python3 <path> || exit 0`), NOT a
 #          bare `python3 <path>` form.
@@ -227,20 +227,22 @@ fi
 
 # ---------------------------------------------------------------------------
 # THE core assertion - read the GENERATED settings.json, never install.sh's
-# own source. For EACH of the two matchers ("Task", "Agent"), find the
-# PreToolUse block's enforce-worktree-isolation-spawn.py command and assert
+# own source. For EACH registration, find the matcher
+# block's enforce-worktree-isolation-spawn.py command and assert
 # it carries the `test -f ... && ... || exit 0` guard, not a bare
 # `python3 <path>` form.
 # ---------------------------------------------------------------------------
 
-for MATCHER in Task Agent; do
-  SPAWN_CMD="$(MATCHER="$MATCHER" python3 -c "
+for REGISTRATION in PreToolUse:Task PreToolUse:Agent PostToolUse:Agent; do
+  EVENT="${REGISTRATION%%:*}"
+  MATCHER="${REGISTRATION#*:}"
+  SPAWN_CMD="$(EVENT="$EVENT" MATCHER="$MATCHER" python3 -c "
 import json
 import os
 with open('$SETTINGS') as f:
     d = json.load(f)
 matcher = os.environ['MATCHER']
-for block in d.get('hooks', {}).get('PreToolUse', []):
+for block in d.get('hooks', {}).get(os.environ['EVENT'], []):
     if block.get('matcher') != matcher:
         continue
     for h in block.get('hooks', []):
@@ -249,14 +251,14 @@ for block in d.get('hooks', {}).get('PreToolUse', []):
 " 2>/dev/null)"
 
   if [[ -z "$SPAWN_CMD" ]]; then
-    _fail "no PreToolUse($MATCHER) hook command found containing enforce-worktree-isolation-spawn.py in generated settings.json"
+    _fail "no $EVENT($MATCHER) hook command found containing enforce-worktree-isolation-spawn.py in generated settings.json"
     continue
   fi
 
   if [[ "$SPAWN_CMD" == test\ -f*enforce-worktree-isolation-spawn.py*"&&"*python3*enforce-worktree-isolation-spawn.py*"||"*exit\ 0 ]]; then
-    _pass "installed PreToolUse($MATCHER) worktree-isolation-spawn-guard command carries the guarded 'test -f ... && ... || exit 0' form: '$SPAWN_CMD'"
+    _pass "installed $EVENT($MATCHER) worktree-isolation-spawn-guard command carries the guarded 'test -f ... && ... || exit 0' form: '$SPAWN_CMD'"
   else
-    _fail "installed PreToolUse($MATCHER) worktree-isolation-spawn-guard command does NOT carry the guarded form (CRITICAL-1-class regression): '$SPAWN_CMD'"
+    _fail "installed $EVENT($MATCHER) worktree-isolation-spawn-guard command does NOT carry the guarded form (CRITICAL-1-class regression): '$SPAWN_CMD'"
   fi
 
   # A bare `python3 <path>` form (no preceding `test -f`) must NOT be
@@ -264,9 +266,9 @@ for block in d.get('hooks', {}).get('PreToolUse', []):
   # flagged; assert its absence directly rather than only asserting the
   # guarded form's presence.
   if [[ "$SPAWN_CMD" == python3* ]]; then
-    _fail "installed PreToolUse($MATCHER) command starts with a bare 'python3' invocation (unguarded - CRITICAL-1-class regression): '$SPAWN_CMD'"
+    _fail "installed $EVENT($MATCHER) command starts with a bare 'python3' invocation (unguarded - CRITICAL-1-class regression): '$SPAWN_CMD'"
   else
-    _pass "installed PreToolUse($MATCHER) command does not start with a bare, unguarded 'python3' invocation"
+    _pass "installed $EVENT($MATCHER) command does not start with a bare, unguarded 'python3' invocation"
   fi
 done
 

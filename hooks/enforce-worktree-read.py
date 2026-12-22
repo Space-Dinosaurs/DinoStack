@@ -80,7 +80,9 @@ Upstream deps: Python 3 stdlib only (json, os, sys, pathlib, importlib.util).
                dependency on the sibling hooks/lib/enforcement_log.py
                fire-logging helper (dynamic import, fails open to a no-op)
                and on hooks/lib/git_worktree.py's is_git_worktree()
-               (dynamic import, fails open to "not a worktree" -> ALLOW).
+               (dynamic import, fails open to "not a worktree" -> ALLOW),
+               and hooks/lib/worker_reservation.py on the deny path of a
+               `cross-repo-engineer`.
 
 Downstream consumers: Claude Code hook runner (PreToolUse event for Read).
                       Wired via ~/.claude/settings.json by .claude/
@@ -139,6 +141,9 @@ Failure modes: FAIL-OPEN IS THE WHOLE POINT. Every failure mode below
       (`<repo_dir>/content` or `<repo_dir>/.claude/skills/dinostack`)
       when that install is a proper subdirectory of primary_root and does
       not contain caller_root: ALLOW (see _install_methodology_roots).
+    - agent_type is `cross-repo-engineer` and the target is inside the
+      checkout its live reservation names: ALLOW. If that lookup fails, the
+      rules above decide.
     - Any other unexpected exception anywhere in the body: caught by the
       outer try/except, fail-open.
                The single deny path requires ALL of: no kill-switch, valid
@@ -187,8 +192,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+import time
 from pathlib import Path
+
+_START = time.monotonic()
 
 
 def _load_is_git_worktree():
@@ -358,6 +367,33 @@ def _relpath_or_none(target: str, root: str):
     return rel
 
 
+CROSS_REPO_ROLE = "cross-repo-engineer"
+
+
+def _is_cross_repo_role(value) -> bool:
+    """The harness accepts other cases and separators for an agent type."""
+    return isinstance(value, str) and re.sub(r"[\W_]", "", value).casefold() == CROSS_REPO_ROLE.replace("-", "")
+
+
+def _in_reserved_checkout(data: dict, target: str) -> bool:
+    """Whether a linked cross-repository worker is reading its own checkout.
+    Any failure means no, so today's rule decides."""
+    if not _is_cross_repo_role(data.get("agent_type")):
+        return False
+    try:
+        import importlib.util as _ilu
+
+        path = Path(__file__).resolve().parent / "lib" / "worker_reservation.py"
+        spec = _ilu.spec_from_file_location("worker_reservation", str(path))
+        reservations = _ilu.module_from_spec(spec)  # type: ignore[arg-type]
+        spec.loader.exec_module(reservations)
+        reservations.set_deadline(_START + 3)
+        checkout = reservations.worker_checkout(reservations.claude_caller(data, CROSS_REPO_ROLE))
+        return _relpath_or_none(target, str(checkout)) is not None
+    except Exception:
+        return False
+
+
 def main() -> None:
     # Kill-switch: fail-open immediately before touching stdin.
     if os.environ.get("AE_WORKTREE_READ_GUARD_DISABLE") == "1":
@@ -461,6 +497,9 @@ def main() -> None:
         for root in _install_methodology_roots(primary_root, caller_root):
             if _relpath_or_none(target, root) is not None:
                 sys.exit(0)
+
+        if _in_reserved_checkout(data, target):
+            sys.exit(0)
 
         # Violation: target is inside primary_root, outside caller_root,
         # and caller_root is a genuine worktree-isolated subdirectory of

@@ -47,7 +47,7 @@ repo's `AGENTS.md` entries on the Elevated-signal table and on plan/brief
 duplication). The rule below - which field in a subagent's return is
 always present versus optional - is exactly that kind of rule. It does not
 yet exist as a widespread per-agent restatement: verified against the
-live tree, of the 18 files under `content/agents/*.md`, 4 carry some
+live tree, of the 19 files under `content/agents/*.md`, 4 carry some
 form of a "don't omit" instruction - `architect.md` carries a
 section-scoped "Do not omit the block" for its `qa_criteria` section,
 `skeptic.md` carries a narrower, LINE-scoped instance ("Never omit the

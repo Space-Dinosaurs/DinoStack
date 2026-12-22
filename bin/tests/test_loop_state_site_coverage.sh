@@ -361,7 +361,6 @@ README.md
 bin/tests/test_agentic_status.py
 bin/tests/test_batch_state_timestamp_field.sh
 content/references/delegation-detail.md
-content/sections/02-delegation.md
 docs/slides/worktree-lifecycle-slides.html
 docs/slides/worktree-lifecycle-slides.md
 hooks/tests/test-pi-session-shutdown.js

@@ -267,7 +267,7 @@ for existing_dir in "$SKILLS_DIR"/*/; do
 done
 
 # ---------------------------------------------------------------------------
-# Agent skills (18): one skill dir per agent, prefixed agent-<name>
+# Agent skills (19): one skill dir per agent, prefixed agent-<name>
 # ---------------------------------------------------------------------------
 
 agent_count=0

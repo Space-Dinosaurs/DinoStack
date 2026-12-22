@@ -1,0 +1,757 @@
+"""
+Purpose: Reserve one prepared Git worktree for one approved worker, and answer
+         which caller may write where. Holds the per-user reservation store, its
+         states and rules, and the evidence, base and checkout checks shared
+         with bin/ds-codex-dispatch. Adapters only translate their events.
+         Retire it when harnesses provide cross-repository isolated launches
+         with write limits.
+
+Public API: prepare, claim, bind, release, worker_checkout,
+            check_worker_targets and reserved_by_other. Refusals raise Refused;
+            a store that cannot be trusted or read raises Unreadable.
+            Supporting: launcher and claude_caller build identities,
+            check_message matches a launch message to its reservation,
+            conductor_hint names the release command, set_deadline bounds one
+            hook run. verify_worker, resolve_project, resolve_base_branch,
+            git and prefix also serve bin/ds-codex-dispatch.
+
+Upstream deps: Python 3.9+ stdlib, git, and the DinoStack checkout's
+               bin/ds-status. A hooks snapshot finds that checkout through
+               .snapshot-meta.json.
+               ~/.agentic/workers/reservations.sqlite3 (directory 0700, file 0600).
+
+Downstream consumers: bin/ds-worker, bin/ds-codex-dispatch,
+                      hooks/enforce-worktree-isolation-spawn.py,
+                      hooks/enforce-worktree-write.py,
+                      hooks/enforce-worktree-read.py.
+
+Failure modes: messages never carry a dispatch ID, except prepare's
+               already-reserved refusal and conductor_hint, which only the
+               conductor sees. An unknown store version is refused, never
+               recreated. Any process of the same user can edit the store.
+
+Performance: one SQLite read per lookup; a worker's own write adds five Git calls.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import sqlite3
+import stat
+import subprocess
+import time
+from contextlib import closing, contextmanager
+from pathlib import Path
+from typing import NamedTuple, Optional
+
+SCHEMA = 1
+GUARDED = {"claude"}
+CROSS_REPO_ROLE = "cross-repo-engineer"
+HARNESSES = ("claude", "codex", "gemini", "cursor", "kimi", "opencode", "copilot", "pi", "omp", "hermes", "openclaw")
+SESSION_VARIABLES = {"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID"}
+GIT_OVERRIDES = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+TIME_LIMIT = "the worker check reached its time limit"
+CLAIM_RECHECK_SECONDS = 2  # leaves a margin inside the 3-second deadline of one hook run
+
+_deadline: Optional[float] = None
+
+
+class Refused(ValueError):
+    pass
+
+
+class Unreadable(Refused):
+    pass
+
+
+class Caller(NamedTuple):
+    harness: str
+    session: Optional[str]
+    profile: Optional[str]
+    agent: Optional[str]  # None means the conductor
+    role: Optional[str]
+    cwd: Optional[str]
+
+
+def set_deadline(at: float) -> None:
+    """Bound every later lock wait, Git call and helper by one time.monotonic() value."""
+    global _deadline
+    _deadline = at
+
+
+def _remaining() -> Optional[float]:
+    if _deadline is None:
+        return None
+    left = _deadline - time.monotonic()
+    if left <= 0:
+        raise Refused(TIME_LIMIT)
+    return left
+
+
+def _run(command: list, cwd: Optional[Path] = None, drop: tuple = ()) -> subprocess.CompletedProcess:
+    env = {key: value for key, value in os.environ.items() if key not in GIT_OVERRIDES + drop}
+    env.update(LC_ALL="C", GIT_TERMINAL_PROMPT="0")
+    try:
+        return subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, timeout=_remaining())
+    except subprocess.TimeoutExpired:
+        raise Refused(TIME_LIMIT) from None
+
+
+# Evidence, base and checkout checks
+
+
+def git_output(project: Path, *arguments: str) -> subprocess.CompletedProcess:
+    return _run(["git", "-C", str(project), *arguments])
+
+
+def git(path: Path, *args: str) -> str:
+    result = git_output(path, *args)
+    if result.returncode:
+        raise Refused(result.stderr.strip() or f"git {args[0]} failed in {path}")
+    return result.stdout.rstrip("\n")
+
+
+def resolve_project(value: str) -> Path:
+    supplied = Path(value)
+    if not supplied.is_absolute():
+        raise Refused("project root must be an absolute path")
+    try:
+        project = supplied.resolve(strict=True)
+    except OSError as exc:
+        raise Refused(f"cannot resolve project root {value!r}: {exc}") from None
+    if not project.is_dir():
+        raise Refused(f"project root is not a directory: {project}")
+    top = git_output(project, "rev-parse", "--show-toplevel")
+    if top.returncode or Path(top.stdout.strip()).resolve(strict=True) != project:
+        raise Refused(f"project root is not a repository top level: {project}")
+    return project
+
+
+def valid_branch(project: Path, branch: str) -> str:
+    if git_output(project, "check-ref-format", "--branch", branch).returncode:
+        raise Refused(f"invalid BASE_BRANCH declaration {branch!r}")
+    return branch
+
+
+def base_branch_declarations(text: str) -> list:
+    declarations: list = []
+    fence_character: Optional[str] = None
+    fence_length = 0
+    declaration = re.compile(
+        r"^\s*(?:[-*+]\s+)?(?:Declaration:\s*)?BASE_BRANCH:\s*(\S+)\s*$"
+    )
+    opening_fence = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+    for line in text.splitlines():
+        if fence_character is None:
+            fence_match = opening_fence.match(line)
+            if fence_match:
+                marker = fence_match.group(1)
+                trailing = fence_match.group(2)
+                if marker[0] == "`" and "`" in trailing:
+                    continue
+                fence_character = marker[0]
+                fence_length = len(marker)
+                continue
+        else:
+            closing_fence = re.compile(
+                rf"^ {{0,3}}{re.escape(fence_character)}{{{fence_length},}}[ \t]*$"
+            )
+            if closing_fence.fullmatch(line):
+                fence_character = None
+                fence_length = 0
+            continue
+        declaration_match = declaration.fullmatch(line)
+        if declaration_match:
+            declarations.append(declaration_match.group(1))
+    return declarations
+
+
+def resolve_base_branch(project: Path) -> str:
+    agents = project / "AGENTS.md"
+    if agents.is_file() and not agents.is_symlink():
+        try:
+            text = agents.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise Refused(f"cannot read project AGENTS.md: {exc}") from None
+        declarations = base_branch_declarations(text)
+        if len(declarations) > 1:
+            raise Refused("multiple BASE_BRANCH declarations in project AGENTS.md")
+        if declarations:
+            return valid_branch(project, declarations[0])
+    for branch in ("develop", "development"):
+        if git_output(project, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0:
+            return branch
+    raise Refused(
+        "no BASE_BRANCH declaration or local develop/development branch; "
+        "ask whether to use main (falling back to master) or establish a develop-based workflow"
+    )
+
+
+def _source_root() -> Path:
+    root = Path(__file__).resolve().parents[2]
+    metadata = root / ".snapshot-meta.json"
+    return Path(json.loads(metadata.read_bytes())["source_repo_dir"]) if metadata.is_file() else root
+
+
+def _status(project: Path, harness: str) -> dict:
+    codex = harness == "codex"
+    result = _run([str(_source_root() / "bin/ds-status"), *(["--codex"] if codex else []), "--json"],
+                  cwd=project, drop=() if codex else ("CODEX_HOME", "AGENTIC_CONFIG_DIR"))
+    if result.returncode:
+        raise Refused(f"cannot read the DinoStack status of {project}: "
+                      f"{result.stderr.strip() or f'ds-status exited {result.returncode}'}")
+    return json.loads(result.stdout)
+
+
+def check_scope(scope: dict) -> None:
+    if not isinstance(scope, dict):
+        raise Refused("missing review scope; record the accepted work before dispatch")
+    source = scope.get("source_ref")
+    if not isinstance(source, str) or not re.fullmatch(r"(?:operator|ticket|decision):\S+", source):
+        raise Refused("review scope requires source_ref identifying an operator, ticket or decision reference")
+    if not isinstance(scope.get("outcome"), str) or not scope["outcome"].strip():
+        raise Refused("review scope requires a nonempty outcome")
+    criteria = scope.get("acceptance")
+    if not isinstance(criteria, list) or not criteria or not all(isinstance(c, str) and c.strip() for c in criteria):
+        raise Refused("review scope requires acceptance as a nonempty list of nonempty strings")
+    if scope.get("correction_check") not in ("none-applicable", "memory-verified", "inbox-verified"):
+        raise Refused("review scope requires correction_check after verifying applicable corrections")
+    if scope.get("architecture") == "approved-change":
+        approval = scope.get("approval_ref")
+        if not isinstance(approval, str) or not re.fullmatch(r"operator:\S+", approval):
+            raise Refused("architecture change requires scope.approval_ref pointing to an explicit operator:<decision>")
+    elif scope.get("architecture") != "preserved":
+        raise Refused("review scope requires architecture preserved or approved-change")
+
+
+def check_evidence(project: Path, args: dict, harness: str) -> Optional[dict]:
+    if args["single_review"]:
+        if args["review"] or args["plan"]:
+            raise Refused("single review cannot replace a supplied plan or review; use full Elevated dispatch")
+        if args["risk"] != "Elevated" or args["role"] not in ("engineer", CROSS_REPO_ROLE):
+            raise Refused("single review is only available for an eligible Elevated engineer")
+        if _status(project, harness)["profile"] not in ("default", "relaxed"):
+            raise Refused("single review requires a validated default or relaxed profile")
+        return None
+    if args["risk"] != "Elevated":
+        return None
+    if not args["plan"] or not Path(args["plan"]).is_file():
+        raise Refused("Elevated dispatch requires an Architect plan (--plan FILE)")
+    plan = Path(args["plan"]).read_bytes()
+    if not plan.strip():
+        raise Refused("Architect plan is empty")
+    if not args["review"] or not Path(args["review"]).is_file():
+        raise Refused("Elevated dispatch requires Skeptic sign-off (--review FILE)")
+    review = json.loads(Path(args["review"]).read_text())
+    if (not isinstance(review, dict) or review.get("reviewer") != "skeptic"
+            or review.get("verdict") != "approved" or review.get("open_questions") != []
+            or review.get("task") != args["task"]
+            or review.get("plan_sha256") != hashlib.sha256(plan).hexdigest()
+            or not review.get("base_commit")):
+        raise Refused("missing or stale Skeptic approval for this task and plan; obtain a fresh review")
+    check_scope(review.get("scope"))
+    # Recheck the signed-off content at claim without persisting private review text in Git.
+    encoded = json.dumps(review, sort_keys=True, separators=(",", ":")).encode()
+    return {"base_commit": review["base_commit"], "review_sha256": hashlib.sha256(encoded).hexdigest()}
+
+
+def _worktrees(path: Path) -> tuple:
+    fields = git(path, "worktree", "list", "--porcelain", "-z").split("\0")
+    return [Path(line[9:]).resolve() for line in fields if line.startswith("worktree ")], fields
+
+
+def verify_worker(project: Path, args: dict, harness: str, fetch: bool) -> dict:
+    approval = check_evidence(project, args, harness)
+    if git_output(project, "rev-parse", "--verify", "HEAD^{commit}").returncode:
+        raise Refused("unborn or invalid HEAD; establish an approved initial commit before dispatch")
+    if "origin" not in git(project, "remote").splitlines():
+        raise Refused("missing origin; use an approved clone with an origin remote")
+    base = resolve_base_branch(project)
+    ticket = args["ticket_branch"]
+    if ticket is not None:
+        valid_branch(project, ticket)
+        if ticket == base or args["single_review"]:
+            raise Refused("use a distinct ticket branch and the applicable full review for Elevated rework")
+    target = ticket or base
+    branches = [base, ticket] if ticket else [base]
+    if fetch:
+        refs = [f"refs/heads/{name}" for name in branches]
+        result = git_output(project, "ls-remote", "--heads", "origin", *refs)
+        if result.returncode:
+            raise Refused(f"fetch failed during origin lookup; check access and connectivity: {result.stderr.strip()}")
+        advertised = {ref: sha for sha, ref in (line.split() for line in result.stdout.splitlines())}
+        for ref in refs:
+            if ref not in advertised:
+                if ref == refs[0]:
+                    raise Refused(f"missing remote base origin/{base}; verify the project's BASE_BRANCH and origin")
+                raise Refused(f"missing remote ticket branch origin/{ticket}; verify the ticket's branch name")
+        expected = advertised[refs[-1]]
+        if approval is not None and approval["base_commit"] != expected:
+            raise Refused(f"stale review for origin/{target}; review the plan at {expected}")
+        # Pin each fetch to the inspected object so a concurrent push cannot install an unreviewed tip.
+        specs = [f"{advertised[ref]}:refs/remotes/origin/{name}" for ref, name in zip(refs, branches)]
+        result = git_output(project, "fetch", "--atomic", "--refmap=", "--no-tags", "--no-write-fetch-head",
+                            "origin", *specs)
+        if result.returncode:
+            raise Refused(f"fetch failed for origin/{target}; check access and connectivity: {result.stderr.strip()}")
+    revisions = {name: git(project, "rev-parse", "--verify", f"refs/remotes/origin/{name}^{{commit}}")
+                 for name in branches}
+    revision = revisions[target]
+    if fetch and any(advertised[f"refs/heads/{name}"] != sha for name, sha in revisions.items()):
+        raise Refused("origin tracking ref changed during preparation; retry after verifying the remote tips")
+    if ticket and git_output(project, "merge-base", "--is-ancestor", revisions[base], revision).returncode:
+        raise Refused(f"origin/{ticket} must descend from origin/{base}; check the ticket branch and base")
+    checkout = resolve_project(args["checkout"])
+    trees, fields = _worktrees(project)
+    if (checkout in (project, trees[0]) or checkout not in trees[1:]
+            or project / ".agentic/worktrees" not in checkout.parents):
+        raise Refused("use a distinct registered linked checkout under .agentic/worktrees")
+    common = git(project, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if git(checkout, "rev-parse", "--path-format=absolute", "--git-common-dir") != common:
+        raise Refused("worker checkout belongs to another repository")
+    branch = git_output(checkout, "symbolic-ref", "--quiet", "HEAD").stdout.rstrip()
+    if ticket and branch != f"refs/heads/{ticket}":
+        raise Refused(f"worker branch must match the approved ticket branch {ticket}")
+    if (not branch or fields.count(f"branch {branch}") != 1
+            or branch == f"refs/heads/{base}" or git(checkout, "rev-parse", "HEAD") != revision
+            # These flags turn off its fsmonitor and hooks. Clean filters stay on: Git needs them to judge cleanliness.
+            or git(checkout, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+                   "status", "--porcelain", "--untracked-files=normal")):
+        raise Refused(f"use a clean dedicated worker branch at origin/{target}")
+    return dict(checkout=str(checkout), branch=branch, revisions=revisions, base=base, approval=approval,
+                gitdir=git(checkout, "rev-parse", "--absolute-git-dir"))
+
+
+def recheck_worker(project: Path, record: dict, harness: str) -> None:
+    current = verify_worker(project, record, harness, fetch=False)
+    if current["approval"] != record["approval"]:
+        raise Refused("review evidence changed after preparation; verify scope and prepare a new dispatch")
+    if any(record[key] != value for key, value in current.items()):
+        raise Refused("worker checkout changed after preparation; prepare a new dispatch")
+
+
+def _check_claim_speed(project: Path, record: dict, harness: str) -> None:
+    global _deadline
+    outer, _deadline = _deadline, time.monotonic() + CLAIM_RECHECK_SECONDS
+    try:
+        recheck_worker(project, record, harness)
+    except Refused as exc:
+        if str(exc) != TIME_LIMIT:
+            raise
+        raise Refused(f"this repository is too slow to launch into: the check repeated at launch took more than "
+                      f"{CLAIM_RECHECK_SECONDS} seconds; to find the cause, run in the checkout: git -c core.fsmonitor=false "
+                      "-c core.hooksPath=/dev/null status --porcelain --untracked-files=normal") from None
+    finally:
+        _deadline = outer
+
+
+def prefix(record: dict, token: str) -> str:
+    return (f"Work only in the pre-created worktree {record['checkout']}\n"
+            f"DinoStack dispatch {token} task {record['task']} risk {record['risk']}")
+
+
+# Store
+
+
+def _owned(path: Path, kind: int, forbidden: int) -> None:
+    info = os.lstat(path)
+    if stat.S_IFMT(info.st_mode) != kind or info.st_uid != os.geteuid() or info.st_mode & forbidden:
+        raise Unreadable(f"unsafe type, owner or permissions on {path}")
+
+
+def _store_path(create: bool) -> Optional[Path]:
+    folder = Path.home() / ".agentic/workers"
+    path = folder / "reservations.sqlite3"
+    if not create and not os.path.lexists(folder):
+        return None
+    try:
+        for parent, forbidden in ((folder.parent, 0o022), (folder, 0o077)):
+            if create:
+                parent.mkdir(mode=0o700, exist_ok=True)
+            _owned(parent, stat.S_IFDIR, forbidden)
+        if create:
+            try:
+                os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            except FileExistsError:
+                pass
+        _owned(path, stat.S_IFREG, 0o077)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise Unreadable(f"cannot open the worker store: {exc.strerror}") from None
+    return path
+
+
+@contextmanager
+def _open(write: bool = False, create: bool = False):
+    """Yield the store, or None if it was never initialized. A write commits unless the body raises."""
+    path = _store_path(create)
+    if path is None:
+        yield None
+        return
+    try:
+        left = _remaining()
+        with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, isolation_level=None,
+                                     timeout=5 if left is None else left)) as db:
+            if write:
+                db.execute("BEGIN IMMEDIATE")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0 and not db.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]:
+                if not create:
+                    yield None
+                    return
+                db.execute("CREATE TABLE reservations (token TEXT PRIMARY KEY, checkout TEXT UNIQUE NOT NULL,"
+                           " gitdir TEXT UNIQUE NOT NULL, state TEXT NOT NULL, agent TEXT UNIQUE, record TEXT NOT NULL)")
+                db.execute(f"PRAGMA user_version={SCHEMA}")
+            elif version != SCHEMA:
+                raise Unreadable("the worker store has another version; update DinoStack in every profile")
+            yield db
+            if write:
+                left = _remaining()
+                if left is not None:
+                    db.execute(f"PRAGMA busy_timeout={int(left * 1000)}")
+                db.execute("COMMIT")
+    except sqlite3.Error as exc:
+        raise Unreadable(f"the worker store is locked or damaged ({type(exc).__name__})") from None
+
+
+def _load(row: Optional[tuple]) -> tuple:
+    if row is None:
+        raise Refused("unknown worker reservation; run ds-worker prepare")
+    state, checkout, gitdir, text = row
+    try:
+        return state, dict(json.loads(text), checkout=checkout, gitdir=gitdir)
+    except (ValueError, TypeError):
+        raise Unreadable("the worker store holds a damaged reservation") from None
+
+
+def _by_token(db: Optional[sqlite3.Connection], token: str) -> tuple:
+    return _load(db and db.execute("SELECT state, checkout, gitdir, record FROM reservations WHERE token=?",
+                                   (token,)).fetchone())
+
+
+def _ancestors(target: str) -> list:
+    path = Path(os.path.realpath(target))
+    return [path, *path.parents]
+
+
+def _inside(target: str, root: str) -> bool:
+    """Compare by device and inode too, so a case alias cannot hide the root."""
+    ancestors = _ancestors(target)
+    if Path(root) in ancestors:
+        return True
+    try:
+        identity = os.stat(root)
+    except OSError:
+        return False
+    for path in ancestors:
+        try:
+            if os.path.samestat(os.stat(path), identity):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _covering(targets) -> list:
+    with _open() as db:
+        rows = db.execute("SELECT token, checkout, agent FROM reservations").fetchall() if db else []
+    return [(token, agent) for token, checkout, agent in rows if any(_inside(t, checkout) for t in targets)]
+
+
+# Identity
+
+
+def profile_dir(harness: str) -> str:
+    if harness == "claude":
+        chosen = os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude"
+    else:
+        chosen = os.environ.get("AGENTIC_CONFIG_DIR") or os.environ.get("CODEX_HOME") or "~/.codex"
+    return os.path.realpath(os.path.expanduser(chosen))
+
+
+def launcher(harness: Optional[str]) -> dict:
+    if harness is None:
+        present = [name for name, variable in SESSION_VARIABLES.items() if os.environ.get(variable)]
+        if len(present) != 1:
+            raise Refused("cannot tell which harness is launching; pass --harness NAME")
+        harness = present[0]
+    if harness not in HARNESSES:
+        raise Refused(f"unknown harness; use one of {', '.join(HARNESSES)}")
+    if harness not in SESSION_VARIABLES:
+        return dict(harness=harness)
+    session = os.environ.get(SESSION_VARIABLES[harness])
+    if not session:
+        raise Refused(f"{SESSION_VARIABLES[harness]} is not set; prepare from the {harness} chat that will launch")
+    return dict(harness=harness, session=session, profile=profile_dir(harness))
+
+
+def claude_caller(event: dict, role: Optional[str] = None) -> Caller:
+    return Caller("claude", event.get("session_id"), profile_dir("claude"), event.get("agent_id"),
+                  role or event.get("agent_type"), event.get("cwd"))
+
+
+def _match(record: dict, caller: Caller) -> None:
+    if record.get("launcher") != dict(harness=caller.harness, session=caller.session, profile=caller.profile):
+        raise Refused("the reservation belongs to another harness, session or profile")
+    if record.get("role") != caller.role:
+        raise Refused("the worker role does not match the reservation")
+
+
+# Prepare
+
+
+def _settings(path: Path) -> dict:
+    if not path.is_file():
+        return {}
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        settings = None
+    if not isinstance(settings, dict):
+        raise Refused(f"cannot read Claude settings at {path}")
+    return settings
+
+
+def _library_guards(root: Path, harness: str) -> bool:
+    import ast
+
+    found = {}
+    try:
+        tree = ast.parse((root / "hooks/lib/worker_reservation.py").read_text(encoding="utf-8"))
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+                if node.targets[0].id in ("SCHEMA", "GUARDED"):
+                    found[node.targets[0].id] = ast.literal_eval(node.value)
+    except (OSError, ValueError, SyntaxError):
+        return False
+    return found.get("SCHEMA") == SCHEMA and harness in found.get("GUARDED", ())
+
+
+def _check_claude_install(profile: Path) -> None:
+    installer = f"run {_source_root() / '.claude/install.sh'} for {profile}"
+    for name in ("AE_WORKTREE_ISOLATION_GUARD_DISABLE", "AE_WORKTREE_WRITE_GUARD_DISABLE"):
+        if os.environ.get(name):
+            raise Refused(f"unset {name}; it turns off the worker limits")
+    folders = [Path.cwd()]
+    top = git_output(Path.cwd(), "rev-parse", "--show-toplevel")
+    if not top.returncode:
+        folders.append(Path(top.stdout.rstrip("\n")))
+    if os.environ.get("CLAUDE_PROJECT_DIR"):
+        folders.append(Path(os.environ["CLAUDE_PROJECT_DIR"]))
+    for folder in [profile, *(folder / ".claude" for folder in folders)]:
+        for name in ("settings.json", "settings.local.json"):
+            if _settings(folder / name).get("disableAllHooks"):
+                raise Refused(f"disableAllHooks is on in {folder / name}")
+
+    hooks = _settings(profile / "settings.json").get("hooks") or {}
+    isolation, write = "enforce-worktree-isolation-spawn.py", "enforce-worktree-write.py"
+    for event, tool, script in (("PreToolUse", "Agent", isolation), ("PostToolUse", "Agent", isolation),
+                                ("PreToolUse", "Write", write), ("PreToolUse", "Edit", write),
+                                ("PreToolUse", "MultiEdit", write)):
+        commands = [hook.get("command", "") for group in hooks.get(event, [])
+                    if group.get("matcher", "*") in ("", "*") or re.fullmatch(group["matcher"], tool)
+                    for hook in group.get("hooks", [])]
+        roots = [match[1] for command in commands
+                 if (match := re.search(rf"(?:^|\s)(/[^&|;]*?)/hooks/{re.escape(script)}", command))]
+        if not roots:
+            raise Refused(f"this Claude profile does not register {script} for {event}({tool}); {installer}")
+        for root in map(Path, roots):
+            if not (root / "hooks" / script).is_file() or not _library_guards(root, "claude"):
+                raise Refused(f"the installed DinoStack hooks do not enforce worker reservations; {installer}")
+
+
+def _check_claude_layout(project: Path) -> None:
+    """Claude Code's own isolation check blocks a worker's edits anywhere else inside the launching repository."""
+    for folder in filter(None, (os.getcwd(), os.environ.get("CLAUDE_PROJECT_DIR"))):
+        if git_output(Path(folder), "rev-parse", "--git-dir").returncode:
+            continue
+        main = _worktrees(Path(folder))[0][0]
+        if not _inside(str(main), str(project)) and _inside(str(project), str(main)):
+            raise Refused(f"{project} is inside the repository this chat runs in ({main}); Claude Code blocks a worker's "
+                          "edits there. Launch from a chat in another folder, or move the target repository")
+
+
+def _codex_reserved(common: Path, checkout: str) -> bool:
+    """Whether the per-repository store of bin/ds-codex-dispatch holds an overlapping checkout."""
+    path = common / "dinostack-workers.sqlite3"
+    if not os.path.lexists(path):
+        return False
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workers'").fetchone():
+                return False
+            return any(_overlap(row[0], checkout) for row in db.execute("SELECT checkout FROM workers"))
+    except sqlite3.Error as exc:
+        raise Unreadable(f"the target repository's Codex worker store is locked or damaged "
+                         f"({type(exc).__name__})") from None
+
+
+def _overlap(one: str, other: str) -> bool:
+    return _inside(one, other) or _inside(other, one)
+
+
+def _overlapping(db: Optional[sqlite3.Connection], checkout: str) -> Optional[str]:
+    rows = db.execute("SELECT token, checkout FROM reservations") if db else ()
+    return next((token for token, reserved in rows if _overlap(reserved, checkout)), None)
+
+
+def checkout_reserved(checkout: str) -> bool:
+    with _open() as db:
+        return _overlapping(db, checkout) is not None
+
+
+def prepare(args: dict, launcher: dict) -> dict:
+    harness = launcher["harness"]
+    if args["role"] != CROSS_REPO_ROLE:
+        raise Refused(f"ds-worker prepares only the {CROSS_REPO_ROLE} role")
+    if not args["task"].strip() or args["task"].splitlines() != [args["task"]]:
+        raise Refused("use a single nonempty task identifier")
+    if not args["target_repo"]:
+        raise Refused("pass --target-repo with the repository path the operator approved")
+    if not re.fullmatch(r"operator:\S+", args["target_approval"] or ""):
+        raise Refused("pass --target-approval operator:REF for the operator message that approved this repository")
+    if harness == "claude":
+        _check_claude_install(Path(launcher["profile"]))
+    elif harness in SESSION_VARIABLES:
+        raise Refused(f"DinoStack does not limit cross-repository workers on {harness} yet")
+    checkout = resolve_project(args["checkout"])
+    project = resolve_project(str(_worktrees(checkout)[0][0]))
+    if Path(args["target_repo"]).resolve() != project:
+        raise Refused("--target-repo is not the main worktree of the checkout's repository")
+    if harness == "claude":
+        _check_claude_layout(project)
+    if _status(project, harness)["active"] is not True:
+        raise Refused(f"DinoStack is not active in {project}")
+    record = dict(args, launcher=launcher, target_repo=str(project))
+    record.update(verify_worker(project, record, harness, fetch=True))
+    common = Path(git(project, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    if harness in GUARDED:
+        _check_claim_speed(project, record, harness)
+
+    token = secrets.token_hex(16)
+    with _open(write=True, create=True) as db:
+        holder = _overlapping(db, record["checkout"])
+        if holder:
+            raise Refused(f"checkout overlaps reservation {holder}; use another worktree, or stop that worker "
+                          f"and run ds-worker release {holder}")
+        try:
+            db.execute("INSERT INTO reservations(token, checkout, gitdir, state, record) VALUES (?,?,?,'prepared',?)",
+                       (token, record["checkout"], record["gitdir"], json.dumps(record)))
+        except sqlite3.IntegrityError:
+            raise Refused("this worktree is already reserved under another path") from None
+    # Commit first, then look: of two simultaneous prepares, at least one sees the other's row.
+    try:
+        if _codex_reserved(common, record["checkout"]):
+            raise Refused("a Codex worker reservation holds this checkout; release it with "
+                          "ds-codex-dispatch release-worker from that repository")
+    except BaseException:
+        release(token, None, True)
+        raise
+    return dict(dispatch_id=token, checkout=record["checkout"], message_prefix=prefix(record, token),
+                task_name="ds_" + token, enforced=harness in GUARDED)
+
+
+# Claim, bind and release
+
+
+def check_message(token: str, message: str) -> None:
+    with _open() as db:
+        _, record = _by_token(db, token)
+    if not message.startswith(prefix(record, token) + "\n"):
+        raise Refused("the launch message does not start with the prepared message_prefix")
+
+
+def claim(token: str, caller: Caller, call: str) -> None:
+    if caller.agent or not call:
+        raise Refused("only the conductor can launch a reserved worker")
+    with _open() as db:
+        state, record = _by_token(db, token)
+    _match(record, caller)
+    if state != "prepared":
+        raise Refused("the reservation was already used; release it and prepare again")
+    recheck_worker(Path(record["target_repo"]), record, caller.harness)
+    with _open(write=True) as db:
+        if not db or not db.execute(
+                "UPDATE reservations SET state='claimed', record=? WHERE token=? AND state='prepared'",
+                (json.dumps(dict(record, call=call)), token)).rowcount:
+            raise Refused("the reservation was used or released by another launch")
+
+
+def bind(token: str, caller: Caller, call: str, agent: str) -> None:
+    if caller.agent or not isinstance(agent, str) or not agent.strip():
+        raise Refused("the launch result names no worker")
+    with _open(write=True) as db:
+        state, record = _by_token(db, token)
+        _match(record, caller)
+        if state != "claimed" or record.get("call") != call:
+            raise Refused("the reservation was not claimed by this launch")
+        try:
+            db.execute("UPDATE reservations SET state='bound', agent=? WHERE token=?", (agent, token))
+        except sqlite3.IntegrityError:
+            raise Refused("this worker already holds another reservation") from None
+
+
+def release(token: str, session: Optional[str], force: bool) -> None:
+    with _open(write=True) as db:
+        if not force:
+            state, record = _by_token(db, token)
+            if state != "prepared" and record["launcher"].get("session") != session:
+                raise Refused("another session launched this worker; stop it, then release with --force")
+        if not db or not db.execute("DELETE FROM reservations WHERE token=?", (token,)).rowcount:
+            raise Refused("unknown worker reservation")
+
+
+# Write rules
+
+
+def worker_checkout(caller: Caller) -> Path:
+    if not isinstance(caller.agent, str) or not caller.agent.strip():
+        raise Refused("no live reservation is linked to this worker")
+    with _open() as db:
+        row = db and db.execute("SELECT state, checkout, gitdir, record FROM reservations"
+                                " WHERE agent=? AND state='bound'", (caller.agent,)).fetchone()
+    if not row:
+        raise Refused("no live reservation is linked to this worker")
+    _, record = _load(row)
+    _match(record, caller)
+    checkout = resolve_project(record["checkout"])
+    trees, fields = _worktrees(checkout)
+    if (str(checkout) != record["checkout"] or str(trees[0]) != record["target_repo"] or checkout not in trees[1:]
+            or trees[0] / ".agentic/worktrees" not in checkout.parents
+            or git(checkout, "rev-parse", "--absolute-git-dir") != record["gitdir"]
+            or git_output(checkout, "symbolic-ref", "--quiet", "HEAD").stdout.rstrip() != record["branch"]
+            or fields.count("branch " + record["branch"]) != 1):
+        raise Refused("the reserved checkout or its branch changed")
+    return checkout
+
+
+def check_worker_targets(checkout: Path, targets) -> None:
+    for name in targets:
+        path = Path(name)
+        if name.strip() != name or ".." in path.parts or not path.is_absolute():
+            raise Refused("use a plain absolute path inside the reserved checkout")
+        # Checking only the resolved name would miss a write through the link itself.
+        if path.resolve() != path or (path.is_file() and path.stat().st_nlink > 1):
+            raise Refused("the path is a symlink, hardlink or other alias")
+        if checkout not in path.parents:
+            raise Refused(f"this worker may only write files in {checkout}")
+        # HFS+ ignores some invisible characters, so compare files as well as names.
+        if (any(part.casefold() == ".git" for part in path.relative_to(checkout).parts)
+                or _inside(name, str(checkout / ".git"))):
+            raise Refused("Git metadata is not writable")
+        if any(checkout in parent.parents and os.path.lexists(parent / ".git") for parent in path.parents):
+            raise Refused("the path is inside another repository or worktree")
+
+
+def reserved_by_other(caller: Caller, targets) -> bool:
+    return any(not caller.agent or agent != caller.agent for _, agent in _covering(targets))
+
+
+def conductor_hint(targets) -> str:
+    return "\n".join(f"Dispatch {token}. After stopping its worker, release it with: "
+                     f"{_source_root() / 'bin/ds-worker'} release {token}" for token, _ in _covering(targets))

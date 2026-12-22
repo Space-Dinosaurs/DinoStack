@@ -569,7 +569,7 @@ code {
   references/   53 reference docs (agent-team, base-branch-sync, skeptic-protocol,
                     qa-gate, capability-preflight, events-log, planning-artifacts, ...)
   commands/     28 command files (ds-implement-ticket, ds-init-project, ds-wrap, ds-brief, ...)
-  agents/       18 agent definitions (architect, engineer, skeptic, qa-engineer, ...)
+  agents/       19 agent definitions (architect, engineer, skeptic, qa-engineer, ...)
   fragments/    shared wording kernels transcluded into multiple agents/*.md files
 </code></pre>
 <p>Build scripts regenerate adapter files from <code>content/</code>. The pre-commit hook stamps shared agent-check fragments (<code>scripts/stamp-agent-fragments.sh</code>), then runs <code>.claude/build.sh</code> automatically when <code>content/</code> files are staged (other adapters: catch-up chore). Slide <code>.md</code> sources have a separate <code>slides-sync</code> CI gate: after editing, run <code>bash scripts/build-slides.sh</code> and commit the regenerated <code>.html</code>.</p>

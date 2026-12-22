@@ -288,7 +288,8 @@ if new_stop_list != stop_list:
 # ---- Remove SubagentStop / SessionEnd / SessionStart / UserPromptSubmit / PostToolUse hooks owned here
 # NOTE (Skeptic finding, Minor): subagent-stop-spawn-emit.js,
 # reap-agent-browsers.py, session-start-memory.py, memory_discovery.py,
-# compact-skill-reload.py, cache-keepalive.py and disk-space-warn.sh are
+# compact-skill-reload.py, cache-keepalive.py, disk-space-warn.sh and the
+# PostToolUse entry of enforce-worktree-isolation-spawn.py are
 # the only PreToolUse/PostToolUse/SessionStart/SubagentStop/SessionEnd/
 # UserPromptSubmit-family
 # hooks this script removes; the equivalent
@@ -332,6 +333,7 @@ remove_hook("PreToolUse", "hooks/compact-skill-reload.py", "compact-skill-reload
 # that session exits.
 remove_hook("UserPromptSubmit", "hooks/cache-keepalive.py", "cache-keepalive.py")
 remove_hook("PostToolUse", "hooks/disk-space-warn.sh", "disk-space-warn.sh")
+remove_hook("PostToolUse", "hooks/enforce-worktree-isolation-spawn.py", "enforce-worktree-isolation-spawn.py")
 
 if hooks != settings.get("hooks", {}):
     if hooks:

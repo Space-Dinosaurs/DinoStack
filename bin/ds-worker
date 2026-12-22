@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""
+Purpose: Reserve a prepared worktree of another repository for one approved
+         worker, and release it afterwards. Retire it with
+         hooks/lib/worker_reservation.py, which holds every rule.
+
+Public API: ds-worker prepare --checkout PATH --role cross-repo-engineer
+                --task ID --risk RISK [--plan FILE --review FILE | --single-review]
+                [--ticket-branch NAME] --target-repo PATH
+                --target-approval operator:REF [--harness NAME]
+            ds-worker release DISPATCH_ID [--force]
+            prepare prints JSON: dispatch_id, checkout, message_prefix,
+            task_name, enforced.
+
+Upstream deps: hooks/lib/worker_reservation.py of the same checkout.
+
+Downstream consumers: the conductor, following "Worker in another repository"
+                      in content/references/subagent-protocol.md.
+
+Failure modes: every refusal exits 2 with a reason. A refused prepare leaves no
+               reservation. enforced: false means no DinoStack hook limits the
+               worker on that harness.
+
+Performance: prepare fetches from origin; release is one local transaction.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+
+def load() -> Any:
+    path = Path(__file__).resolve().parent.parent / "hooks/lib/worker_reservation.py"
+    spec = importlib.util.spec_from_file_location("worker_reservation", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def absolute(value: str) -> str:
+    return str(Path(value).absolute())
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="ds-worker", description="Reserve a worktree for one approved worker.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    prepare = commands.add_parser("prepare", help="check and reserve a prepared worktree")
+    prepare.add_argument("--checkout", required=True, type=absolute)
+    prepare.add_argument("--role", required=True)
+    prepare.add_argument("--task", required=True)
+    prepare.add_argument("--risk", required=True, choices=("Trivial", "Low", "Elevated"))
+    prepare.add_argument("--plan", type=absolute)
+    prepare.add_argument("--review", type=absolute)
+    prepare.add_argument("--single-review", action="store_true", help="attest no rework, cleanup or risk surface")
+    prepare.add_argument("--ticket-branch", help="existing remote branch for a preseeded ticket or rework")
+    prepare.add_argument("--target-repo", type=absolute, help="repository path the operator approved")
+    prepare.add_argument("--target-approval", help="operator:REF of the approving message")
+    prepare.add_argument("--harness", help="harness that will launch the worker")
+    release = commands.add_parser("release", help="end a reservation at any stage")
+    release.add_argument("dispatch_id")
+    release.add_argument("--force", action="store_true", help="release a worker another session launched")
+    args = vars(parser.parse_args())
+
+    reservations = load()
+    if args.pop("command") == "prepare":
+        print(json.dumps(reservations.prepare(args, reservations.launcher(args.pop("harness")))))
+    else:
+        refusal = ValueError()
+        # One harness can inherit another's session variable, so either may be the owner.
+        for name in reservations.SESSION_VARIABLES.values():
+            try:
+                reservations.release(args["dispatch_id"], os.environ.get(name), args["force"])
+                return
+            except reservations.Refused as exc:
+                refusal = exc
+        raise refusal
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, TypeError, KeyError, AttributeError, re.error) as exc:
+        print(f"ds-worker: {exc}", file=sys.stderr)
+        sys.exit(2)
