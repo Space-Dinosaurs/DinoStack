@@ -6,6 +6,11 @@ Codex skill's planning and worktree steps first. If the project has no commit,
 origin or agreed remote base, stop and establish that baseline with the owner.
 Keep the primary checkout out of the writer pool.
 
+This procedure covers work in the project's own repository. For another
+repository, follow "Worker in another repository" in the
+[subagent protocol](../content/references/subagent-protocol.md), which uses
+`ds-worker prepare` and the `cross-repo-engineer` role.
+
 Follow [project rules at handoff](../content/references/subagent-protocol.md)
 when briefing or resuming a worker. Check the [project instruction report](memory-discovery.md#shared-project-corrections)
 from the target directory. A successful reservation verifies neither delivery
@@ -85,8 +90,12 @@ revision is the remote base itself.
 
 Preparation checks the advertised revision against any approval before
 fetching, verifies a clean linked worktree on a dedicated branch at that
-revision and reserves it in the common Git directory. If the base moved,
-prepare a fresh worktree and renew any obsolete review. Preserve outstanding work.
+revision and reserves it in `~/.agentic/workers/`, one private store per user
+that Claude Code also uses. If the base moved, prepare a fresh worktree and
+renew any obsolete review. Preserve outstanding work. The reservation belongs
+to the chat that prepared it (`CODEX_THREAD_ID`), so launch from that chat, in
+the checkout's own repository. Preparation refuses a repository whose checks
+are too slow to repeat at launch.
 
 The launch carries the dispatch ID in one of two places, chosen by whether the
 `spawn_agent` input has a `task_name` key:
@@ -114,7 +123,8 @@ Each rejected launch names the failed check: event shape, hook phase, launch
 tool, nested child identity, missing session or call identity, working
 directory, `items`, message type, empty or non-string `task_name`, a `task_name`
 that is not a prepared dispatch name, literal separator, missing prefix,
-malformed or unknown dispatch ID, claim state, role or prefix mismatch. These
+malformed or unknown dispatch ID, claim state, another chat or repository, role or
+prefix mismatch. These
 launch checks report no event values, paths, dispatch ID, `task_name` or brief.
 A rejected launch does not consume the reservation. A message without a dispatch
 prefix and an unknown dispatch ID both direct you to `prepare-worker`.
@@ -126,23 +136,35 @@ unable to patch. Stop the worker before releasing its checkout.
 
 Use `apply_patch` for source changes, with absolute paths in the assigned
 worktree. The patch hook checks the bound child identity, role and branch via
-`worker-checkout`. Every target, including both sides of a move, must be inside
-the reserved checkout. Avoid parent traversal, symlink aliases, hardlinked
-files and Git metadata. The conductor can still update local planning and
-instruction files, but cannot patch worker worktrees.
+the shared reservation rules. Every target, including both sides of a move, must
+be inside the reserved checkout. Avoid parent traversal, symlink aliases,
+hardlinked files, Git metadata and repositories nested in the checkout. The
+conductor can still update local planning and instruction files, but cannot
+patch worker worktrees.
+
+Two limits hold even where DinoStack is off: a bound worker may patch only its
+own checkout, and nobody else may patch a reserved checkout. For a worker's
+patch run through the shell from another folder, DinoStack counts as on when it
+is on for that folder or for the chat's folder.
 
 When the worker has stopped or the launch has conclusively failed, release
-the reservation from the same repository, including after an interrupted
-session. Release immediately revokes the worker's patch access.
+the reservation from any folder, including after an interrupted session.
+Release immediately revokes the worker's patch access. From another chat, a
+launched worker's reservation needs `--force`.
 
 ```sh
 "$AE_REPO_DIR/bin/ds-codex-dispatch" release-worker "$dispatch_id"
 ```
+
+A reservation made before the per-user store blocks its checkout until you run
+the same command from that repository.
 
 This prevents accidental concurrent dispatch to the same checkout through
 the supported path. Codex may start a worker in its parent's directory.
 Each worker must explicitly select its assigned checkout for every operation.
 These checks cover trusted launch and patch events. Shell commands, external
 tools and other filesystem writes remain outside their scope. They cannot
-protect against mislabelled roles, early release or disabled hooks. Keep the check until the
+protect against mislabelled roles, early release or disabled hooks. If Codex
+kills a hook at its time limit, the call goes ahead; the hooks stop themselves
+earlier and refuse. Keep the check until the
 host enforces equivalent prerequisite and exclusive-checkout guarantees.

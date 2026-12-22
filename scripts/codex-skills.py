@@ -131,6 +131,11 @@ in the invoking project and do not reserve an implementation checkout.
 7. After the worker finishes or a launch fails without starting a worker, run
    `$AE_REPO_DIR/bin/ds-codex-dispatch release-worker <dispatch_id>`. Keep active reservations
    until the worker has stopped.
+8. For work the operator approved in another repository, follow "Worker in another repository" in
+   `$AE_REPO_DIR/content/references/subagent-protocol.md` instead: reserve with
+   `$AE_REPO_DIR/bin/ds-worker prepare`, set `agent_type` to `cross-repo-engineer`, and release with
+   `$AE_REPO_DIR/bin/ds-worker release <dispatch_id>`. Every other writing role is refused outside
+   the repository it is launched from.
 
 Codex spawns are asynchronous. The conductor remains responsive, uses the collaboration status and
 wait operations to collect completion, and applies the existing review gates to the returned diff.

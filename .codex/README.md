@@ -118,7 +118,10 @@ when the main agent saved one for the matching session.
 In an active project the conductor handles planning, reservations and release automatically.
 The [worker procedure](../docs/codex-worker.md) describes the underlying commands.
 The trusted hooks use the selected installation's dispatcher and the versioned snapshot.
-Inactive projects skip these checks.
+Reservations live in `~/.agentic/workers/`, shared with Claude Code. Inactive projects skip
+these checks, except that a reserved worktree stays closed to other callers and a reserved
+worker or `cross-repo-engineer` keeps its limits. For a worker in another repository, see
+"Worker in another repository" in [subagent-protocol.md](../content/references/subagent-protocol.md).
 
 - `PreToolUse` checks `spawn_agent`, including the Codex 0.177.4 spelling
   `collaborationspawn_agent`. It rejects nested launches, checks explicit tier and Skeptic
@@ -146,7 +149,8 @@ These checks prevent accidental shared-checkout edits, including a writer target
 the parent directory. Keep them until equivalent native controls cover launch prerequisites,
 exclusive worktrees and patch paths. They require enabled, trusted hooks, matching events
 and correct role and risk declarations. A pre-tool refusal exits 2. Shell commands, scripts,
-other tools and unmediated filesystem writes remain outside the patch checks. There is no
+other tools and unmediated filesystem writes remain outside the patch checks. If Codex kills
+a hook at its time limit, the call goes ahead. There is no
 filesystem sandbox. Reserve the shell for inspection, builds and tests.
 
 To update:
