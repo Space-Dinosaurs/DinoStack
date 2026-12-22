@@ -552,7 +552,7 @@ def _temp_roots():
 
 
 def _matches_project_marker(cmd, profile, markers, temp_roots):
-    if HEADLESS_FLAGS.isdisjoint(cmd.split()):
+    if not os.path.isabs(profile) or HEADLESS_FLAGS.isdisjoint(cmd.split()):
         return False
     real = os.path.realpath(profile)
     if not any(real.startswith(root.rstrip("/") + "/") for root in temp_roots):

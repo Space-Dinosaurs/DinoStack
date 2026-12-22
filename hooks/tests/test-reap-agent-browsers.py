@@ -230,6 +230,7 @@ PROJECT_MARKER_CASES = [
     ("--type=renderer", marked(TMP + "/pv-trace-chrome-a", "--headless --type=renderer"), False),
     ("profile outside temp", marked("/Users/x/pv-trace-chrome-a"), False),
     (".. path escaping temp", marked("/tmp/../Users/x/pv-trace-chrome-a"), False),
+    ("relative path into temp", marked(os.path.relpath(TMP + "/pv-trace-chrome-a")), False),
     ("marker mid-basename", marked(TMP + "/my-pv-trace-chrome-a"), False),
 ]
 
