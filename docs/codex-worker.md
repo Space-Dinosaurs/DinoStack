@@ -95,7 +95,8 @@ that Claude Code also uses. If the base moved, prepare a fresh worktree and
 renew any obsolete review. Preserve outstanding work. The reservation belongs
 to the chat that prepared it (`CODEX_THREAD_ID`), so launch from that chat, in
 the checkout's own repository. Preparation refuses a repository whose checks
-are too slow to repeat at launch.
+are too slow to repeat at launch. Preparation and launch are refused while
+`~/.agentic` is a symlink or writable by its group or others.
 
 The launch carries the dispatch ID in one of two places, chosen by whether the
 `spawn_agent` input has a `task_name` key:

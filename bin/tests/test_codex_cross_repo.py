@@ -166,6 +166,31 @@ def test_ordinary_role_works_only_in_the_repository_it_is_launched_from(world):
     assert world.codex_launch(reservation, role="engineer", cwd=str(world.sibling)) == ""
 
 
+@pytest.mark.parametrize("layout", ("linked worktree", "submodule", "separate git dir", "bare repository"))
+def test_own_repository_worker_in_every_layout(world, layout):
+    origin, chat = f"{world.home}/b.git", world.home / "chat"
+    if layout == "linked worktree":
+        git(world.b, "worktree", "add", "-qb", "chat", str(chat))
+    elif layout == "submodule":
+        chat = world.a / "sub"
+        git(world.a, "-c", "protocol.file.allow=always", "submodule", "add", "-q", origin, "sub")
+    elif layout == "separate git dir":
+        git(world.home, "clone", "-q", "--separate-git-dir", f"{world.home}/data", origin, str(chat))
+    else:
+        git(world.home, "clone", "-q", "--bare", origin, "bare.git")
+        git(world.home / "bare.git", "worktree", "add", "-q", str(chat), "main")
+    checkout = chat / ".agentic/worktrees/w"
+    git(chat, "worktree", "add", "-qb", "w", str(checkout))
+    assert world.prepare(checkout=checkout, target=chat).returncode == 2
+    reservation = world.reserve_own(checkout, cwd=chat)
+    own = dict(role="engineer", cwd=str(chat))
+    assert "only in the repository it is launched from" in world.codex_launch(reservation, role="engineer")
+    assert world.codex_launch(reservation, **own) == "" and world.codex_link(reservation, **own) == ""
+    assert world.patch(checkout / "x", **own) == "" and world.patch(chat / "x", **own)
+    assert world.release(reservation["dispatch_id"]).returncode == 0
+    assert "no active reservation" in world.patch(checkout / "x", **own)
+
+
 def test_own_repository_worker_keeps_its_limit_from_an_opted_out_folder(world):
     def unlinked():
         for target in (world.checkout / "x", world.b / "x"):
@@ -201,8 +226,12 @@ def test_everyone_else_is_kept_out_of_the_reserved_checkout(linked):
     away = world.home / "away"
     away.symlink_to(world.home / "far/deep")
     around = f"{away}/../{world.checkout.relative_to(world.home)}/x"
+    (world.checkout / "deep").mkdir()
+    into = world.home / "into"
+    into.symlink_to(world.checkout / "deep")
     upper = world.checkout.with_name("ONE")
-    for target in (world.checkout / "x", link / "x", f"{world.sibling}/../one/x", around, *([upper / "x"] if upper.exists() else [])):
+    for target in (world.checkout / "x", link / "x", f"{world.sibling}/../one/x", around, f"{into}/../x",
+                   *([upper / "x"] if upper.exists() else [])):
         for cwd in (world.a, world.off):
             assert f"release {token}" in world.patch(target, None, cwd=str(cwd)), (target, cwd)
             for role in ("engineer", "learnings-agent"):
@@ -226,7 +255,8 @@ def test_control_characters_cannot_disguise_a_path(linked):
     assert world.patch("notes.md", None, cwd=str(folder)) == ""
 
 
-def test_hung_git_does_not_hold_the_hook_open(world):
+def test_hung_git_does_not_hold_the_hook_open(linked):
+    world, _ = linked
     config = world.profile / "agentic-engineering.json"
     good = config.read_text()
     config.write_text("{")
@@ -237,9 +267,10 @@ def test_hung_git_does_not_hold_the_hook_open(world):
     (tools / "git").write_text("#!/bin/sh\nexec sleep 12\n")
     (tools / "git").chmod(0o755)
     world.limit_hooks(2)
-    start = time.monotonic()
-    assert "timed out" in world.patch(world.a / "x", None, env=dict(PATH=f"{tools}:{world.env['PATH']}"))
-    assert time.monotonic() - start < 9
+    for child, reason in ((None, "timed out"), (CHILD, ROLE)):
+        start = time.monotonic()
+        assert reason in world.patch(world.checkout / "x", child, env=dict(PATH=f"{tools}:{world.env['PATH']}"))
+        assert time.monotonic() - start < 9
 
 
 def test_unusable_store_or_library_refuses_only_the_worker(linked):
@@ -276,7 +307,7 @@ def test_locked_store_is_decided_inside_the_hook_limit(linked):
         for child, refused in ((CHILD, True), (None, False)):
             start = time.monotonic()
             assert bool(world.patch(world.checkout / "x", child)) is refused
-            assert time.monotonic() - start < 6
+            assert time.monotonic() - start < 5  # SQLite's own default wait
 
 
 def test_opted_out_project_keeps_todays_patches(world):
@@ -287,6 +318,7 @@ def test_opted_out_project_keeps_todays_patches(world):
     for child in (None, CHILD):
         for body in (update, f"*** Add File: {world.off}/sub/../x\n+x", "not a patch header"):
             assert world.patch(None, child, "engineer", body, cwd=str(world.off)) == ""
+    assert world.shell_patch(world.b / "code.py", child=None) == ""
 
 
 def test_prepare_needs_current_hooks_only_for_another_repository(world):

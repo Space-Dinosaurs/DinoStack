@@ -635,6 +635,12 @@ def _main_worktree(checkout: str) -> Path:
     return resolve_project(str(_worktrees(folder)[0][0]))
 
 
+def _own_project(checkout: str) -> Path:
+    """A submodule, a linked worktree or a bare repository's worktree can be a project, but Git lists another path first."""
+    root, marker, _ = os.path.realpath(checkout).rpartition("/.agentic/worktrees/")
+    return resolve_project(root) if marker else _main_worktree(checkout)
+
+
 def _known_role(role: str) -> bool:
     return role in ("worker", "default") or bool(
         re.fullmatch(r"[a-z0-9_-]+", role) and (_source_root() / "content/agents" / f"{role}.md").is_file())
@@ -657,7 +663,7 @@ def prepare(args: dict, launcher: dict) -> dict:
         if harness in GUARDED:
             install_check = {"claude": _check_claude_install, "codex": _check_codex_install}[harness]
             install_check(Path(launcher["profile"]))
-    project = _main_worktree(args["checkout"])
+    project = (_main_worktree if cross_repo else _own_project)(args["checkout"])
     if cross_repo:
         if Path(args["target_repo"]).resolve() != project:
             raise Refused("--target-repo is not the main worktree of the checkout's repository")
@@ -772,8 +778,9 @@ def worker_checkout(caller: Caller) -> Path:
     _match(record, caller)
     checkout = resolve_project(record["checkout"])
     trees, fields = _worktrees(checkout)
-    if (str(checkout) != record["checkout"] or str(trees[0]) != record["target_repo"] or checkout not in trees[1:]
-            or trees[0] / ".agentic/worktrees" not in checkout.parents
+    if (str(checkout) != record["checkout"] or checkout not in trees[1:]
+            or (record["role"] == CROSS_REPO_ROLE and str(trees[0]) != record["target_repo"])
+            or Path(record["target_repo"]) / ".agentic/worktrees" not in checkout.parents
             or git(checkout, "rev-parse", "--absolute-git-dir") != record["gitdir"]
             or git_output(checkout, "symbolic-ref", "--quiet", "HEAD").stdout.rstrip() != record["branch"]
             or fields.count("branch " + record["branch"]) != 1):
