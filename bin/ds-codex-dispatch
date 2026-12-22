@@ -12,7 +12,9 @@ Public API: ds-codex-dispatch command NAME | agent NAME | path LOGICAL |
             the protocol in docs/codex-worker.md.
 
 Upstream deps: repository content/SKILL.md signature, content/commands, content/agents,
-               and generated .codex/skills/dinostack-codex/RESOURCE-MAP.json.
+               generated .codex/skills/dinostack-codex/RESOURCE-MAP.json, and
+               hooks/lib/worker_reservation.py for the evidence, base and
+               checkout checks and the per-user reservation store.
 
 Downstream consumers: generated Codex compatibility prose and operator tooling.
 
@@ -21,7 +23,8 @@ Failure modes: rejects traversal, absolute or escaping descriptors, descriptor
                installed Codex config roots, unresolved base-branch policy,
                missing resources, invalid maps, and unsupported legacy CLIs
                with a nonzero actionable error. Worker preparation fetches origin
-               and reserves a checkout in the common Git directory.
+               and reserves a checkout in the common Git directory, unless
+               ds-worker already reserved it in the per-user store.
 
 Performance: constant-time path validation except for Git, network and evidence checks.
 """
@@ -29,7 +32,8 @@ Performance: constant-time path validation except for Git, network and evidence 
 from __future__ import annotations
 
 import argparse
-import hashlib
+import functools
+import importlib.util
 import json
 import os
 import re
@@ -39,7 +43,7 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 
 def fail(message: str) -> NoReturn:
@@ -53,6 +57,16 @@ def repo_root() -> Path:
     if not all(path.exists() for path in required):
         fail(f"DinoStack repository signature missing under {root}")
     return root
+
+
+@functools.lru_cache(maxsize=None)
+def reservations() -> Any:
+    path = repo_root() / "hooks/lib/worker_reservation.py"
+    spec = importlib.util.spec_from_file_location("worker_reservation", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def safe_name(value: str) -> str:
@@ -103,32 +117,6 @@ def resolve_logical_resource(root: Path, logical: str) -> Path:
         fail(f"cannot resolve logical resource {logical!r}: {exc}")
 
 
-def git_output(project: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(project), *arguments],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        check=False,
-    )
-
-
-def resolve_project(value: str) -> Path:
-    supplied = Path(value)
-    if not supplied.is_absolute():
-        fail("project root must be an absolute path")
-    try:
-        project = supplied.resolve(strict=True)
-    except OSError as exc:
-        fail(f"cannot resolve project root {value!r}: {exc}")
-    if not project.is_dir():
-        fail(f"project root is not a directory: {project}")
-    top = git_output(project, "rev-parse", "--show-toplevel")
-    if top.returncode or Path(top.stdout.strip()).resolve(strict=True) != project:
-        fail(f"project root is not a repository top level: {project}")
-    return project
-
-
 def resolve_invoked_project(value: str) -> Path:
     supplied = Path(value)
     if not supplied.is_absolute():
@@ -139,7 +127,8 @@ def resolve_invoked_project(value: str) -> Path:
         fail(f"cannot resolve invocation directory {value!r}: {exc}")
     if not invoked.is_dir():
         fail(f"invocation directory is not a directory: {invoked}")
-    top = git_output(invoked, "rev-parse", "--show-toplevel")
+    top = subprocess.run(["git", "-C", str(invoked), "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True)
     if top.returncode == 0:
         try:
             project = Path(top.stdout.strip()).resolve(strict=True)
@@ -291,195 +280,8 @@ def runtime_bindings(root: Path, invocation: str) -> dict[str, str]:
     }
 
 
-def valid_branch(project: Path, branch: str) -> str:
-    result = git_output(project, "check-ref-format", "--branch", branch)
-    if result.returncode:
-        fail(f"invalid BASE_BRANCH declaration {branch!r}")
-    return branch
-
-
-def base_branch_declarations(text: str) -> list[str]:
-    declarations: list[str] = []
-    fence_character: str | None = None
-    fence_length = 0
-    declaration = re.compile(
-        r"^\s*(?:[-*+]\s+)?(?:Declaration:\s*)?BASE_BRANCH:\s*(\S+)\s*$"
-    )
-    opening_fence = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-    for line in text.splitlines():
-        if fence_character is None:
-            fence_match = opening_fence.match(line)
-            if fence_match:
-                marker = fence_match.group(1)
-                trailing = fence_match.group(2)
-                if marker[0] == "`" and "`" in trailing:
-                    continue
-                fence_character = marker[0]
-                fence_length = len(marker)
-                continue
-        else:
-            closing_fence = re.compile(
-                rf"^ {{0,3}}{re.escape(fence_character)}{{{fence_length},}}[ \t]*$"
-            )
-            if closing_fence.fullmatch(line):
-                fence_character = None
-                fence_length = 0
-            continue
-        if fence_character is not None:
-            continue
-        declaration_match = declaration.fullmatch(line)
-        if declaration_match:
-            declarations.append(declaration_match.group(1))
-    return declarations
-
-
 def resolve_base_branch(project: Path) -> str:
-    agents = project / "AGENTS.md"
-    if agents.is_file() and not agents.is_symlink():
-        try:
-            text = agents.read_text(encoding="utf-8")
-        except (OSError, UnicodeError) as exc:
-            fail(f"cannot read project AGENTS.md: {exc}")
-        declarations = base_branch_declarations(text)
-        if len(declarations) > 1:
-            fail("multiple BASE_BRANCH declarations in project AGENTS.md")
-        if declarations:
-            return valid_branch(project, declarations[0])
-    for branch in ("develop", "development"):
-        result = git_output(project, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}")
-        if result.returncode == 0:
-            return branch
-    fail(
-        "no BASE_BRANCH declaration or local develop/development branch; "
-        "ask whether to use main (falling back to master) or establish a develop-based workflow"
-    )
-
-
-def git(path: Path, *args: str) -> str:
-    result = git_output(path, *args)
-    if result.returncode:
-        fail(result.stderr.strip() or f"git {args[0]} failed in {path}")
-    return result.stdout.rstrip("\n")
-
-
-def check_scope(scope: dict) -> None:
-    if not isinstance(scope, dict):
-        fail("missing review scope; record the accepted work before dispatch")
-    source = scope.get("source_ref")
-    if not isinstance(source, str) or not re.fullmatch(r"(?:operator|ticket|decision):\S+", source):
-        fail("review scope requires source_ref identifying an operator, ticket or decision reference")
-    if not isinstance(scope.get("outcome"), str) or not scope["outcome"].strip():
-        fail("review scope requires a nonempty outcome")
-    criteria = scope.get("acceptance")
-    if not isinstance(criteria, list) or not criteria or not all(isinstance(c, str) and c.strip() for c in criteria):
-        fail("review scope requires acceptance as a nonempty list of nonempty strings")
-    if scope.get("correction_check") not in ("none-applicable", "memory-verified", "inbox-verified"):
-        fail("review scope requires correction_check after verifying applicable corrections")
-    if scope.get("architecture") == "approved-change":
-        approval = scope.get("approval_ref")
-        if not isinstance(approval, str) or not re.fullmatch(r"operator:\S+", approval):
-            fail("architecture change requires scope.approval_ref pointing to an explicit operator:<decision>")
-    elif scope.get("architecture") != "preserved":
-        fail("review scope requires architecture preserved or approved-change")
-
-
-def check_evidence(args: dict) -> dict | None:
-    if args["single_review"]:
-        if args["review"] or args["plan"]:
-            fail("single review cannot replace a supplied plan or review; use full Elevated dispatch")
-        if args["risk"] != "Elevated" or args["role"] != "engineer":
-            fail("single review is only available for an eligible Elevated engineer")
-        status = subprocess.run([repo_root() / "bin/ds-status", "--codex", "--json"],
-                                capture_output=True, text=True)
-        if status.returncode or json.loads(status.stdout)["profile"] not in ("default", "relaxed"):
-            fail("single review requires a validated default or relaxed profile")
-        return None
-    if args["risk"] != "Elevated":
-        return None
-    if not args["plan"] or not Path(args["plan"]).is_file():
-        fail("Elevated dispatch requires an Architect plan (--plan FILE)")
-    plan = Path(args["plan"]).read_bytes()
-    if not plan.strip():
-        fail("Architect plan is empty")
-    if not args["review"] or not Path(args["review"]).is_file():
-        fail("Elevated dispatch requires Skeptic sign-off (--review FILE)")
-    review = json.loads(Path(args["review"]).read_text())
-    if (not isinstance(review, dict) or review.get("reviewer") != "skeptic"
-            or review.get("verdict") != "approved" or review.get("open_questions") != []
-            or review.get("task") != args["task"]
-            or review.get("plan_sha256") != hashlib.sha256(plan).hexdigest()
-            or not review.get("base_commit")):
-        fail("missing or stale Skeptic approval for this task and plan; obtain a fresh review")
-    check_scope(review.get("scope"))
-    # Recheck the signed-off content at claim without persisting private review text in Git.
-    encoded = json.dumps(review, sort_keys=True, separators=(",", ":")).encode()
-    return {"base_commit": review["base_commit"], "review_sha256": hashlib.sha256(encoded).hexdigest()}
-
-
-def verify_worker(project: Path, args: dict, fetch: bool) -> dict:
-    approval = check_evidence(args)
-    if git_output(project, "rev-parse", "--verify", "HEAD^{commit}").returncode:
-        fail("unborn or invalid HEAD; establish an approved initial commit before dispatch")
-    if "origin" not in git(project, "remote").splitlines():
-        fail("missing origin; use an approved clone with an origin remote")
-    base = resolve_base_branch(project)
-    ticket = args["ticket_branch"]
-    if ticket is not None:
-        valid_branch(project, ticket)
-        if ticket == base or args["single_review"]:
-            fail("use a distinct ticket branch and the applicable full review for Elevated rework")
-    target = ticket or base
-    branches = [base, ticket] if ticket else [base]
-    if fetch:
-        refs = [f"refs/heads/{name}" for name in branches]
-        result = git_output(project, "ls-remote", "--heads", "origin", *refs)
-        if result.returncode:
-            fail(f"fetch failed during origin lookup; check access and connectivity: {result.stderr.strip()}")
-        advertised = {ref: sha for sha, ref in (line.split() for line in result.stdout.splitlines())}
-        for ref in refs:
-            if ref not in advertised:
-                if ref == refs[0]:
-                    fail(f"missing remote base origin/{base}; verify the project's BASE_BRANCH and origin")
-                fail(f"missing remote ticket branch origin/{ticket}; verify the ticket's branch name")
-        expected = advertised[refs[-1]]
-        if approval is not None and approval["base_commit"] != expected:
-            fail(f"stale review for origin/{target}; review the plan at {expected}")
-        # Pin each fetch to the inspected object so a concurrent push cannot install an unreviewed tip.
-        specs = [f"{advertised[ref]}:refs/remotes/origin/{name}" for ref, name in zip(refs, branches)]
-        result = git_output(project, "fetch", "--atomic", "--refmap=", "--no-tags", "--no-write-fetch-head",
-                            "origin", *specs)
-        if result.returncode:
-            fail(f"fetch failed for origin/{target}; check access and connectivity: {result.stderr.strip()}")
-    revisions = {name: git(project, "rev-parse", "--verify", f"refs/remotes/origin/{name}^{{commit}}")
-                 for name in branches}
-    revision = revisions[target]
-    if fetch and any(advertised[f"refs/heads/{name}"] != sha for name, sha in revisions.items()):
-        fail("origin tracking ref changed during preparation; retry after verifying the remote tips")
-    if ticket and git_output(project, "merge-base", "--is-ancestor", revisions[base], revision).returncode:
-        fail(f"origin/{ticket} must descend from origin/{base}; check the ticket branch and base")
-    checkout = resolve_project(args["checkout"])
-    fields = git(project, "worktree", "list", "--porcelain", "-z").split("\0")
-    trees = [Path(line[9:]).resolve() for line in fields if line.startswith("worktree ")]
-    if (checkout in (project, trees[0]) or checkout not in trees[1:]
-            or project / ".agentic/worktrees" not in checkout.parents):
-        fail("use a distinct registered linked checkout under .agentic/worktrees")
-    common = git(project, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    if git(checkout, "rev-parse", "--path-format=absolute", "--git-common-dir") != common:
-        fail("worker checkout belongs to another repository")
-    branch = git_output(checkout, "symbolic-ref", "--quiet", "HEAD").stdout.rstrip()
-    if ticket and branch != f"refs/heads/{ticket}":
-        fail(f"worker branch must match the approved ticket branch {ticket}")
-    if (not branch or fields.count(f"branch {branch}") != 1
-            or branch == f"refs/heads/{base}" or git(checkout, "rev-parse", "HEAD") != revision
-            or git(checkout, "status", "--porcelain", "--untracked-files=normal")):
-        fail(f"use a clean dedicated worker branch at origin/{target}")
-    return dict(checkout=str(checkout), branch=branch, revisions=revisions, base=base, approval=approval,
-                gitdir=git(checkout, "rev-parse", "--absolute-git-dir"))
-
-
-def prefix(record: dict, token: str) -> str:
-    return (f"Work only in the pre-created worktree {record['checkout']}\n"
-            f"DinoStack dispatch {token} task {record['task']} risk {record['risk']}")
+    return reservations().resolve_base_branch(project)
 
 
 def host_id(value: str, field: str = "") -> str:
@@ -583,7 +385,8 @@ def bound_checkout(common: Path, event: dict) -> Path:
     if len(matches) != 1 or matches[0]["role"] != event["agent_type"]:
         fail("no active reservation bound to this Codex worker")
     record = matches[0]
-    checkout = resolve_project(record["checkout"])
+    git = reservations().git
+    checkout = reservations().resolve_project(record["checkout"])
     if (str(checkout) != record["checkout"]
             or git(checkout, "rev-parse", "--absolute-git-dir") != record["gitdir"]
             or git(checkout, "rev-parse", "--path-format=absolute", "--git-common-dir") != str(common)
@@ -598,8 +401,9 @@ def worker_command(mode: str, root: Path) -> None:
     os.environ.update(LC_ALL="C", GIT_TERMINAL_PROMPT="0")
     if any(key in os.environ for key in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")):
         fail("unset Git directory and index overrides before worker dispatch")
-    project = resolve_project(str(resolve_invoked_project(str(Path.cwd()))))
-    common = Path(git(project, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    shared = reservations()
+    project = shared.resolve_project(str(resolve_invoked_project(str(Path.cwd()))))
+    common = Path(shared.git(project, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     if mode == "prepare-worker":
         parser = argparse.ArgumentParser(prog="ds-codex-dispatch prepare-worker")
         parser.add_argument("--checkout", required=True)
@@ -617,7 +421,7 @@ def worker_command(mode: str, root: Path) -> None:
             fail("unknown worker role")
         if not record["task"].strip() or record["task"].splitlines() != [record["task"]]:
             fail("use a single nonempty task identifier")
-        record.update(verify_worker(project, record, fetch=True))
+        record.update(shared.verify_worker(project, record, "codex", fetch=True))
         token = secrets.token_hex(16)
     elif mode == "worker-checkout":
         print(bound_checkout(common, json.load(sys.stdin)))
@@ -661,7 +465,7 @@ def worker_command(mode: str, root: Path) -> None:
             record = json.loads(row[0])
             if tool.get("agent_type") != record["role"]:
                 fail("worker role does not match reservation")
-            if not named and not tool["message"].startswith(prefix(record, token) + "\n"):
+            if not named and not tool["message"].startswith(shared.prefix(record, token) + "\n"):
                 fail("worker message prefix does not match reservation")
             if binding:
                 if record.get("session") != session or record.get("call") != call or "agent" in record:
@@ -669,21 +473,27 @@ def worker_command(mode: str, root: Path) -> None:
                 record["agent"] = child_id(event)
                 db.execute("UPDATE workers SET record=? WHERE token=?", (json.dumps(record), token))
                 return
-            current = verify_worker(project, record, fetch=False)
-            if current["approval"] != record["approval"]:
-                fail("review evidence changed after preparation; verify scope and prepare a new dispatch")
-            if any(record[key] != value for key, value in current.items()):
-                fail("worker checkout changed after preparation; prepare a new dispatch")
+            shared.recheck_worker(project, record, "codex")
             record.update(session=session, call=call)
             db.execute("UPDATE workers SET claimed=1, record=? WHERE token=?", (json.dumps(record), token))
     if mode == "prepare-worker":
+        # Commit first, then look: of two simultaneous prepares, at least one sees the other's row.
+        try:
+            if shared.checkout_reserved(record["checkout"]):
+                fail("checkout already reserved by ds-worker; use another verified worktree or release it")
+        except BaseException:
+            with sqlite3.connect(common / "dinostack-workers.sqlite3") as db:
+                db.execute("DELETE FROM workers WHERE token=?", (token,))
+            raise
         print(json.dumps(dict(dispatch_id=token, checkout=record["checkout"],
-                              message_prefix=prefix(record, token), task_name="ds_" + token)))
+                              message_prefix=shared.prefix(record, token), task_name="ds_" + token)))
 
 
 if len(sys.argv) > 1 and sys.argv[1] in ("prepare-worker", "claim-worker", "bind-worker", "worker-checkout", "release-worker"):
     try:
         worker_command(sys.argv[1], repo_root())
+    except reservations().Refused as exc:
+        fail(str(exc))
     except (ValueError, OSError, TypeError, KeyError, AttributeError, sqlite3.Error) as exc:
         if sys.argv[1] in ("claim-worker", "bind-worker"):
             # Exception text can carry event values or paths.
@@ -708,7 +518,10 @@ elif mode == "agent":
 elif mode == "path":
     print(resolve_logical_resource(root, value))
 elif mode == "base-branch":
-    print(resolve_base_branch(resolve_project(value)))
+    try:
+        print(resolve_base_branch(reservations().resolve_project(value)))
+    except reservations().Refused as exc:
+        fail(str(exc))
 elif mode == "runtime-bindings":
     print(json.dumps(runtime_bindings(root, value), sort_keys=True))
 elif mode == "legacy-cli":

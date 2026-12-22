@@ -1564,6 +1564,15 @@ for spawn_matcher in ("Task", "Agent"):
         f"PostToolUse({spawn_matcher}) capture-nudge hook",
     )
 
+    # Links a launched cross-repo-engineer to its reservation.
+    if spawn_matcher == "Agent":
+        upsert_hook(
+            ptu_post_block["hooks"],
+            "enforce-worktree-isolation-spawn.py",
+            {"type": "command", "command": ENFORCE_WORKTREE_ISOLATION_SPAWN_CMD, "timeout": 5},
+            "PostToolUse(Agent) worker reservation link hook",
+        )
+
 # ---- PostToolUse low-disk warning hook -------------------------------------
 # Throttled to one df check per 30 minutes machine-wide; silent unless free
 # space on the project's volume is below AE_DISK_WARN_FREE_GB (default 50).

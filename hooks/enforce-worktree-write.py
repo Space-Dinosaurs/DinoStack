@@ -62,6 +62,12 @@ Purpose: PreToolUse hook that detects a worktree-isolated subagent writing a
            all three operands (target, caller_root, primary_root) are
            realpath-normalized before the containment test.
 
+         Reservations (hooks/lib/worker_reservation.py) are checked first,
+         for every caller. A `cross-repo-engineer` may write only in the
+         checkout its live reservation names, and is refused when the
+         library or store fails. Nobody else may write in a reserved
+         checkout. An allow for that worker is final.
+
          Accepted limitations (intentional, not oversights):
          - Only fires on Write/Edit/MultiEdit. Bash (e.g. a redirect or
            `sed -i` against a primary-checkout path) is an equally unguarded
@@ -89,7 +95,9 @@ Upstream deps: Python 3 stdlib only (json, os, sys, pathlib, importlib.util).
                dependency on the sibling hooks/lib/enforcement_log.py
                fire-logging helper (dynamic import, fails open to a no-op)
                and on hooks/lib/git_worktree.py's is_git_worktree()
-               (dynamic import, fails open to "not a worktree" -> ALLOW).
+               (dynamic import, fails open to "not a worktree" -> ALLOW),
+               and hooks/lib/worker_reservation.py, loaded only for a
+               `cross-repo-engineer` or when a reservation store exists.
 
 Downstream consumers: Claude Code hook runner (PreToolUse event for Write,
                       Edit, and MultiEdit). Wired via ~/.claude/settings.json
@@ -98,7 +106,9 @@ Downstream consumers: Claude Code hook runner (PreToolUse event for Write,
                       §Entry points and content/references/delegation-detail.md.
 
 Failure modes: FAIL-OPEN IS THE WHOLE POINT. Every failure mode below
-               resolves to sys.exit(0) with no deny output:
+               resolves to sys.exit(0) with no deny output, except that a
+               `cross-repo-engineer` is denied whenever its reservation
+               check cannot complete:
     - Kill-switch (AE_WORKTREE_WRITE_GUARD_DISABLE=1): fail-open
       immediately, before reading stdin.
     - Malformed/empty stdin, JSON that is not an object: fail-open.
@@ -138,7 +148,7 @@ Failure modes: FAIL-OPEN IS THE WHOLE POINT. Every failure mode below
     - target matches a configured exemption prefix: fail-open (ALLOW).
     - Any other unexpected exception anywhere in the body: caught by the
       outer try/except, fail-open.
-               The single deny path requires ALL of: no kill-switch, valid
+               The cross-boundary deny path requires ALL of: no kill-switch, valid
                JSON, tool_name in {Write, Edit, MultiEdit}, agent_id
                present (subagent), valid tool_input.file_path, a
                resolvable primary_root, a resolvable caller_root that is a
@@ -179,7 +189,12 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from pathlib import Path
+
+_START = time.monotonic()
+# A literal, so this worker stays refused when the shared library cannot load.
+CROSS_REPO_ROLE = "cross-repo-engineer"
 
 DENY_MESSAGE_TEMPLATE = (
     "Worktree-write guard: this worktree-isolated subagent (agent_id={agent_id!r}"
@@ -302,6 +317,66 @@ def _load_is_git_worktree():
         return lambda *a, **k: False
 
 
+def _load_reservations():
+    import importlib.util as _ilu
+
+    path = Path(__file__).resolve().parent / "lib" / "worker_reservation.py"
+    spec = _ilu.spec_from_file_location("worker_reservation", str(path))
+    module = _ilu.module_from_spec(spec)  # type: ignore[arg-type]
+    spec.loader.exec_module(module)
+    module.set_deadline(_START + 3)
+    return module
+
+
+def _deny(data: dict, reason: str, logged: str) -> None:
+    # Decision print comes FIRST, unconditionally. Telemetry is loaded
+    # and called only after the decision has reached stdout, and is
+    # wrapped in its own try/except so a raising log_fire (e.g. a
+    # signature mismatch from a half-applied lib snapshot) can never
+    # suppress or follow this deny - see hooks/lib/enforcement_log.py
+    # manifest "Failure modes".
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                             "permissionDecisionReason": reason}}))
+    try:
+        _load_log_fire()(data, "enforce-worktree-write", "deny", logged)
+    except Exception:
+        pass
+    sys.exit(0)
+
+
+def _check_reservations(data: dict) -> None:
+    """Exit with the final decision for a cross-repository worker, or refuse a
+    write into someone else's reserved checkout. Otherwise return."""
+    worker = data.get("agent_type") == CROSS_REPO_ROLE
+    if not worker and not os.path.lexists(os.path.expanduser("~/.agentic/workers/reservations.sqlite3")):
+        return
+    hint = ""
+    try:
+        reservations = _load_reservations()
+        caller = reservations.claude_caller(data)
+        name = data["tool_input"]["file_path"]
+        if worker:
+            reservations.check_worker_targets(reservations.worker_checkout(caller), [name])
+            sys.exit(0)
+        target = os.path.join(data.get("cwd") or "", os.path.expanduser(name.strip()))
+        if not reservations.reserved_by_other(caller, [target]):
+            return
+        reason = "This checkout is reserved for another worker."
+        if caller.agent:
+            reason += " Report to the conductor."
+        else:
+            try:
+                hint = "\n" + reservations.conductor_hint([target])
+            except Exception:
+                pass
+    except Exception as exc:
+        if not worker:
+            return
+        detail = str(exc) if isinstance(exc, ValueError) else f"the reservation check failed ({type(exc).__name__})"
+        reason = f"{CROSS_REPO_ROLE} write refused: {detail}. Report to the conductor."
+    _deny(data, reason + hint, reason)
+
+
 def main() -> None:
     # Kill-switch: fail-open immediately before touching stdin.
     if os.environ.get("AE_WORKTREE_WRITE_GUARD_DISABLE") == "1":
@@ -319,6 +394,8 @@ def main() -> None:
         tool_name = data.get("tool_name")
         if tool_name not in ("Write", "Edit", "MultiEdit"):
             sys.exit(0)
+
+        _check_reservations(data)
 
         # agent_id present (non-empty string) at the TOP LEVEL means this
         # is a subagent call - only subagents can violate worktree
@@ -421,28 +498,7 @@ def main() -> None:
             caller_root=caller_root,
             exempt_entry=rel_target,
         )
-        # Decision print comes FIRST, unconditionally. Telemetry is loaded
-        # and called only after the decision has reached stdout, and is
-        # wrapped in its own try/except so a raising log_fire (e.g. a
-        # signature mismatch from a half-applied lib snapshot) can never
-        # suppress or follow this deny - see hooks/lib/enforcement_log.py
-        # manifest "Failure modes".
-        print(
-            json.dumps(
-                {
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "permissionDecision": "deny",
-                        "permissionDecisionReason": deny_reason,
-                    }
-                }
-            )
-        )
-        try:
-            _load_log_fire()(data, "enforce-worktree-write", "deny", deny_reason)
-        except Exception:
-            pass
-        sys.exit(0)
+        _deny(data, deny_reason, deny_reason)
 
     except Exception:
         # Defense-in-depth: any unexpected error exits 0 (fail-open). This
