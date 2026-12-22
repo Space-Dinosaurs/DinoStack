@@ -170,6 +170,7 @@ REVIEWED_NOT_DISPOSABLE: Dict[str, str] = {
     "agentic-engineering-config.json": "not-project: ~/.agentic install config",
     "agentic-engineering.json": "not-project: harness-level DinoStack config",
     ".identity-nudged": "not-project: ~/.agentic sentinel",
+    "heavy.lock": "not-project: ~/.agentic heavy-run slot lock held by bin/ds-heavy",
     "hooks-snapshot": "not-project: ~/.agentic hooks snapshot directory",
     "compact-reload": "not-project: ~/.agentic/compact-reload per-session markers from hooks/compact-skill-reload.py",
     ".snapshot-meta.json": "not-project: hooks snapshot metadata",
