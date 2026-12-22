@@ -191,8 +191,12 @@ def test_everyone_else_is_kept_out_of_the_reserved_checkout(linked):
     token = reservation["dispatch_id"]
     link = world.home / "shortcut"
     link.symlink_to(world.checkout)
+    (world.home / "far/deep").mkdir(parents=True)
+    away = world.home / "away"
+    away.symlink_to(world.home / "far/deep")
+    around = f"{away}/../{world.checkout.relative_to(world.home)}/x"
     upper = world.checkout.with_name("ONE")
-    for target in (world.checkout / "x", link / "x", f"{world.sibling}/../one/x", *([upper / "x"] if upper.exists() else [])):
+    for target in (world.checkout / "x", link / "x", f"{world.sibling}/../one/x", around, *([upper / "x"] if upper.exists() else [])):
         for cwd in (world.a, world.off):
             assert f"release {token}" in world.patch(target, None, cwd=str(cwd)), (target, cwd)
             for role in ("engineer", "learnings-agent"):
