@@ -38,7 +38,7 @@ def test_review_scope_checked_again_by_staged_launch(staged):
     review.write_text(json.dumps(approval))
     result = invoke(**tool)
     assert result.returncode == 0, result.stderr
-    database = (project / ".git/dinostack-workers.sqlite3").read_bytes()
+    database = (Path(env["HOME"]) / ".agentic/workers/reservations.sqlite3").read_bytes()
     for token in (scope["outcome"], scope["acceptance"][0], scope["source_ref"]):
         assert token.encode() not in database
     subprocess.run([worker.DISPATCH, "release-worker", reservation["dispatch_id"]],

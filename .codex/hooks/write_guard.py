@@ -1,11 +1,13 @@
 """Limit native Codex patches to conductor exemptions or a bound worker checkout."""
 
-import json
+import importlib.util
+import os
 import re
 import runpy
-import subprocess
 from pathlib import Path
 
+# A literal, so this worker stays refused when the shared library cannot load.
+CROSS_REPO_ROLE = "cross-repo-engineer"
 CAPTURE_PATHS = {
     "learning-extractor": {".agentic/learnings.md"},
     "learnings-agent": {".agentic/learnings.md", "MEMORY.md", ".agentic/memory-capture-inbox.md"},
@@ -13,14 +15,18 @@ CAPTURE_PATHS = {
 }
 
 
-def targets(event):
+def is_cross_repo_role(value):
+    return isinstance(value, str) and re.sub(r"[\W_]", "", value).casefold() == CROSS_REPO_ROLE.replace("-", "")
+
+
+def patch_names(event):
     command = event["tool_input"]["command"]
     if not isinstance(command, str) or event.get("tool_target_is_remote"):
         raise ValueError("expected a local apply_patch command")
     lines = command.replace("\r\n", "\n").strip("\n").split("\n")
     if lines[:1] != ["*** Begin Patch"] or lines[-1:] != ["*** End Patch"]:
         raise ValueError("malformed patch envelope")
-    paths = set()
+    names = []
     previous = None
     for line in lines[1:-1]:
         header = re.fullmatch(r"\*\*\* (Add File|Delete File|Update File|Move to): ([^\r\x00]+)", line)
@@ -28,21 +34,82 @@ def targets(event):
             action, name = header.groups()
             if action == "Move to" and previous != "Update File":
                 raise ValueError("move without source")
-            path = Path(event["cwd"]) / name
-            if name.strip() != name or ".." in path.parts or not path.is_absolute():
-                raise ValueError("ambiguous patch path")
-            # Checking only the resolved name misses a delete or move of the symlink itself.
-            if path.resolve() != path or (path.is_file() and path.stat().st_nlink > 1):
-                raise ValueError(f"ambiguous patch alias {path}")
-            paths.add(path)
+            names.append(name)
             previous = action
-        elif not paths or (line.lstrip().startswith("***") and line != "*** End of File"):
+        elif not names or (line.lstrip().startswith("***") and line != "*** End of File"):
             raise ValueError("unrecognized patch header")
         else:
             previous = None
-    if not paths:
+    if not names:
         raise ValueError("patch has no file targets")
+    return names
+
+
+def targets(event):
+    paths = set()
+    for name in patch_names(event):
+        path = Path(event["cwd"]) / name
+        if name.strip() != name or ".." in path.parts or not path.is_absolute():
+            raise ValueError("ambiguous patch path")
+        # Checking only the resolved name misses a delete or move of the symlink itself.
+        if path.resolve() != path or (path.is_file() and path.stat().st_nlink > 1):
+            raise ValueError(f"ambiguous patch alias {path}")
+        paths.add(path)
     return paths
+
+
+def load_reservations(deadline):
+    path = Path(__file__).resolve().parents[2] / "hooks/lib/worker_reservation.py"
+    spec = importlib.util.spec_from_file_location("worker_reservation", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    if deadline is not None:
+        module.set_deadline(deadline)
+    return module
+
+
+def check_cross_repo(event, deadline=None):
+    try:
+        shared = load_reservations(deadline)
+        checkout = shared.worker_checkout(shared.codex_caller(event, CROSS_REPO_ROLE))
+        shared.check_worker_targets(checkout, map(str, targets(event)))
+    except Exception as exc:
+        detail = str(exc) if isinstance(exc, ValueError) else f"the reservation check failed ({type(exc).__name__})"
+        raise ValueError(f"{CROSS_REPO_ROLE} patch refused: {detail}. Report to the conductor.") from None
+
+
+def check_reservations(event, child, deadline):
+    """Return whether the patch stays in this child's own checkout. Raise if a reservation forbids it."""
+    try:
+        shared = load_reservations(deadline)
+        caller = shared.codex_caller(event)
+    except Exception:
+        return False
+    if child:
+        try:
+            checkout = shared.worker_checkout(caller)
+        except (shared.Unknown, shared.Unreadable):
+            pass
+        else:
+            shared.check_worker_targets(checkout, map(str, targets(event)))
+            return True
+    try:
+        joined = [os.path.join(event["cwd"], name.strip()) for name in patch_names(event)]
+        # Codex may collapse ".." before following links, so check both readings.
+        paths = joined + [os.path.normpath(path) for path in joined]
+        if not shared.reserved_by_other(caller, paths):
+            return False
+        reason = "this checkout is reserved for another worker"
+        if child:
+            reason += "; report to the conductor"
+    except Exception:
+        return False
+    if not child:
+        try:
+            reason += "\n" + shared.conductor_hint(paths)
+        except Exception:
+            pass
+    raise ValueError(reason)
 
 
 def decision_path(project, relative):
@@ -69,13 +136,15 @@ def decision_path(project, relative):
     return relative == "decisions.md"
 
 
-def check(event, status, helpers, read_only, project_capture):
+def check(event, status, read_only, project_capture, deadline=None):
+    role = event.get("agent_type")
+    child = "agent_id" in event or "agent_type" in event
+    linked = check_reservations(event, child, deadline)
     if not status["active"]:
         return
     paths = targets(event)
     project = Path(status["project_dir"]).resolve(strict=True)
-    role = event.get("agent_type")
-    if "agent_id" in event or "agent_type" in event:
+    if child:
         if not event.get("agent_id") or not role or role in read_only or role == "qa-engineer":
             raise ValueError("read-only or unidentified agent cannot patch files")
         if role in project_capture:
@@ -83,14 +152,8 @@ def check(event, status, helpers, read_only, project_capture):
             if extra and not (role == "wrap-ticket" and len(extra) == 1 and decision_path(project, extra.pop())):
                 raise ValueError(f"{role} cannot edit the requested project files")
             return
-        result = subprocess.run([helpers / "ds-codex-dispatch", "worker-checkout"], input=json.dumps(event),
-                                text=True, cwd=event["cwd"], capture_output=True, timeout=5)
-        if result.returncode:
-            raise ValueError(result.stderr.strip() or "worker reservation unavailable")
-        root = Path(result.stdout.rstrip("\n"))
-        for path in paths:
-            if root not in path.parents or any(p.casefold() == ".git" for p in path.relative_to(root).parts):
-                raise ValueError(f"worker may only patch files in {root}")
+        if not linked:
+            raise ValueError("no active reservation bound to this Codex worker")
         return
 
     classifier = runpy.run_path(str(Path(__file__).resolve().parents[2] / "hooks/enforce-shippable-edit.py"))

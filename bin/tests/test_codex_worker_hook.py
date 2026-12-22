@@ -12,6 +12,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 DISPATCH = REPO / "bin/ds-codex-dispatch"
+SESSION = "01a27553-71c5-7df0-99aa-8f9518657eec"
 
 
 @pytest.fixture
@@ -19,7 +20,7 @@ def staged(tmp_path):
     home = tmp_path.resolve()
     profile = home / "profile one's"
     profile.mkdir(mode=0o700)
-    env = dict(HOME=str(home), PATH=os.environ["PATH"], CODEX_HOME=str(profile))
+    env = dict(HOME=str(home), PATH=os.environ["PATH"], CODEX_HOME=str(profile), CODEX_THREAD_ID=SESSION)
     config = profile / "agentic-engineering.json"
     config.write_text(json.dumps(dict(mode="opt-out", profile="strict", skill_auto_load=True)))
     (home / ".claude").mkdir()
@@ -40,7 +41,7 @@ def staged(tmp_path):
 
     def invoke(event="PreToolUse", name="collaborationspawn_agent", metadata=None, **tool):
         payload = dict(cwd=str(project), hook_event_name=event, prompt="fix the bug",
-                       tool_name=name, tool_input=tool, session_id="01a27553-71c5-7df0-99aa-8f9518657eec",
+                       tool_name=name, tool_input=tool, session_id=SESSION,
                        transcript_path=str(home / "transcript.jsonl"), tool_use_id="c1")
         payload.update(metadata or {})
         groups = [group for group in hooks[event] if re.search(group.get("matcher", ""), name)]
@@ -180,5 +181,5 @@ def test_dispatcher_timeout_reports_no_path(monkeypatch, tmp_path):
     event = dict(tool_name="spawn_agent", hook_event_name="PostToolUse", cwd=str(tmp_path),
                  tool_input=dict(agent_type="engineer"))
     with pytest.raises(ValueError) as denial:
-        activation.check_tool(event, b"{}", {}, REPO / "bin")
+        activation.check_launch(event, b"{}", {}, REPO / "bin")
     assert str(denial.value) == "ds-codex-dispatch bind-worker timed out"
