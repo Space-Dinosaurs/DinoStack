@@ -140,6 +140,7 @@ hooks/post-tool-use-capture-nudge.js::const configPath = path.join(resolveAgenti
 hooks/post-tool-use-capture-nudge.js::const trackerPath = path.join(resolveAgenticCwd(cwd), '.agentic', '.capture-gap-surfaced');
 hooks/post-tool-use-capture-nudge.js::const trackerPath = path.join(resolveAgenticCwd(cwd), '.agentic', '.skill-candidates-in-session');
 hooks/pre-tool-use-spawn-emit.js::const agenticDir = path.join(rootDiag.root, '.agentic');
+hooks/reap-agent-browsers.py::with open(os.path.join(root, ".agentic", "config.json"), encoding="utf-8") as f:
 hooks/session-end-wrap.js::const configPath = path.join(resolveAgenticCwd(cwd), '.agentic', 'config.json');
 hooks/session-start-wrap.sh::: > "$resolved_root/.agentic/wrap/claude-host" 2>/dev/null || true
 hooks/session-start-wrap.sh::if [[ ! -f "$resolved_root/.agentic/wrap/claude-host" ]]; then

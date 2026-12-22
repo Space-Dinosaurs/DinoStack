@@ -92,6 +92,16 @@ Orphan sweep: SIGTERM a Chrome main process only when it has no `--type=`,
     profile) and any Chrome whose daemon is alive never match. Assumes an
     orphan reparents to pid 1; under a Linux subreaper it matches nothing,
     which fails safe.
+    A project adds its own markers with `browser_profile_markers` (list of
+    strings) in its primary checkout's .agentic/config.json. A project
+    marker needs more than a built-in one, because an arbitrary string does
+    not itself imply an automation profile: besides the no-`--type=` and
+    parent checks, the command must carry `--headless`, `--headless=new` or
+    `--headless=old`, and the profile must resolve to a path under the temp
+    root (or /tmp) whose basename starts with the marker. The match is on
+    the command line, not the program, so a detached launcher script
+    carrying the same flags also matches. Markers apply only when a session
+    or subagent of that project ends, but against the whole process table.
 
 Log: one line per run on SubagentStop/SessionEnd, whatever the verdict
      (`disabled`, `deferred`, `ran`, `fatal`), to
@@ -111,14 +121,18 @@ Public API:
     candidates_from_transcript(path, deadline) -> dict
         name -> [(t_lo, t_hi_or_None)]
     owned(cands, daemon_start, now, slack=2.0) -> set
-    select_orphans(rows) -> list   rows: pid -> (ppid, etime_s, command)
+    load_project_markers(payload) -> list
+    select_orphans(rows, project_markers=()) -> list
+        rows: pid -> (ppid, etime_s, command)
     own_pending_work(payload, paths, deadline) -> (set, int)
     main() -> None                 never raises past _entry(); exit 0
 
 Upstream deps: Python 3.9+ stdlib only. `/bin/ps -axo pid=,ppid=,etime=,
     command=`. The agent-browser binary from PATH, else
     ~/.local/bin/agent-browser; with neither, nothing is closed and
-    `session list` is not run.
+    `session list` is not run. hooks/lib/repo_root.py and
+    hooks/lib/git_worktree.py (lazy importlib load) to find the
+    .agentic/config.json that `browser_profile_markers` is read from.
 
 Downstream consumers: Claude Code hook runner (SubagentStop, SessionEnd).
     Documented in hooks/AGENTS.md and content/references/
@@ -132,7 +146,9 @@ Failure modes: always exits 0. Any exception after a known event is logged
     2 s deadline; an overrun in the first defers the close, and an overrun
     in the second drops every `open` with no tool_result, so a slow read
     never adds a close. A `ps` that exceeds 1.5 s raises, which is logged as
-    `fatal` and closes nothing. Misses (bounded only by
+    `fatal` and closes nothing. A missing or malformed config, a non-list
+    `browser_profile_markers` or a lib that fails to load means no project
+    markers, with the built-in sweep unaffected. Misses (bounded only by
     AGENT_BROWSER_IDLE_TIMEOUT_MS): sessions opened from script files or
     unlisted wrappers, `default`, a `run_in_background` open, and a daemon
     that predates its `open`.
@@ -146,6 +162,7 @@ Performance: usually well under 1 s. Worst case inside main() is about 8 s
 
 import datetime
 import glob
+import importlib.util
 import json
 import os
 import re
@@ -154,6 +171,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 LOG_PATH = "~/.agentic/browser-reaper.log"
@@ -189,6 +207,7 @@ BOOL_VALUES = ("true", "false")
 SHELLS = ("bash", "sh", "zsh", "dash")
 SIMPLE_WRAPPERS = ("command", "exec", "nohup")
 PROFILE_MARKERS = ("agent-browser-chrome-", "playwright_chromiumdev_profile-")
+HEADLESS_FLAGS = {"--headless", "--headless=new", "--headless=old"}
 HANDLED_EVENTS = ("SubagentStop", "SessionEnd")
 
 _state = {"event": None}
@@ -497,15 +516,66 @@ def send_signal(pid, sig):
     os.kill(pid, sig)
 
 
-def select_orphans(rows):
+def _load_lib(name):
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib", name + ".py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    lib = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lib)
+    return lib
+
+
+def load_project_markers(payload):
+    """`browser_profile_markers` from the primary checkout's
+    .agentic/config.json; [] on any error."""
+    try:
+        start = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd")
+        if not start:
+            return []
+        root = _load_lib("repo_root").resolve_agentic_cwd(start)
+        root = _load_lib("git_worktree").resolve_worktree_primary_root(root) or root
+        with open(os.path.join(root, ".agentic", "config.json"), encoding="utf-8") as f:
+            markers = json.load(f).get("browser_profile_markers")
+        if not isinstance(markers, list):
+            return []
+        return [m for m in markers if isinstance(m, str) and m]
+    except Exception:
+        return []
+
+
+def _temp_roots():
+    roots = {os.path.realpath("/tmp")}
+    try:
+        roots.add(os.path.realpath(tempfile.gettempdir()))
+    except OSError:
+        pass
+    return roots
+
+
+def _matches_project_marker(cmd, profile, markers, temp_roots):
+    if HEADLESS_FLAGS.isdisjoint(cmd.split()):
+        return False
+    real = os.path.realpath(profile)
+    if not any(real.startswith(root.rstrip("/") + "/") for root in temp_roots):
+        return False
+    return os.path.basename(real).startswith(tuple(markers))
+
+
+def select_orphans(rows, project_markers=()):
     """Orphaned automation Chrome main processes: no --type=, a temp
-    automation profile, and a parent that is pid 1 or gone."""
+    automation profile (built-in marker, or a headless process on a
+    project-marked one), and a parent that is pid 1 or gone."""
+    temp_roots = _temp_roots() if project_markers else ()
     picked = []
     for pid, (ppid, _etime, cmd) in sorted(rows.items()):
         if "--type=" in cmd:
             continue
         m = re.search(r"--user-data-dir=(\S+)", cmd)
-        if not m or not any(mark in m.group(1) for mark in PROFILE_MARKERS):
+        if not m:
+            continue
+        profile = m.group(1)
+        if not any(mark in profile for mark in PROFILE_MARKERS) and not (
+                project_markers and _matches_project_marker(
+                    cmd, profile, project_markers, temp_roots)):
             continue
         if ppid != 1 and ppid in rows:
             continue
@@ -720,7 +790,7 @@ def main():
             skipped.extend("%s:no-binary" % n for n in sorted(mine))
 
     killed = []
-    for pid in select_orphans(rows):
+    for pid in select_orphans(rows, load_project_markers(payload)):
         try:
             send_signal(pid, signal.SIGTERM)
             killed.append(pid)
