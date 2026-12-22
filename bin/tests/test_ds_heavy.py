@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -18,6 +19,13 @@ from pathlib import Path
 import pytest
 
 _HEAVY = Path(__file__).resolve().parent.parent / "ds-heavy"
+_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+
+
+def _default_signals():
+    # ds-heavy keeps an inherited "ignore", which a backgrounded test run would pass on.
+    for sig in _SIGNALS:
+        signal.signal(sig, signal.SIG_DFL)
 
 
 def _until(predicate, timeout=20):
@@ -51,6 +59,7 @@ class Runner:
             proc = subprocess.Popen(
                 [sys.executable, str(_HEAVY), *command],
                 cwd=self.home, env=full_env, stdout=subprocess.PIPE, stderr=err, text=True,
+                preexec_fn=_default_signals,
             )
         self.procs.append(proc)
         return proc
@@ -76,7 +85,8 @@ def heavy(tmp_path):
 def test_second_caller_names_the_holder_and_starts_after_it_ends(heavy):
     first = heavy.start("bash", "-c", "echo up > up; sleep 2; echo first >> order")
     _until((heavy.home / "up").exists)
-    second = heavy.start("bash", "-c", "echo second >> order", name="b")
+    # A slot value naming some other live process is not a nested call.
+    second = heavy.start("bash", "-c", "echo second >> order", name="b", DS_HEAVY_SLOT=str(os.getpid()))
     assert second.wait(timeout=20) == 0
     assert first.wait(timeout=20) == 0
     assert (heavy.home / "order").read_text().split() == ["first", "second"]
@@ -96,14 +106,53 @@ def test_waiter_proceeds_after_holder_is_sigkilled(heavy):
     assert _alive(command_pid), "the slot must free while the command still runs"
 
 
-def test_term_ends_the_whole_group_before_the_slot_frees(heavy):
-    holder = heavy.start("bash", "-c", "sleep 30 & echo $! > sleep.pid; wait; echo x")
-    sleep_pid = heavy.pid_from("sleep.pid")
-    waiter = heavy.start("bash", "-c", f"kill -0 {sleep_pid} 2>/dev/null && echo overlap || echo gone", name="b")
+@pytest.mark.parametrize("sig", _SIGNALS)
+def test_signal_ends_the_whole_group_before_the_slot_frees(heavy, sig):
+    # One child dies only if the group is signalled; the other ignores the signal and
+    # outlives the leader, so only the group wait can hold the slot for it.
+    script = """
+import os, signal, time
+if os.fork() == 0:
+    time.sleep(30)
+elif os.fork() == 0:
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sig, signal.SIG_IGN)
+    open("child.pid", "w").write(str(os.getpid()))
+    time.sleep(3)
+else:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    time.sleep(30)
+"""
+    holder = heavy.start(sys.executable, "-c", script)
+    child_pid = heavy.pid_from("child.pid")
+    waiter = heavy.start("bash", "-c", f"kill -0 {child_pid} 2>/dev/null && echo overlap || echo gone", name="b")
     _until(lambda: "waiting" in heavy.err("b"))
-    holder.terminate()
+    holder.send_signal(sig)
     assert waiter.communicate(timeout=20)[0].strip() == "gone"
-    assert holder.wait(timeout=20) == 128 + 15
+    assert holder.wait(timeout=20) == 128 + sig
+
+
+@pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="zombie states are read from /proc")
+def test_a_group_of_only_zombies_frees_the_slot(heavy):
+    # The keeper leaves the group and never reaps its child, as a container's PID 1 may not.
+    script = """
+import os, time
+if os.fork() == 0:
+    if os.fork() == 0:
+        os._exit(0)
+    os.setsid()
+    os.closerange(0, 3)
+    open("keeper.pid", "w").write(str(os.getpid()))
+time.sleep(30)
+"""
+    holder = heavy.start(sys.executable, "-c", script)
+    keeper_pid = heavy.pid_from("keeper.pid")
+    try:
+        holder.terminate()
+        assert holder.wait(timeout=10) == 128 + signal.SIGTERM
+        assert _alive(keeper_pid)
+    finally:
+        os.kill(keeper_pid, signal.SIGKILL)
 
 
 def test_normal_exit_with_a_leftover_child_frees_the_slot(heavy):

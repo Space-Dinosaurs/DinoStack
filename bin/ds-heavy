@@ -121,7 +121,17 @@ def group_alive(pgid: int) -> bool:
         return False
     except OSError:
         pass
-    return True
+    # A container's PID 1 may never reap orphans, so a group of only zombies has ended.
+    # Without /proc (macOS) launchd reaps them.
+    states = []
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            state, _ppid, pgrp = stat.read_bytes().rsplit(b")", 1)[1].split()[:3]
+        except (OSError, IndexError, ValueError):
+            continue
+        if int(pgrp) == pgid:
+            states.append(state)
+    return not states or any(state not in (b"Z", b"X") for state in states)
 
 
 def live_holder(fd: int):
