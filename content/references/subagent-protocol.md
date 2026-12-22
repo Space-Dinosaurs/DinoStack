@@ -456,7 +456,7 @@ ds-worker prepare --checkout <B>/.agentic/worktrees/<task> --role cross-repo-eng
 
    On a harness other than Claude Code and Codex, always add `--harness NAME`; a session variable inherited from another harness would otherwise be used.
 
-**The launch.** Spawn `cross-repo-engineer` as a background agent with worktree isolation. That isolated folder belongs to A and stays unused. Start the prompt with the printed `message_prefix`, unchanged, then the usual brief: B's project instructions, its gates, and the branch name. Tell the worker to use file tools for every edit and to name the worktree in every shell command. One reservation starts one worker.
+**The launch.** Prepare and launch from the same chat. On Claude Code, spawn `cross-repo-engineer` as a background agent with worktree isolation. That isolated folder belongs to A and stays unused. Start the prompt with the printed `message_prefix`, unchanged. On Codex, set `agent_type` to `cross-repo-engineer`. If `spawn_agent` takes `task_name`, set it to the printed `task_name` and put the worktree path at the start of `message`; otherwise start `message` with the `message_prefix`. Then add the usual brief: B's project instructions, its gates, and the branch name. Tell the worker to use file tools for every edit and to name the worktree in every shell command. One reservation starts one worker.
 
 **Afterwards.** Stop the worker, then run `ds-worker release <dispatch_id>`. Retire B's worktree as usual (`content/references/worktree-lifecycle.md` §Carrier lifecycle by purpose). For a fix pass, release and send a fresh worker: push the branch, prepare again with `--ticket-branch`, and use a review whose `base_commit` is its tip. If the launch was refused after the reservation was used, no worker started, or a message says the worker could not be linked, stop any worker, release and prepare again. From another session, a used reservation needs `--force`.
 
@@ -465,17 +465,19 @@ ds-worker prepare --checkout <B>/.agentic/worktrees/<task> --role cross-repo-eng
 | Harness | Refused by hooks |
 |---|---|
 | Claude Code | The worker's Write, Edit and MultiEdit anywhere but its worktree, and everywhere before it is linked or after release. The same tools for every other caller inside a reserved worktree. An invalid launch. |
-| Codex | Not supported yet: `ds-worker prepare` refuses there, and Codex is not kept out of a worktree reserved from Claude Code. |
+| Codex | The same limits for `apply_patch`, and for a shell command that Codex itself treats as a patch: one `apply_patch` heredoc, alone or after a single `cd <folder> &&`. The launch chat's project must have DinoStack active, otherwise the worker is never linked and all its patches are refused. |
 | Other harnesses | Nothing. `prepare` still checks and reserves the worktree and prints `enforced: false`; the rules above are instructions only. |
 
 **Known limitations**
 
-- Shell commands are not checked on any harness. A worker's shell can write anywhere, and any shell under the same account can change the reservations.
-- Hooks that are disabled or not installed enforce nothing. `prepare` checks this once; a switch set afterwards still turns the limits off.
+- Other shell commands are not checked on any harness, including `apply_patch` in any other form, such as several patches in one command. A worker's shell can write anywhere, and any shell under the same account can change the reservations.
+- Hooks that are disabled or not installed enforce nothing. `prepare` checks once that they are installed; a switch set afterwards still turns the limits off. On Codex it does not check whether hooks are turned on or trusted, so confirm that in `/hooks`.
 - An ordinary agent or the conductor can still write anywhere else in B without a reservation. Only the reserved worktree is protected.
 - `prepare` refuses a repository whose checks are too slow to repeat at launch.
-- If Claude Code kills a hook at its time limit, or Python cannot start, that call goes ahead.
+- If Claude Code or Codex kills a hook at its time limit, that call goes ahead. The hooks stop themselves earlier and refuse the worker. On Claude Code the call also goes ahead if Python cannot start.
 - If the reservation store cannot be read, the worker is refused, but other callers are no longer kept out of its worktree.
+- On Codex, while DinoStack is off for the folder, a patch from another caller that the hook cannot read is allowed.
+- Codex's own sandbox can ask about patches outside A, or about `prepare`, which writes to the home folder. With full access it does not ask.
 - NotebookEdit and MCP tools used by other callers are not checked. A project that defines its own `cross-repo-engineer` agent can give it tools that are not checked.
 - A resumed worker's shell can start in A's main checkout. Its file tools keep the same limit.
 - File tools are refused while B's worktree is mid-rebase, inside its submodules, and for symlinked or hardlinked files.

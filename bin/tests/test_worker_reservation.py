@@ -78,7 +78,8 @@ class World:
 
     def codex(self, checkout, *args, **env):
         command = args or ("prepare-worker", "--role", "engineer", "--task", "t1", "--risk", "Low", "--checkout", checkout)
-        return subprocess.run([REPO / "bin/ds-codex-dispatch", *command], cwd=self.b, env={**self.env, **env},
+        return subprocess.run([REPO / "bin/ds-codex-dispatch", *command], cwd=self.b,
+                              env={**self.env, "CODEX_THREAD_ID": "codex", **env},
                               capture_output=True, text=True)
 
     def hook(self, script, tool, tool_input, event="PreToolUse", env=None, **fields):
@@ -184,7 +185,7 @@ def test_unlinked_and_released_workers_write_nothing(world):
     refused_everywhere()
     reservation = world.reserve()
     refused_everywhere()
-    assert "not claimed" in world.link(reservation)
+    assert "has not been claimed" in world.link(reservation)
     assert world.launch(reservation) == ""
     assert "not claimed by this launch" in world.link(reservation, tool_use_id="other")
     refused_everywhere()
@@ -218,7 +219,7 @@ def test_refused_launches_leave_the_reservation_usable(world):
     with ThreadPoolExecutor(2) as pool:
         results = list(pool.map(world.launch, [reservation, reservation]))
     assert sorted(map(bool, results)) == [False, True], results
-    assert "already used" in world.launch(reservation)
+    assert "already claimed" in world.launch(reservation)
     log = (world.a / ".agentic/.enforcement-fires.jsonl").read_text()
     assert "launch refused" in log and reservation["dispatch_id"] not in log
 
@@ -251,7 +252,7 @@ def test_prepare_refusals(world):
     refused("distinct registered linked", checkout=world.b)
     refused("pass --harness", CLAUDE_CODE_SESSION_ID=None)
     refused("pass --harness", CODEX_THREAD_ID="codex")
-    refused("not limit cross-repository workers on codex", CLAUDE_CODE_SESSION_ID=None, CODEX_THREAD_ID="codex")
+    refused("do not enforce cross-repository workers", CLAUDE_CODE_SESSION_ID=None, CODEX_THREAD_ID="codex")
     for switch in ("AE_WORKTREE_WRITE_GUARD_DISABLE", "AE_WORKTREE_ISOLATION_GUARD_DISABLE"):
         refused(switch, **{switch: "1"})
     for drop in (("PostToolUse", "Agent"), ("PreToolUse", "MultiEdit")):
@@ -260,7 +261,7 @@ def test_prepare_refusals(world):
     old = world.home / "old"
     shutil.copytree(REPO / "hooks", old / "hooks")
     library = old / "hooks/lib/worker_reservation.py"
-    library.write_text(library.read_text().replace('GUARDED = {"claude"}', "GUARDED = set()"))
+    library.write_text(library.read_text().replace('GUARDED = {"claude", "codex"}', "GUARDED = set()"))
     world.register(old)
     refused("install.sh")
     world.register(REPO, disableAllHooks=True)
@@ -372,84 +373,50 @@ def test_tampered_row_cannot_open_the_main_checkout(linked):
     assert "changed" in world.write(world.b / "AGENTS.md")
 
 
-def test_overlap_and_both_stores_exclude_each_other(world):
+def test_overlap_and_both_commands_exclude_each_other(world):
     # An ignored folder keeps the outer worktree clean.
     inner = world.checkout / ".claude/inner"
     git(world.b, "worktree", "add", "-qb", "inner", str(inner))
     for first, second in ((world.checkout, inner), (inner, world.checkout), (inner, inner)):
         token = world.reserve(checkout=first)["dispatch_id"]
         assert token in world.prepare(checkout=second).stderr
-        assert "already reserved by ds-worker" in world.codex(second).stderr
+        assert "already reserved" in world.codex(second).stderr
         assert world.worker("release", token).returncode == 0
     held = world.codex(world.sibling)
     assert held.returncode == 0, held.stderr
-    refused = world.prepare(checkout=world.sibling)
-    assert refused.returncode == 2 and "Codex worker reservation" in refused.stderr
-    assert world.store("SELECT * FROM reservations") == []
     token = json.loads(held.stdout)["dispatch_id"]
+    refused = world.prepare(checkout=world.sibling)
+    assert refused.returncode == 2 and token in refused.stderr
     assert world.codex(None, "release-worker", token).returncode == 0
-    (world.b / ".git/dinostack-workers.sqlite3").write_bytes(b"")
-    assert world.worker("release", world.reserve(checkout=world.sibling)["dispatch_id"]).returncode == 0
+    assert world.store("SELECT * FROM reservations") == []
 
 
-PAUSE = """
-import os, pathlib, sqlite3, time
-folder, connect = pathlib.Path(__file__).parent, sqlite3.connect
-class Paused(sqlite3.Connection):
-    def pause(self):
-        (folder / "reached").touch()
-        while not (folder / "go").exists():
-            time.sleep(0.01)
-    def execute(self, sql, *args):
-        if sql == "COMMIT":
-            self.pause()
-        return super().execute(sql, *args)
-    def __exit__(self, *args):
-        self.pause()
-        return super().__exit__(*args)
-sqlite3.connect = lambda *args, **kwargs: connect(*args, factory=Paused, **kwargs)
-"""
-
-
-@pytest.mark.parametrize("paused", ["ds-worker", "ds-codex-dispatch"])
-def test_forced_race_between_the_stores_has_one_winner(world, tmp_path, paused):
-    """One prepare completes while the other is held just before its commit."""
-    def ours(**env):
-        return world.prepare(checkout=world.sibling, **env)
-
-    def theirs(**env):
-        return world.codex(world.sibling, **env)
-
-    first, second = (ours, theirs) if paused == "ds-worker" else (theirs, ours)
-    gate = tmp_path / "gate"
-    gate.mkdir()
-    (gate / "sitecustomize.py").write_text(PAUSE)
-    with ThreadPoolExecutor(1) as pool:
-        held = pool.submit(first, PYTHONPATH=str(gate))
-        try:
-            limit = time.monotonic() + 30
-            while not (gate / "reached").exists():
-                assert not held.done() and time.monotonic() < limit, held.done() and held.result()
-                time.sleep(0.01)
-            winner = second()
-        finally:
-            (gate / "go").touch()
-        loser = held.result()
-    assert winner.returncode == 0, winner.stderr
-    assert loser.returncode and "reserv" in loser.stderr, loser
+def test_row_from_the_earlier_codex_store_only_refuses_until_released(world):
+    path = world.b / ".git/dinostack-workers.sqlite3"
+    path.write_bytes(b"")
+    assert world.worker("release", world.reserve()["dispatch_id"]).returncode == 0
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE workers (token TEXT PRIMARY KEY, checkout TEXT UNIQUE,"
+                   "gitdir TEXT UNIQUE, record TEXT, claimed INTEGER DEFAULT 0)")
+        db.execute("INSERT INTO workers VALUES ('old', ?, 'g', '{}', 1)", (str(world.checkout),))
+    for result in (world.prepare(), world.codex(world.checkout)):
+        assert result.returncode == 2 and "earlier Codex worker reservation" in result.stderr
+    assert world.store("SELECT * FROM reservations") == []
+    assert "unknown" in world.codex(None, "release-worker", "wrong").stderr
+    assert world.codex(None, "release-worker", "old").returncode == 0
+    assert world.prepare().returncode == 0
 
 
 @pytest.mark.parametrize("kind", ["group-writable", "symlink"])
-def test_missing_store_does_not_affect_codex_workers(world, kind):
+def test_shared_folder_others_can_change_is_refused(world, kind):
     folder = world.home / ".agentic"
     real = folder if kind == "group-writable" else world.home / "dotfiles"
     real.mkdir(exist_ok=True)
     if kind == "symlink":
         folder.symlink_to(real)
     real.chmod(0o775)
-    assert "unsafe type, owner or permissions" in world.prepare().stderr
-    result = world.codex(world.checkout)
-    assert result.returncode == 0, result.stderr
+    for result in (world.prepare(), world.codex(world.checkout)):
+        assert result.returncode == 2 and "unsafe type, owner or permissions" in result.stderr
 
 
 def test_prepare_refuses_a_repository_too_slow_to_launch(world, tmp_path):

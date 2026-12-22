@@ -5,8 +5,10 @@ import os
 import select
 import subprocess
 import sys
+import time
 from pathlib import Path
 
+DEADLINE = time.monotonic() + 15  # hooks.json registers 20 seconds, and Codex lets a killed hook's call proceed
 READ_ONLY = {
     "adr-drift-detector", "architect", "debugger", "dependency-auditor",
     "goal-condition-evaluator", "investigator", "orchestration-planner",
@@ -47,15 +49,39 @@ def guidance(status, raw, cwd):
                        env=dict(os.environ, AE_ADAPTER="codex"))
 
 
-def check_tool(event, raw, status, helpers):
-    # Isolated Python excludes the script directory. Load only this snapshot's sibling hooks.
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+def read_status(helpers, cwd, timeout):
+    if not isinstance(cwd, str) or not Path(cwd).is_absolute():
+        raise ValueError("expected an absolute hook cwd")
+    try:
+        # A leftover child that inherits this hook's stderr would keep Codex waiting until it kills the hook.
+        result = subprocess.run([helpers / "ds-status", "--codex", "--json"], cwd=cwd,
+                                capture_output=True, check=True, timeout=timeout)
+    except subprocess.SubprocessError as exc:
+        sys.stderr.write((exc.stderr or b"").decode(errors="replace"))
+        raise
+    status = json.loads(result.stdout)
+    if not isinstance(status["active"], bool):
+        raise ValueError("unresolved activation")
+    return status
+
+
+def check_patch(event):
+    import write_guard
+    if write_guard.is_cross_repo_role(event.get("agent_type")):
+        write_guard.check_cross_repo(event, DEADLINE)
+        return
+    helpers = installation()
+    status = read_status(helpers, event["cwd"], DEADLINE - time.monotonic())
+    # A child chooses the event folder of a shell patch, but not the chat's folder.
+    if (not status["active"] and ("agent_id" in event or "agent_type" in event)
+            and event.get("workspace_cwd") is not None):
+        status = read_status(helpers, event["workspace_cwd"], DEADLINE - time.monotonic())
+    write_guard.check(event, status, READ_ONLY, PROJECT_CAPTURE, DEADLINE)
+
+
+def check_launch(event, raw, status, helpers):
     name = event["tool_name"]
     phase = event["hook_event_name"]
-    if name == "apply_patch" and phase == "PreToolUse":
-        import write_guard
-        write_guard.check(event, status, helpers, READ_ONLY, PROJECT_CAPTURE)
-        return
     if name not in ("spawn_agent", "collaborationspawn_agent", "Agent"):
         raise ValueError("unsupported worker tool")
     if phase == "PreToolUse":
@@ -68,9 +94,10 @@ def check_tool(event, raw, status, helpers):
         raise ValueError("unsupported worker event")
     role = event["tool_input"].get("agent_type")
     if role not in READ_ONLY and role not in PROJECT_CAPTURE:
+        left = DEADLINE - time.monotonic()
         try:
-            result = subprocess.run([helpers / "ds-codex-dispatch", operation], cwd=event["cwd"], input=raw,
-                                    stdout=subprocess.DEVNULL, timeout=10)
+            result = subprocess.run([helpers / "ds-codex-dispatch", operation, str(left)], cwd=event["cwd"],
+                                    input=raw, stdout=subprocess.DEVNULL, timeout=left)
         except subprocess.TimeoutExpired:
             raise ValueError(f"ds-codex-dispatch {operation} timed out") from None
         if result.returncode:
@@ -83,6 +110,11 @@ def main():
         raw = sys.stdin.buffer.read()
         event = json.loads(raw)
         cwd = event["cwd"]
+        # Isolated Python excludes the script directory. Load only this snapshot's sibling hooks.
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        if event["tool_name"] == "apply_patch" and event["hook_event_name"] == "PreToolUse":
+            check_patch(event)
+            return
     else:
         # Keep the shared prompt filter's bounded, unknown-prompt behavior.
         raw = os.read(0, 65536) if select.select([sys.stdin], [], [], 1)[0] else b""
@@ -91,18 +123,12 @@ def main():
         except (ValueError, UnicodeError):
             event = {}
         cwd = event.get("cwd", os.getcwd()) if isinstance(event, dict) else os.getcwd()
-    if not isinstance(cwd, str) or not Path(cwd).is_absolute():
-        raise ValueError("expected an absolute hook cwd")
     helpers = installation()
-    result = subprocess.run([helpers / "ds-status", "--codex", "--json"], cwd=cwd,
-                            stdout=subprocess.PIPE, check=True, timeout=5)
-    status = json.loads(result.stdout)
-    if status["active"] is False:
+    status = read_status(helpers, cwd, DEADLINE - time.monotonic() if tool else 5)
+    if not status["active"]:
         return
-    if status["active"] is not True:
-        raise ValueError("unresolved activation")
     if tool:
-        check_tool(event, raw, status, helpers)
+        check_launch(event, raw, status, helpers)
     else:
         guidance(status, raw, cwd)
 

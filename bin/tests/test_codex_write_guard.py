@@ -14,7 +14,7 @@ GUARD = runpy.run_path(str(DISPATCH.parents[1] / ".codex/hooks/write_guard.py"))
 def patch(root, body, **fields):
     data = dict(cwd=str(root), tool_name="apply_patch", hook_event_name="PreToolUse",
                 tool_input={"command": f"*** Begin Patch\n{body}\n*** End Patch\n"}, **fields)
-    GUARD["check"](data, dict(active=True, project_dir=str(root)), DISPATCH.parent, {"skeptic"}, GUARD["CAPTURE_PATHS"])
+    GUARD["check"](data, dict(active=True, project_dir=str(root)), {"skeptic"}, GUARD["CAPTURE_PATHS"])
 
 
 def test_conductor(ready):

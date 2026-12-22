@@ -20,6 +20,7 @@ def git(cwd, *args):
 def project(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("CODEX_THREAD_ID", "fixture")
     for key in ("AGENTIC_CONFIG_DIR", "CODEX_HOME", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
         monkeypatch.delenv(key, raising=False)
     repo = tmp_path / "conductor"
@@ -60,6 +61,10 @@ def event(project, reservation, role="engineer"):
                 tool_input=dict(agent_type=role, message=reservation["message_prefix"] + "\nImplement"))
 
 
+def store(project):
+    return project.parent / ".agentic/workers/reservations.sqlite3"
+
+
 def denied(result, reason):
     assert result.returncode == 2 and reason in result.stderr, result
 
@@ -70,7 +75,7 @@ def test_baselines(project):
     denied(prepare(project), "missing origin")
     git(project, "remote", "add", "origin", str(project.parent / "missing"))
     denied(prepare(project), "fetch failed")
-    assert not (project / ".git/dinostack-workers.sqlite3").exists()
+    assert not store(project).exists()
 
 
 def test_deleted_remote_base_even_with_cached_ref(ready):
@@ -131,7 +136,7 @@ def test_missing_scope_and_architecture_approval_before_mutation(ready):
         denied(prepare(ready, risk="Elevated", evidence=evidence), "approval_ref")
     denied(prepare(ready, risk="Elevated", evidence=[*evidence, "--single-review"]), "full Elevated")
     assert not git(ready, "for-each-ref", "refs/remotes/origin")
-    assert not (ready / ".git/dinostack-workers.sqlite3").exists()
+    assert not store(ready).exists()
 
 
 @pytest.mark.parametrize("correction", ["none-applicable", "memory-verified", "inbox-verified"])
@@ -159,7 +164,7 @@ def test_reviewed_scope_bound_without_storing_text(ready, correction):
         denied(run(ready, "claim-worker", event=payload), "review evidence changed")
     review.write_text(json.dumps(approval, sort_keys=True, indent=2))
     assert run(ready, "claim-worker", event=payload).returncode == 0
-    db = (ready / ".git/dinostack-workers.sqlite3").read_bytes()
+    db = store(ready).read_bytes()
     for secret in (b"Private target outcome", b"Private criterion", b"ticket:accepted-work", b"operator:private-decision"):
         assert secret not in db
 
@@ -299,8 +304,8 @@ def named_event(project, reservation, role="engineer", **fields):
 
 
 def stored(project, token):
-    with sqlite3.connect(project / ".git/dinostack-workers.sqlite3") as db:
-        return json.loads(db.execute("SELECT record FROM workers WHERE token=?", (token,)).fetchone()[0])
+    with sqlite3.connect(store(project)) as db:
+        return db.execute("SELECT state, agent FROM reservations WHERE token=?", (token,)).fetchone()
 
 
 def test_named_launch_claims_and_binds_without_reading_message(ready):
@@ -317,7 +322,7 @@ def test_named_launch_claims_and_binds_without_reading_message(ready):
                 tool_response=json.dumps({"task_name": path}))
     result = run(ready, "bind-worker", event=post)
     assert result.returncode == 0, result.stderr
-    assert stored(ready, reservation["dispatch_id"])["agent"] == "child"
+    assert stored(ready, reservation["dispatch_id"]) == ("bound", "child")
 
 
 def test_named_launch_has_no_message_fallback(ready):
@@ -334,8 +339,8 @@ def test_named_carrier_selects_only_its_reservation(ready):
     second = json.loads(prepare(ready, "two").stdout)
     mixed = named_event(ready, first, message=second["message_prefix"] + "\nImplement")
     assert run(ready, "claim-worker", event=mixed).returncode == 0
-    assert stored(ready, first["dispatch_id"]).get("session") == "fixture"
-    assert "session" not in stored(ready, second["dispatch_id"])
+    assert stored(ready, first["dispatch_id"]) == ("claimed", None)
+    assert stored(ready, second["dispatch_id"]) == ("prepared", None)
     assert run(ready, "claim-worker", event=event(ready, second)).returncode == 0
 
 
