@@ -471,11 +471,26 @@ def test_git_overrides_do_not_redirect_the_checks(world):
     assert world.write(world.b / "x", env=override)
 
 
+def test_prepare_refuses_a_target_inside_the_launching_repository(tmp_path):
+    home = tmp_path.resolve() / "home"
+    home.mkdir()
+    world = World(home, home / "a/b")
+    (world.a / "sub").mkdir()
+    link = home / "link"
+    link.symlink_to(world.b)
+    for cwd in (world.a, world.a / "sub", world.own):
+        refused = world.prepare(cwd=cwd, target=link, checkout=link / ".agentic/worktrees/one")
+        assert refused.returncode == 2 and "inside the repository this chat runs in" in refused.stderr, (cwd, refused)
+    assert "inside the repository" in world.prepare(cwd=home, CLAUDE_PROJECT_DIR=str(world.own)).stderr
+    assert not (home / ".agentic/workers").exists()
+    assert world.reserve("--harness", "gemini")["enforced"] is False
+
+
 def test_target_nested_inside_the_chat_repository(tmp_path):
     home = tmp_path.resolve() / "home"
     home.mkdir()
     world = World(home, home / "a/b")
-    reservation = world.reserve()
+    reservation = world.reserve(cwd=home)
     target = world.checkout / "AGENTS.md"
 
     def read(path, **fields):

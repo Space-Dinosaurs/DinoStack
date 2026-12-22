@@ -565,6 +565,17 @@ def _check_claude_install(profile: Path) -> None:
                 raise Refused(f"the installed DinoStack hooks do not enforce worker reservations; {installer}")
 
 
+def _check_claude_layout(project: Path) -> None:
+    """Claude Code's own isolation check blocks a worker's edits anywhere else inside the launching repository."""
+    for folder in filter(None, (os.getcwd(), os.environ.get("CLAUDE_PROJECT_DIR"))):
+        if git_output(Path(folder), "rev-parse", "--git-dir").returncode:
+            continue
+        main = _worktrees(Path(folder))[0][0]
+        if not _inside(str(main), str(project)) and _inside(str(project), str(main)):
+            raise Refused(f"{project} is inside the repository this chat runs in ({main}); Claude Code blocks a worker's "
+                          "edits there. Launch from a chat in another folder, or move the target repository")
+
+
 def _codex_reserved(common: Path, checkout: str) -> bool:
     """Whether the per-repository store of bin/ds-codex-dispatch holds an overlapping checkout."""
     path = common / "dinostack-workers.sqlite3"
@@ -612,6 +623,8 @@ def prepare(args: dict, launcher: dict) -> dict:
     project = resolve_project(str(_worktrees(checkout)[0][0]))
     if Path(args["target_repo"]).resolve() != project:
         raise Refused("--target-repo is not the main worktree of the checkout's repository")
+    if harness == "claude":
+        _check_claude_layout(project)
     if _status(project, harness)["active"] is not True:
         raise Refused(f"DinoStack is not active in {project}")
     record = dict(args, launcher=launcher, target_repo=str(project))

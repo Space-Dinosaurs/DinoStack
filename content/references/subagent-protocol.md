@@ -479,7 +479,9 @@ ds-worker prepare --checkout <B>/.agentic/worktrees/<task> --role cross-repo-eng
 - NotebookEdit and MCP tools used by other callers are not checked. A project that defines its own `cross-repo-engineer` agent can give it tools that are not checked.
 - A resumed worker's shell can start in A's main checkout. Its file tools keep the same limit.
 - File tools are refused while B's worktree is mid-rebase, inside its submodules, and for symlinked or hardlinked files.
-- A chat opened before the DinoStack update cannot use this. Open a new chat.
+- On Claude Code, the target repository cannot be inside the launching repository's folder: Claude Code's own isolation check blocks the worker's edits and Git commands there. `prepare` refuses this layout when it runs from the launching repository.
+- If Claude Code does not know the `cross-repo-engineer` type, open a new chat.
+- If the isolation hook is registered twice with different commands, such as in a profile and a project, the second run refuses the launch. Keep one registration, then release and prepare again.
 - A reservation has no time limit. It holds the worktree until it is released.
 
 **Retirement condition:** remove this section, `ds-worker`, the agent and the library once the harnesses offer isolated launches into another repository with write limits.
