@@ -176,7 +176,9 @@ installed separately:
   started during an `open` in the ending agent's own transcript (within 2 s
   of that command's run, which is capped at the Bash tool's 600 s limit when
   the command never returned), and SIGTERMs only an orphaned Chrome on a
-  temporary agent-browser or Playwright profile. The operator's own Chrome is
+  temporary agent-browser or Playwright profile, or an orphaned headless
+  process on a temporary profile whose name starts with an entry in the
+  project's `browser_profile_markers`. The operator's own Chrome is
   never matched. Another agent's browser can be closed only if that agent
   started a daemon under the same session name inside such a window - in
   practice, within 600 s of an `open` whose agent was killed mid-command.

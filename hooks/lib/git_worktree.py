@@ -79,15 +79,19 @@ Upstream deps: Python 3 stdlib only (os). No imports of any other
 
 Downstream consumers: hooks/enforce-worktree-read.py (via its
                        `_load_is_git_worktree()` dynamic-import wrapper,
-                       gating the cross-boundary Read deny path) and
+                       gating the cross-boundary Read deny path),
                        hooks/enforce-worktree-write.py (same wrapper
-                       pattern, same role for Write/Edit/MultiEdit), both
+                       pattern, same role for Write/Edit/MultiEdit) and
+                       hooks/enforce-nested-worktree-spawn.py, all three
                        using is_git_worktree() only. hooks/lib/
                        enforcement_log.py's `_load_git_worktree()` dynamic-
                        import wrapper uses resolve_worktree_primary_root()
                        only, to redirect the fire-log write target, as does
                        hooks/enforce-turn-shape.py's `_load_git_worktree()`,
-                       to find the primary checkout's ds-lane run dir. Not an
+                       to find the primary checkout's ds-lane run dir,
+                       hooks/reap-agent-browsers.py, to read the primary
+                       checkout's browser_profile_markers, and
+                       bin/_telemetry.py. Not an
                        enforce-*.py hook itself and not a PreToolUse/Stop
                        entry point - not registered in
                        ~/.claude/settings.json and not subject to

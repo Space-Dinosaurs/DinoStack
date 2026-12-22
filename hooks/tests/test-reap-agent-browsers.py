@@ -37,6 +37,7 @@ SCRATCH = tempfile.mkdtemp(prefix="reaper-test-")
 os.environ["HOME"] = os.path.join(SCRATCH, "home")
 os.makedirs(os.environ["HOME"])
 os.environ.pop("AE_BROWSER_REAPER_DISABLE", None)
+os.environ.pop("CLAUDE_PROJECT_DIR", None)
 
 _spec = importlib.util.spec_from_file_location("reap_agent_browsers", HOOK_PATH)
 mod = importlib.util.module_from_spec(_spec)
@@ -209,6 +210,57 @@ ORPHAN_ROWS = {
 
 def test_select_orphans():
     assert mod.select_orphans(ORPHAN_ROWS) == [10, 40], mod.select_orphans(ORPHAN_ROWS)
+
+
+TMP = tempfile.gettempdir()
+MARKERS = ["pv-trace-chrome-", "qa-prof"]
+
+
+def marked(profile, flags="--headless=new", ppid=1):
+    return (ppid, 60, "%s %s --user-data-dir=%s --remote-debugging-port=0" % (CHROME, flags, profile))
+
+
+PROJECT_MARKER_CASES = [
+    ("headless=new under the temp root", marked(TMP + "/pv-trace-chrome-a"), True),
+    ("bare --headless under /tmp", marked("/tmp/pv-trace-chrome-a", "--headless"), True),
+    ("7-character marker, parent gone", marked(TMP + "/qa-profX", "--headless=old", 999), True),
+    ("no --headless", marked(TMP + "/pv-trace-chrome-a", ""), False),
+    ("--headless=false", marked(TMP + "/pv-trace-chrome-a", "--headless=false"), False),
+    ("live parent", marked(TMP + "/pv-trace-chrome-a", ppid=30), False),
+    ("--type=renderer", marked(TMP + "/pv-trace-chrome-a", "--headless --type=renderer"), False),
+    ("profile outside temp", marked("/Users/x/pv-trace-chrome-a"), False),
+    (".. path escaping temp", marked("/tmp/../Users/x/pv-trace-chrome-a"), False),
+    ("relative path into temp", marked(os.path.relpath(TMP + "/pv-trace-chrome-a")), False),
+    ("marker mid-basename", marked(TMP + "/my-pv-trace-chrome-a"), False),
+]
+
+
+def test_project_markers_select_only_headless_temp_orphans():
+    wrong = []
+    for label, row, want in PROJECT_MARKER_CASES:
+        rows = {20: row, 30: (1, 60, "node launcher.mjs")}
+        got = mod.select_orphans(rows, MARKERS)
+        if got != ([20] if want else []):
+            wrong.append((label, got))
+        assert mod.select_orphans(rows) == [], label
+    assert not wrong, wrong
+
+
+def write_config(root, text):
+    os.makedirs(os.path.join(root, ".agentic"), exist_ok=True)
+    with open(os.path.join(root, ".agentic", "config.json"), "w") as f:
+        f.write(text)
+
+
+def test_empty_or_malformed_markers_select_nothing():
+    root = os.path.join(SCRATCH, "badmarkers")
+    os.makedirs(os.path.join(root, ".git"))
+    rows = {20: marked(TMP + "/pv-trace-chrome-a")}
+    for value in ([], ["", None, 7, ["pv-trace-chrome-"]], "pv-trace-chrome-", {"pv-trace-chrome-": 1}, None):
+        write_config(root, json.dumps({"browser_profile_markers": value}))
+        markers = mod.load_project_markers({"cwd": root})
+        assert markers == [], (value, markers)
+        assert mod.select_orphans(rows, markers) == [], value
 
 
 # ---------------------------------------------------------------------------
@@ -434,6 +486,32 @@ def test_no_binary_closes_nothing_and_skips_prune():
                    rows, pids, binary=None)
     assert rec.closes == [], rec.closes
     assert "mine:no-binary" in log_text() and "pruned=False" in log_text(), log_text()
+
+
+def test_project_markers_come_from_the_primary_checkout():
+    reset_home()
+    primary = os.path.join(SCRATCH, "primary")
+    worktree = os.path.join(SCRATCH, "linked")
+    admin = os.path.join(primary, ".git", "worktrees", "linked")
+    os.makedirs(admin)
+    os.makedirs(worktree)
+    with open(os.path.join(worktree, ".git"), "w") as f:
+        f.write("gitdir: %s\n" % admin)
+    write_config(primary, json.dumps({"browser_profile_markers": ["pv-trace-chrome-"]}))
+    write_config(worktree, json.dumps({"browser_profile_markers": ["other-"]}))
+    rows = {20: marked(TMP + "/pv-trace-chrome-a"), 21: marked(TMP + "/other-a")}
+    rec = run_main({"hook_event_name": "SessionEnd", "cwd": worktree}, rows)
+    assert rec.signals == [20], rec.signals
+
+
+def test_malformed_config_still_sweeps_builtin_orphans():
+    reset_home()
+    root = os.path.join(SCRATCH, "badjson")
+    os.makedirs(os.path.join(root, ".git"))
+    write_config(root, '{"browser_profile_markers": ["pv-trace-chrome-"')
+    rows = {10: ORPHAN_ROWS[10], 20: marked(TMP + "/pv-trace-chrome-a")}
+    rec = run_main({"hook_event_name": "SessionEnd", "cwd": root}, rows)
+    assert rec.signals == [10], rec.signals
 
 
 def test_empty_stdin_is_a_silent_noop():
