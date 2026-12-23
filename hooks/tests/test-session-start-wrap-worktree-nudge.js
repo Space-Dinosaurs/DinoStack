@@ -587,6 +587,8 @@ sys.exit(0)
   fs.cpSync(path.join(REPO_ROOT, 'bin', 'ds-defer'), path.join(mockRepoDir, 'bin', 'ds-defer'));
   fs.chmodSync(path.join(mockRepoDir, 'bin', 'ds-defer'), 0o755);
   fs.cpSync(path.join(REPO_ROOT, 'bin', '_lib.py'), path.join(mockRepoDir, 'bin', '_lib.py'));
+  const reader = path.join('hooks', 'lib', 'base_branch_declaration.py');
+  fs.cpSync(path.join(REPO_ROOT, reader), path.join(mockRepoDir, reader));
   const fakeHome = seedFakeHome(mockRepoDir, { repos: [] }); // file present -> gate opens
 
   // Seed a deferred-work entry so the defer_msg contributor is present and

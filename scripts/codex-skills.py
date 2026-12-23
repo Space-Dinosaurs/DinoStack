@@ -99,10 +99,10 @@ in the invoking project and do not reserve an implementation checkout.
    as a fallback. A commented marker is inert. Check `$AE_REPO_DIR/bin/ds-status --codex`.
 2. Resolve `BASE_BRANCH` with
    `$AE_REPO_DIR/bin/ds-codex-dispatch base-branch "$AE_PROJECT_DIR"`. This applies the
-   canonical precedence: the `BASE_BRANCH:` declaration in project `AGENTS.md`, outside code fences,
-   then origin's default branch, then local `develop`, then local `development`, then `main`, then
+   canonical precedence: the first `BASE_BRANCH: <branch>` in project `AGENTS.md` that ends its line
+   (backticks, a final period and a `#` comment are allowed; code blocks are ignored), then origin's default branch, then local `develop`, then local `development`, then `main`, then
    `master`. After the declaration, a branch missing on origin is skipped.
-   Declarations that name different branches are rejected. On a refusal, follow its message.
+   On a refusal, follow its message.
 3. Choose a unique branch and absolute worktree path beneath `$AE_PROJECT_DIR/.agentic/worktrees/`.
 4. For a new branch run `git worktree add "$AE_PROJECT_DIR/.agentic/worktrees/<branch>" -b "<branch>" "origin/$BASE_BRANCH"`.
    For a pre-seeded or rework ticket, use the designated branch at its fetched origin tip

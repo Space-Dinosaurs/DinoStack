@@ -21,7 +21,7 @@ Public API: prepare, claim, bind, release, worker_checkout,
 
 Upstream deps: Python 3.9+ stdlib, git, ps on OpenCode, and the DinoStack checkout's
                bin/ds-status. A hooks snapshot finds that checkout through
-               .snapshot-meta.json.
+               .snapshot-meta.json. base_branch_declaration.py beside this file.
                ~/.agentic/workers/reservations.sqlite3 (directory 0700, file 0600).
 
 Downstream consumers: bin/ds-worker, bin/ds-codex-dispatch,
@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -174,55 +175,24 @@ def valid_branch(project: Path, branch: str) -> str:
     return branch
 
 
-SETTING = re.compile(
-    r"""(?<![A-Za-z0-9$])(?<![A-Za-z0-9]_)(?P<open>_?)BASE_BRANCH(?P<label>[\s*_`"']*:[\s*_`"']*)(?P<name>[^\s`*]*)"""
-)
-LINE_START = re.compile(r"(?:.*\bDeclaration:)?(?:\W|_|[xX]\]|\d+[.)])*")
-# "`BASE_BRANCH:` names the branch" is a sentence about the setting, although the line starts with it.
-CODE_LABEL = re.compile(r"[*_]*(?:`[*_]*:|:[*_]*`)[*_]*\s+")
-DECLARATION_HELP = "write it on its own line as BASE_BRANCH: <branch>"
+MISSING_ORIGIN = "missing origin; use an approved clone with an origin remote"
 # Pruning first matters: set-head fails while the new default branch has never been fetched.
 REFRESH_ORIGIN = "run `git fetch --prune origin`, then `git remote set-head origin --auto`"
 
 
-def base_branch_declarations(text: str, on_origin: Callable[[str], bool]) -> tuple:
-    """Return the distinct declared branches, and the declaration lines whose branch cannot be read."""
-    declarations: list = []
-    unread: list = []
-    fence_character: Optional[str] = None
-    fence_length = 0
-    opening_fence = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-    for line in text.splitlines():
-        if fence_character is None:
-            fence_match = opening_fence.match(line)
-            if fence_match and not (fence_match.group(1)[0] == "`" and "`" in fence_match.group(2)):
-                fence_character = fence_match.group(1)[0]
-                fence_length = len(fence_match.group(1))
-                continue
-        else:
-            closing_fence = re.compile(
-                rf"^ {{0,3}}{re.escape(fence_character)}{{{fence_length},}}[ \t]*$"
-            )
-            if closing_fence.fullmatch(line):
-                fence_character = None
-                fence_length = 0
-            continue
-        line = re.sub(r"<!--.*?(?:-->|$)", "", line)
-        for match in SETTING.finditer(line):
-            name = match["name"].strip("\"'").rstrip(".,;:!?)|\"'")
-            if match["open"] or match["label"].endswith("_"):
-                name = name.rstrip("_")
-            name = re.sub(r"^(?:refs/heads/|(?:refs/remotes/)?origin/)", "", name)
-            readable = re.fullmatch(r"\w[\w./@+#=%-]*", name)
-            if not (readable and on_origin(name)):
-                about = CODE_LABEL.fullmatch(match["label"]) and re.match(r"\s+\w", line[match.end():])
-                if about or not LINE_START.fullmatch(line[:match.start()]):
-                    continue
-            if not readable:
-                unread.append(line.strip())
-            elif name not in declarations:
-                declarations.append(name)
-    return declarations, unread
+def _missing_base(branch: str) -> Refused:
+    return Refused(f"missing remote base origin/{branch}; correct a BASE_BRANCH line that names it, or "
+                   f"{REFRESH_ORIGIN}, and resolve the base again. In a single-branch clone, fetch the new base "
+                   "by name and add a line BASE_BRANCH: <branch> to AGENTS.md instead")
+
+
+def _declared_branch(text: str) -> Optional[str]:
+    path = Path(__file__).resolve().parent / "base_branch_declaration.py"
+    spec = importlib.util.spec_from_file_location("base_branch_declaration", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module._parse_base_branch_declaration(text)
 
 
 def resolve_base_branch(project: Path) -> str:
@@ -236,22 +206,20 @@ def resolve_base_branch(project: Path) -> str:
         try:
             target = agents.resolve(strict=True)
             if not target.is_file() or not target.is_relative_to(project.resolve()):
-                raise Refused("project AGENTS.md is not a regular file inside the project, so its base branch cannot "
-                              f"be read; replace it with one, and to declare a base branch {DECLARATION_HELP}")
-            text = target.read_text(encoding="utf-8-sig")
+                raise Refused("project AGENTS.md is not a regular file inside the project; replace it with one")
+            text = target.read_text(encoding="utf-8")
         # Python before 3.13 reports a symlink loop as RuntimeError.
         except (OSError, RuntimeError, UnicodeError) as exc:
-            raise Refused(f"cannot read project AGENTS.md: {exc}; make it readable UTF-8 text, "
-                          f"and to declare a base branch {DECLARATION_HELP}") from None
-        declarations, unread = base_branch_declarations(text, lambda name: exists(remote + name))
-        if unread:
-            raise Refused(f"cannot read the BASE_BRANCH declaration {unread[0]!r} in project AGENTS.md; "
-                          f"{DECLARATION_HELP}")
-        if len(declarations) > 1:
-            raise Refused("multiple BASE_BRANCH declarations in project AGENTS.md name different branches: "
-                          f"{', '.join(declarations)}; keep one")
-        if declarations:
-            return valid_branch(project, declarations[0])
+            raise Refused(f"cannot read project AGENTS.md: {exc}") from None
+        declared = _declared_branch(text)
+        if declared:
+            valid_branch(project, declared)
+            if not exists(remote + declared):
+                # The clone may only lack the ref, so origin decides. If it cannot answer, prepare reports why.
+                listed = git_output(project, "ls-remote", "--heads", "origin", f"refs/heads/{declared}")
+                if listed.returncode == 0 and not listed.stdout:
+                    raise _missing_base(declared)
+            return declared
 
     default = git_output(project, "symbolic-ref", "--quiet", f"{remote}HEAD").stdout.strip()
     candidates = [default[len(remote):]] if default.startswith(remote) else []
@@ -259,6 +227,8 @@ def resolve_base_branch(project: Path) -> str:
     for branch in [*candidates, "main", "master"]:
         if exists(f"{remote}{branch}"):
             return branch
+    if "origin" not in git(project, "remote").splitlines():
+        raise Refused(MISSING_ORIGIN)
     raise Refused(f"no base branch found on origin; {REFRESH_ORIGIN}, "
                   "or add a line BASE_BRANCH: <branch> to the project's AGENTS.md")
 
@@ -345,7 +315,7 @@ def verify_worker(project: Path, args: dict, harness: str, fetch: bool) -> dict:
     if git_output(project, "rev-parse", "--verify", "HEAD^{commit}").returncode:
         raise Refused("unborn or invalid HEAD; establish an approved initial commit before dispatch")
     if "origin" not in git(project, "remote").splitlines():
-        raise Refused("missing origin; use an approved clone with an origin remote")
+        raise Refused(MISSING_ORIGIN)
     base = resolve_base_branch(project)
     ticket = args["ticket_branch"]
     if ticket is not None:
@@ -363,8 +333,7 @@ def verify_worker(project: Path, args: dict, harness: str, fetch: bool) -> dict:
         for ref in refs:
             if ref not in advertised:
                 if ref == refs[0]:
-                    raise Refused(f"missing remote base origin/{base}; correct a BASE_BRANCH line that names it, or "
-                                  f"{REFRESH_ORIGIN}, and resolve the base again")
+                    raise _missing_base(base)
                 raise Refused(f"missing remote ticket branch origin/{ticket}; verify the ticket's branch name")
         expected = advertised[refs[-1]]
         if approval is not None and approval["base_commit"] != expected:

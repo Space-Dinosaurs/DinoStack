@@ -1366,12 +1366,8 @@ class CodexSkillGenerationTests(unittest.TestCase):
         for path in paths:
             with self.subTest(path=path.relative_to(self.repo)):
                 text = path.read_text(encoding="utf-8")
-                self.assertNotIn(
-                    "the first `BASE_BRANCH:` declaration",
-                    text,
-                )
-                self.assertIn("`BASE_BRANCH:` declaration in project `AGENTS.md`, outside code fences", text)
-                self.assertIn("Declarations that name different branches are rejected", text)
+                self.assertIn("the first `BASE_BRANCH: <branch>` in project `AGENTS.md` that ends its line", text)
+                self.assertIn("code blocks are ignored", text)
 
     def test_all_skill_preambles_consume_validated_runtime_bindings(self) -> None:
         for skill in sorted(SKILL_NAMES):
@@ -1599,6 +1595,8 @@ class CodexSkillGenerationTests(unittest.TestCase):
             with self.subTest(winner=name):
                 self.assertEqual(name, resolve().stdout.strip())
             execute(["git", "update-ref", "-d", f"{remote}{name}"], cwd=project)
+        self.assertIn("missing origin", resolve(expected=2).stderr)
+        execute(["git", "remote", "add", "origin", str(project / "none")], cwd=project)
         absent = resolve(expected=2)
         self.assertIn("BASE_BRANCH: <branch>", absent.stderr)
         self.assertNotRegex(absent.stderr, r"(?i)\bask\b")
@@ -1609,96 +1607,66 @@ class CodexSkillGenerationTests(unittest.TestCase):
         execute(["git", "symbolic-ref", "--delete", f"{remote}HEAD"], cwd=project)
         self.assertEqual("main", resolve().stdout.strip())
 
-    def test_base_branch_resolver_reads_declarations_and_ignores_mentions(self) -> None:
+    def test_base_branch_declaration_has_one_reader(self) -> None:
         project = Path(self.temporary.name) / "base-branch-grammar-project"
-        project.mkdir()
         execute(["git", "init", "-q", str(project)], cwd=Path(self.temporary.name))
-        execute(["git", "config", "user.email", "test@example.com"], cwd=project)
-        execute(["git", "config", "user.name", "Test"], cwd=project)
-        execute(["git", "commit", "--allow-empty", "-qm", "base"], cwd=project)
-        dispatcher = self.repo / "bin/agentic-codex-dispatch"
-
-        for label, content in (
-            ("negative-line", "No BASE_BRANCH: line exists.\n"),
-            ("negative-declaration", "A no BASE_BRANCH: declaration means ask.\n"),
-            ("label-in-code", "- `BASE_BRANCH:` names the integration branch.\n"),
-            ("label-in-code-before-colon", "- `BASE_BRANCH`: the integration branch.\n"),
-            ("commented-out", "<!-- BASE_BRANCH: develop -->\n"),
-            ("fenced", "```text\nBASE_BRANCH: fenced-example\n```\n"),
-            (
-                "trailing-text-does-not-close",
-                "```text\n```still-fenced\nBASE_BRANCH: still-fenced\n```\n",
-            ),
-        ):
-            with self.subTest(ignored=label):
-                (project / "AGENTS.md").write_text(content, encoding="utf-8")
-                result = execute(
-                    [sys.executable, str(dispatcher), "base-branch", str(project.resolve())],
-                    cwd=self.repo,
-                    expected=2,
-                )
-                self.assertIn("no base branch found", result.stderr)
-
-        # A base that would resolve, so a missed declaration cannot fall through unnoticed.
-        for name in ("main", "develop"):
-            execute(["git", "update-ref", f"refs/remotes/origin/{name}", "HEAD"], cwd=project)
+        origin = Path(self.temporary.name) / "origin"
+        execute(["git", "init", "-q", "--bare", str(origin)], cwd=Path(self.temporary.name))
+        identity = ["-c", "user.email=test@example.com", "-c", "user.name=Test"]
+        execute(["git", *identity, "commit", "--allow-empty", "-qm", "base"], cwd=project)
+        execute(["git", "remote", "add", "origin", str(origin)], cwd=project)
+        execute(["git", "push", "-q", "origin", "HEAD:main", "HEAD:develop"], cwd=project)
+        agents = project / "AGENTS.md"
 
         def resolve(expected: int = 0) -> subprocess.CompletedProcess[str]:
             return execute(
-                [sys.executable, str(dispatcher), "base-branch", str(project.resolve())],
+                [sys.executable, str(self.repo / "bin/ds-codex-dispatch"), "base-branch", str(project.resolve())],
                 cwd=self.repo,
                 expected=expected,
             )
 
-        for content in (
-            "BASE_BRANCH:\n",
-            "BASE_BRANCH: # to be decided\n",
-            "- **BASE_BRANCH:** [develop](https://example.org)\n",
-            "BASE_BRANCH: develop\nBASE_BRANCH:\n",
-        ):
-            with self.subTest(unreadable=content):
-                (project / "AGENTS.md").write_text(content, encoding="utf-8")
-                self.assertIn("write it on its own line as BASE_BRANCH: <branch>", resolve(expected=2).stderr)
+        def shared() -> str:
+            code = "import sys, _lib; print(_lib.resolve_base_branch(sys.argv[1], None)[0])"
+            return execute(
+                [sys.executable, "-c", code, str(project)],
+                cwd=self.repo,
+                env={**os.environ, "PYTHONPATH": str(self.repo / "bin")},
+            ).stdout.strip()
 
         for content, expected in (
-            ("BASE_BRANCH: main\n", "main"),
-            ("- BASE_BRANCH: release/integration\n", "release/integration"),
-            ("Declaration: BASE_BRANCH: current\n", "current"),
-            ("    ```text\nBASE_BRANCH: visible\n    ```\n", "visible"),
-            ("- **Base branch:** Declaration: `BASE_BRANCH: develop`.\n", "develop"),
-            ("The integration branch is `BASE_BRANCH: develop`.\n", "develop"),
-            ("- `BASE_BRANCH`: `develop` (integration)\n", "develop"),
-            ("- `BASE_BRANCH`: `absent` (integration)\n", "absent"),
-            ("**BASE_BRANCH:** develop, for features\n", "develop"),
-            ("_BASE_BRANCH: develop_\n", "develop"),
-            ("1. [x] > BASE_BRANCH: 'origin/develop'  # integration\n", "develop"),
-            ("| BASE_BRANCH: develop | <!-- was BASE_BRANCH: main -->\n", "develop"),
-            ("\ufeffBASE_BRANCH: develop\n", "develop"),
-            ("BASE_BRANCH: develop\nDeclaration: `BASE_BRANCH: develop`.\n", "develop"),
-            ("BASE_BRANCH: develop\nWrite `BASE_BRANCH: <branch>` or BASE_BRANCH: absent.\n", "develop"),
+            ("BASE_BRANCH: develop  # integration\n", "develop"),
+            ("Declaration: `BASE_BRANCH: develop`.\n", "develop"),
+            ("BASE_BRANCH: develop\nBASE_BRANCH: main\n", "develop"),
+            ("```text\nBASE_BRANCH: develop\n```\n", "main"),
+            ("The `BASE_BRANCH:` line names the branch.\n", "main"),
         ):
-            with self.subTest(accepted=content):
-                (project / "AGENTS.md").write_text(content, encoding="utf-8")
+            with self.subTest(content=content):
+                agents.write_text(content, encoding="utf-8")
                 self.assertEqual(expected, resolve().stdout.strip())
+                self.assertEqual(f"origin/{expected}", shared())
 
-        (project / "AGENTS.md").write_text(
-            "BASE_BRANCH: main\nPull requests go to `BASE_BRANCH: develop`.\n",
-            encoding="utf-8",
-        )
-        self.assertIn("name different branches: main, develop", resolve(expected=2).stderr)
+        agents.write_text("BASE_BRANCH: devlop\n", encoding="utf-8")
+        self.assertIn("missing remote base origin/devlop", resolve(expected=2).stderr)
+        self.assertEqual("None", shared())
 
+        execute(["git", "update-ref", "-d", "refs/remotes/origin/develop"], cwd=project)
+        (project / "CLAUDE.md").write_text("BASE_BRANCH: develop\n", encoding="utf-8")
         outside = Path(self.temporary.name) / "outside.md"
-        for target in (project / "CLAUDE.md", outside):
-            target.write_text("BASE_BRANCH: develop\n", encoding="utf-8")
+        outside.write_text("BASE_BRANCH: develop\n", encoding="utf-8")
         for target, expected in (("CLAUDE.md", 0), (str(outside), 2), ("missing.md", 2), ("AGENTS.md", 2)):
             with self.subTest(link=target):
-                (project / "AGENTS.md").unlink()
-                (project / "AGENTS.md").symlink_to(target)
+                agents.unlink()
+                agents.symlink_to(target)
                 result = resolve(expected=expected)
-                if expected:
-                    self.assertIn("write it on its own line as BASE_BRANCH: <branch>", result.stderr)
-                else:
-                    self.assertEqual("develop", result.stdout.strip())
+                self.assertEqual("" if expected else "develop", result.stdout.strip())
+
+        reader = self.repo / "hooks/lib/base_branch_declaration.py"
+        with reader.open("a", encoding="utf-8") as stream:
+            stream.write("\n\ndef _parse_base_branch_declaration(text):\n    return 'main'\n")
+        agents.unlink()
+        agents.write_text("BASE_BRANCH: develop\n", encoding="utf-8")
+        self.assertEqual("main", resolve().stdout.strip())
+        self.assertEqual("origin/main", shared())
 
     def test_dispatch_rejects_escaping_and_wrong_type_descriptors(self) -> None:
         dispatcher = self.repo / "bin/agentic-codex-dispatch"
