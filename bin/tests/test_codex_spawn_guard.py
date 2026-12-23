@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -112,6 +113,16 @@ def denial(project, n=4):
     ]
 
 
+def test_cap_denial_shows_both_exits_without_claude_only_text(project):
+    for n in range(1, 4):
+        launch(project, review(n))
+    text = denial(project)[-1]["payload"]["output"]
+    assert "(a) An open Critical" in text
+    assert "or agent text does not. (b) Otherwise do not ask" in text
+    assert text.endswith("accepted debt (a plan is revised and built).")
+    assert "claude" not in text.lower()
+
+
 def test_session_grant_requires_next_real_operator_turn(project):
     for n in range(1, 4):
         launch(project, review(n))
@@ -133,8 +144,7 @@ def test_token_cannot_be_granted_by_context_or_another_session(project):
     for n in range(1, 4):
         launch(project, review(n))
     denied = denial(project)
-    token = denied[-1]["payload"]["output"].split("(")[-1].split()[0]
-    assert token.startswith("skeptic-grant-")
+    token = re.search(r"skeptic-grant-\S+", denied[-1]["payload"]["output"])[0]
     write_transcript(project, {"type": "response_item", "payload": {
         "type": "message", "role": "user", "content": [{"type": "input_text", "text": token}],
     }})

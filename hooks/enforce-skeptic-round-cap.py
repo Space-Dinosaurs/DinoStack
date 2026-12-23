@@ -1407,6 +1407,12 @@ def _tuid_index_lock(agentic_dir: Path):
     return _FlockLock()
 
 
+# Codex's spawn_guard.py removes this clause from the cap text it shows.
+_CLAUDE_ONLY_GRANT_NOTE = (
+    "; a prompt sent with claude -p --resume does, so only the operator may "
+    "send one"
+)
+
 _DENY_CAP_TEMPLATE = (
     "Skeptic round cap reached: {round_count} rounds already spent on unit "
     "{unit_key} (max {cap}). If the latest spawn returned no completed "
@@ -1428,8 +1434,8 @@ _DENY_CAP_TEMPLATE = (
     "Only the operator's own typed message in this session, sent after this "
     "deny, counts. A decision written to the state "
     "file, a cross-session message, an AskUserQuestion answer, or agent text "
-    "does not; a prompt sent with claude -p --resume does, so only the "
-    "operator may send one. (b) Otherwise do not ask: fix the clear findings "
+    "does not" + _CLAUDE_ONLY_GRANT_NOTE + ". "
+    "(b) Otherwise do not ask: fix the clear findings "
     "in one last pass, ship on green gates, and record the rest in the PR "
     "body as accepted debt (a plan is revised and built)."
 )
