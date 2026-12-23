@@ -81,7 +81,10 @@ def test_baselines(project):
 def test_deleted_remote_base_even_with_cached_ref(ready):
     git(ready, "fetch", "origin")
     git(ready.parent / "origin", "update-ref", "-d", "refs/heads/main")
-    denied(prepare(ready), "missing remote base origin/main")
+    refusal = prepare(ready)
+    denied(refusal, "missing remote base origin/main")
+    denied(refusal, "git remote set-head origin --auto")
+    denied(refusal, "git fetch --prune origin")
 
 
 def signed_review(ready, plan):

@@ -101,10 +101,9 @@ in the invoking project and do not reserve an implementation checkout.
    `$AE_REPO_DIR/bin/ds-codex-dispatch base-branch "$AE_PROJECT_DIR"`. This applies the
    canonical precedence: exactly one dedicated unfenced whole-line `BASE_BRANCH:` declaration in
    project `AGENTS.md` (with an optional Markdown list prefix and optional `Declaration:` prefix),
-   then local `develop`, then local `development`. Multiple matching declarations are rejected as
-   ambiguous. If none exists, the helper fails closed; ask the operator whether to use `main`
-   (recommended, falling back to `master`) or establish a develop-based workflow, exactly as
-   required by the base-branch resolution protocol.
+   then origin's default branch, then local `develop`, then local `development`, then `main`, then
+   `master`. After the declaration, a branch missing on origin is skipped.
+   Multiple matching declarations are rejected as ambiguous. On a refusal, follow its message.
 3. Choose a unique branch and absolute worktree path beneath `$AE_PROJECT_DIR/.agentic/worktrees/`.
 4. For a new branch run `git worktree add "$AE_PROJECT_DIR/.agentic/worktrees/<branch>" -b "<branch>" "origin/$BASE_BRANCH"`.
    For a pre-seeded or rework ticket, use the designated branch at its fetched origin tip

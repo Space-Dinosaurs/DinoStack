@@ -174,13 +174,25 @@ def valid_branch(project: Path, branch: str) -> str:
     return branch
 
 
-def base_branch_declarations(text: str) -> list:
+# Reads the same value forms as bin/_lib.py's _BASE_BRANCH_DECL_RE. A hooks snapshot does not carry that file.
+_DECLARED = (r"""`?BASE_BRANCH:\s*(?P<quote>[`"']?)(?:refs/heads/|origin/)?(?P<value>[^\s`"']+?)(?P=quote)`?"""
+             r"""\s*\.?(?:\s+(?:#|//).*)?\s*$""")
+DECLARATION = re.compile(r"^\s*(?:[-*+]\s+)?(?:.*\bDeclaration:[\s*_]*)?" + _DECLARED)
+# A line that starts with the setting, or puts it after another label. A code span holding only the
+# setting's name, followed by several words, is a sentence about it.
+UNREAD_DECLARATION = re.compile(
+    r"""^(?!\s*<!--)(?:[^:]*:[\s*_]*""" + _DECLARED + r"""|[\s>#*+_`"'|\d.)\[\]-]*(?:Declaration:[\s*_`"']*)?"""
+    r"""BASE_BRANCH(?!(?:`[*_]*:|:[*_]*`)[*_]*\s+\S+\s+[^\s#/])[\s*_`"']*:)"""
+)
+DECLARATION_HELP = "write it on its own line as BASE_BRANCH: <branch>"
+
+
+def base_branch_declarations(text: str) -> tuple:
+    """Return the declared branches, and the lines that look like a declaration but cannot be read."""
     declarations: list = []
+    unread: list = []
     fence_character: Optional[str] = None
     fence_length = 0
-    declaration = re.compile(
-        r"^\s*(?:[-*+]\s+)?(?:Declaration:\s*)?BASE_BRANCH:\s*(\S+)\s*$"
-    )
     opening_fence = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
     for line in text.splitlines():
         if fence_character is None:
@@ -201,31 +213,46 @@ def base_branch_declarations(text: str) -> list:
                 fence_character = None
                 fence_length = 0
             continue
-        declaration_match = declaration.fullmatch(line)
+        declaration_match = DECLARATION.fullmatch(line)
         if declaration_match:
-            declarations.append(declaration_match.group(1))
-    return declarations
+            declarations.append(declaration_match.group("value"))
+        elif UNREAD_DECLARATION.match(line):
+            unread.append(line.strip())
+    return declarations, unread
 
 
 def resolve_base_branch(project: Path) -> str:
     agents = project / "AGENTS.md"
-    if agents.is_file() and not agents.is_symlink():
+    if os.path.lexists(agents):
+        if agents.is_symlink() or not agents.is_file():
+            raise Refused("project AGENTS.md is a symlink or not a regular file, so its base branch cannot be read; "
+                          f"replace it with a regular file, and to declare a base branch {DECLARATION_HELP}")
         try:
-            text = agents.read_text(encoding="utf-8")
+            text = agents.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeError) as exc:
-            raise Refused(f"cannot read project AGENTS.md: {exc}") from None
-        declarations = base_branch_declarations(text)
+            raise Refused(f"cannot read project AGENTS.md: {exc}; make it readable UTF-8 text, "
+                          f"and to declare a base branch {DECLARATION_HELP}") from None
+        declarations, unread = base_branch_declarations(text)
         if len(declarations) > 1:
             raise Refused("multiple BASE_BRANCH declarations in project AGENTS.md")
         if declarations:
             return valid_branch(project, declarations[0])
-    for branch in ("develop", "development"):
-        if git_output(project, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0:
+        if unread:
+            raise Refused(f"cannot read the BASE_BRANCH declaration {unread[0]!r} in project AGENTS.md; "
+                          f"{DECLARATION_HELP}")
+
+    def exists(ref: str) -> bool:
+        return git_output(project, "show-ref", "--verify", "--quiet", ref).returncode == 0
+
+    remote = "refs/remotes/origin/"
+    default = git_output(project, "symbolic-ref", "--quiet", f"{remote}HEAD").stdout.strip()
+    candidates = [default[len(remote):]] if default.startswith(remote) else []
+    candidates += [name for name in ("develop", "development") if exists(f"refs/heads/{name}")]
+    for branch in [*candidates, "main", "master"]:
+        if exists(f"{remote}{branch}"):
             return branch
-    raise Refused(
-        "no BASE_BRANCH declaration or local develop/development branch; "
-        "ask whether to use main (falling back to master) or establish a develop-based workflow"
-    )
+    raise Refused("no base branch found on origin; run git fetch origin, "
+                  "or add a line BASE_BRANCH: <branch> to the project's AGENTS.md")
 
 
 def _source_root() -> Path:
@@ -328,7 +355,9 @@ def verify_worker(project: Path, args: dict, harness: str, fetch: bool) -> dict:
         for ref in refs:
             if ref not in advertised:
                 if ref == refs[0]:
-                    raise Refused(f"missing remote base origin/{base}; verify the project's BASE_BRANCH and origin")
+                    raise Refused(f"missing remote base origin/{base}; correct a BASE_BRANCH line that names it, or run "
+                                  "`git remote set-head origin --auto`, then `git fetch --prune origin`, "
+                                  "and resolve the base again")
                 raise Refused(f"missing remote ticket branch origin/{ticket}; verify the ticket's branch name")
         expected = advertised[refs[-1]]
         if approval is not None and approval["base_commit"] != expected:
