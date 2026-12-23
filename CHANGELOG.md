@@ -3,12 +3,29 @@
 
 # Changelog
 
+## 2026-12-23
+
+### Fixes
+
+- **#1180** [make the cross-repository worker's instructions clear on every harness](https://github.com/Space-Dinosaurs/DinoStack/pull/1180) - tyson-solara6
+- **#1178** [give the cross-repository worker its engineer rules directly](https://github.com/Space-Dinosaurs/DinoStack/pull/1178) - tyson-solara6
+
+### Maintenance
+
+- **#1179** [catch up non-Claude harnesses](https://github.com/Space-Dinosaurs/DinoStack/pull/1179) - tyson-solara6
+
 ## 2026-12-22
 
 ### Features
 
+- **#1177** [launch one approved worker into another repository](https://github.com/Space-Dinosaurs/DinoStack/pull/1177) - tyson-solara6
+- **#1176** [launch one approved worker into another repository](https://github.com/Space-Dinosaurs/DinoStack/pull/1176) - tyson-solara6
 - **#1174** [let a project add its own profile markers to the orphan browser sweep](https://github.com/Space-Dinosaurs/DinoStack/pull/1174) - tyson-solara6
 - **#1173** [ds-heavy runs full suites and builds one at a time per machine](https://github.com/Space-Dinosaurs/DinoStack/pull/1173) - tyson-solara6
+
+### Maintenance
+
+- **#1175** [bump postcss-selector-parser from 7.1.6 to 7.2.1 in /scripts](https://github.com/Space-Dinosaurs/DinoStack/pull/1175) - tyson-solara6
 
 ## 2026-12-21
 
@@ -2504,28 +2521,3 @@
 ### Documentation
 
 - **#55** [add Other Adapters appendix](https://github.com/Space-Dinosaurs/DinoStack/pull/55) - tyson-solara6
-
-## 2026-05-02
-
-### Fixes
-
-- **#54** [correct bounded-loop infographic flow to 1->2->3->1](https://github.com/Space-Dinosaurs/DinoStack/pull/54) - tyson-solara6
-
-## 2026-05-01
-
-### Features
-
-- **#52** [align methodology with parallel-by-default philosophy](https://github.com/Space-Dinosaurs/DinoStack/pull/52) - tyson-solara6
-- **#49** [inject corpus-level dimension signal into editor brief](https://github.com/Space-Dinosaurs/DinoStack/pull/49) - tyson-solara6
-
-### Fixes
-
-- **#50** [replace lock auto-removal with wait-and-retry semantics](https://github.com/Space-Dinosaurs/DinoStack/pull/50) - tyson-solara6
-
-### Documentation
-
-- **#53** [regenerate infographics with full label fidelity](https://github.com/Space-Dinosaurs/DinoStack/pull/53) - tyson-solara6
-
-### Maintenance
-
-- **#51** [formalize conductor-vs-subagent worktree mental model](https://github.com/Space-Dinosaurs/DinoStack/pull/51) - tyson-solara6
