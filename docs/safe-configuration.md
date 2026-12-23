@@ -96,8 +96,8 @@ installed separately:
 - [`enforce-no-abdication.py`](../hooks/enforce-no-abdication.py) - Stop hook;
   detects four shapes in the final assistant message - a permission-seeking interrogative,
   a surface-and-proceed default announced and then not acted on, a prose co-equal
-  ballot in an `## Operator decisions` block, or a recommended item there without a
-  `[stop: <label>]` tag - and blocks the stop, injecting a
+  ballot in an `## Operator decisions` block, or an item there without a
+  `[stop: <label> - <reason>]` tag - and blocks the stop, injecting a
   directive; requires `abdication_guard_enabled: true` in `.agentic/config.json`
   (absent/malformed config = guard does not run; the shipped template and
   `/ds-init-project` set it); set to `false` to opt out once enabled;

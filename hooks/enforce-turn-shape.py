@@ -2229,9 +2229,11 @@ def _stopped_lane_wait_flag(text: str, cwd: str):
         return (
             "stale lane wait: your Waiting: line names ds-lane lane {named}, "
             "and a blocked or done lane will not progress on its own. Check "
-            "it with `ds-lane tail {first} 1`, then relay a blocked lane's "
-            "question to the operator as a decision or resume the lane, or "
-            "take a done lane's result, instead of waiting on it."
+            "it with `ds-lane tail {first} 1`. Answer a blocked lane's "
+            "question yourself and resume the lane, unless a stop condition "
+            "in content/sections/02-delegation.md holds: then relay it to "
+            "the operator as a decision. Take a done lane's result. Do not "
+            "keep waiting on it."
         ).format(named=named, first=first)
     except Exception:
         return None

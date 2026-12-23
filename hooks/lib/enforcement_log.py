@@ -116,9 +116,8 @@ Downstream consumers: all sixteen enforce-*.py PreToolUse/Stop hooks that
                        them its allow/deny ratio is unknowable and "the
                        guard never fires" is unfalsifiable. It additionally
                        keeps its own pre-existing counter file
-                       (.abdication-guard-fire-count), which has different
-                       semantics (a cumulative count + loop-guard state,
-                       not a fire log) and is completely unchanged by this
+                       (.abdication-guard-fire-count-<session_id>), which has
+                       different semantics (loop-guard state, not a fire log) and is completely unchanged by this
                        module; this module must never be repurposed to
                        touch that file.
 
