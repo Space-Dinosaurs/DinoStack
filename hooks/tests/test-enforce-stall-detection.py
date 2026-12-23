@@ -446,7 +446,7 @@ def test_must_allow(tmp_dir: str) -> int:
     # never gets exercised.
     d7 = new_case_dir(tmp_dir, "cap_reached")
     agentic_dir7 = os.path.join(d7, ".agentic")
-    counter_path7 = os.path.join(agentic_dir7, ".abdication-guard-fire-count")
+    counter_path7 = os.path.join(agentic_dir7, ".abdication-guard-fire-count-test-stall-session")
     with open(counter_path7, "w") as f:
         json.dump({"count": CONSECUTIVE_BLOCK_CAP, "last_user_msg_count": 1}, f)
     msg7 = "Proceeding with approach A unless you say otherwise."

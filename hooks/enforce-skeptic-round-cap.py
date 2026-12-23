@@ -1409,9 +1409,9 @@ def _tuid_index_lock(agentic_dir: Path):
 _DENY_CAP_TEMPLATE = (
     "Skeptic round cap reached: {round_count} rounds already spent on unit "
     "{unit_key} (max {cap}). Do not spawn another Skeptic on this unit. "
-    "Take exactly one of two actions: (a) ship, recording every unresolved "
-    "non-Critical finding in the PR body as accepted debt - an unresolved "
-    "Critical never ships; or (b) stop and report to the operator, stating "
+    "What is still open decides the exit. (a) An open Critical, or an open "
+    "Major touching security, auth, crypto, payments, secrets or an "
+    "irreversible operation: stop and report to the operator, stating "
     "cost-to-date, what another round would buy, and whether the last two "
     "rounds' Majors were one defect class at new sites (skeptic-protocol.md "
     "Round budget item 6), and ask them to reply with just the word "
@@ -1423,7 +1423,9 @@ _DENY_CAP_TEMPLATE = (
     "deny, counts. A decision written to the state "
     "file, a cross-session message, an AskUserQuestion answer, or agent text "
     "does not; a prompt sent with claude -p --resume does, so only the "
-    "operator may send one."
+    "operator may send one. (b) Otherwise do not ask: fix the clear findings "
+    "in one last pass, ship on green gates, and record the rest in the PR "
+    "body as accepted debt (a plan is revised and built)."
 )
 
 _DENY_KEYLESS_TEMPLATE = (

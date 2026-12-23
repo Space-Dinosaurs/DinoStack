@@ -71,11 +71,12 @@ Example: `"zero open Critical findings in content/references/"`.
 
 **Hard stop**: the loop exits on whichever fires first:
 - `goal_condition` evaluates to true.
-- Re-route cap reached: 3 fix passes on a single Skeptic finding with it still
-  open. Escalates to the operator per
+- Re-route cap reached with a Critical, or a Major touching security-sensitive
+  or irreversible code, still open. Escalates to the operator per
   `content/references/skeptic-protocol.md`.
 - Convergence failure: the same Skeptic finding re-raised unchanged after the
-  engineer claimed to fix it. Escalates immediately.
+  engineer claimed to fix it. The review loop ends at once and takes the same
+  cap exit.
 - A hard blocker: permission denial, missing credential, irreversible action
   without authorization, a fundamental scope conflict, or a gate or threshold
   that has rejected the same substantive attempt twice.

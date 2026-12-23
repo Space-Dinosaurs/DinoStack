@@ -409,12 +409,12 @@ fi
 # Reddening mutations: delete either phrase; reword either one; or move them
 # onto separate bullets. Any of the three drops the same-line match to 0.
 # ---------------------------------------------------------------------------
-SHIP_PIN="$(grep -F 'this ship decision at cap is the explicit approval' "$FILE" \
+SHIP_PIN="$(grep -F 'mark the rest `deferred` (Step 2'\''s approval)' "$FILE" \
   | grep -cF 'take the clean-exit branch above' || true)"
 if [ "${SHIP_PIN:-0}" -ge 1 ]; then
   _pass "ship-at-cap pin: cap_reached bullet defers on the ship decision itself and rejoins the clean exit"
 else
-  _fail "PIN FAIL: Phase 6 Step 3's cap_reached bullet must carry BOTH 'this ship decision at cap is the explicit approval' AND 'take the clean-exit branch above' on the SAME line (DS-232 r3). Ship-at-cap is expressed with existing machinery - do not reintroduce a parallel exit, a new termination_reason, or a write into the round-cap hook's state file."
+  _fail "PIN FAIL: Phase 6 Step 3's cap_reached bullet must carry BOTH 'mark the rest deferred (Step 2's approval)' AND 'take the clean-exit branch above' on the SAME line (DS-232 r3). Ship-at-cap is expressed with existing machinery - do not reintroduce a parallel exit, a new termination_reason, or a write into the round-cap hook's state file."
 fi
 
 # ---------------------------------------------------------------------------

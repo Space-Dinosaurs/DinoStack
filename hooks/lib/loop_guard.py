@@ -23,10 +23,13 @@ Purpose: Shared two-layer loop-guard machinery for AE's Python Stop hooks
                     emitted; an action whose count cannot be persisted is NOT
                     emitted (fail-open toward allow, so a block/advisory that
                     loses its loop bound never fires). The counter resets on
-                    a clean turn and on a genuine new user message (counted
-                    via count_user_messages, which filters out tool_result
+                    a clean turn and on a new turn: a genuine new user
+                    message for enforce-turn-shape.py (counted via
+                    count_user_messages, which filters out tool_result
                     lines, meta lines, and harness-injected notifications -
-                    see is_genuine_user_turn and is_harness_injected_text).
+                    see is_genuine_user_turn and is_harness_injected_text), and
+                    any turn start for enforce-no-abdication.py
+                    (count_turn_starts).
 
          Each hook parameterizes its own COUNTER_FILENAME and
          CONSECUTIVE_BLOCK_CAP so the two guards never share state; the
@@ -49,6 +52,8 @@ Public API (module-level functions, no class):
         Resets the consecutive-action count to 0, recording the current
         genuine-user-message count so the reset is not re-triggered by the
         same user turn. Best-effort (return value intentionally ignored).
+    clear_counter(cwd, counter_filename) -> None
+        Deletes the counter file; a missing file or any error is ignored.
     is_genuine_user_turn(obj) -> bool
         True only for a GENUINE human turn line in a CC transcript. See the
         function docstring for the tool_result / meta / harness-injected
@@ -56,6 +61,10 @@ Public API (module-level functions, no class):
     count_user_messages(transcript_path) -> int
         Counts genuine human turns in the transcript JSONL. Returns 0 on any
         error. Never counts tool_result or meta lines.
+    count_turn_starts(transcript_path) -> int
+        Counts genuine human turns plus non-tool_result user records with a
+        non-empty turnOrigin (notifications, scheduled fires). Returns 0 on
+        any error.
     last_genuine_user_text(transcript_path) -> str
         Returns the text of the most recent genuine human turn (reverse
         scan), or "" on any error or when none is found. Added DS-155 for
@@ -120,7 +129,7 @@ Downstream consumers: hooks/lib/cache_keepalive.py and
                        cache_keepalive's LG: starts_turn, is_ping_record,
                        GATE_NOTE, to tag ping turns for ds-eval).
                        hooks/enforce-no-abdication.py (counter filename
-                       .abdication-guard-fire-count, cap 2) and
+                       .abdication-guard-fire-count-<session_id>, cap 2) and
                        hooks/enforce-turn-shape.py (counter filename
                        .turn-shape-guard-fire-count, cap 2). Both load this
                        module lazily via a per-hook `_load_loop_guard()`
@@ -140,9 +149,11 @@ Failure modes: Fully fail-open and silent, matching every enforce-*.py
     - write_counter: any error (unwritable .agentic/, full disk, corrupt
       tmp, os.replace failure) returns False - never raises. The caller
       decides what False means (both consumers treat it as "do not emit").
+    - clear_counter: swallows any error; a stale file is superseded at the
+      next turn start.
     - reset_counter: swallows write_counter's failure (the next emit attempt
       re-reads the persisted count and re-applies the reset check).
-    - count_user_messages: any error returns 0 - never raises.
+    - count_user_messages / count_turn_starts: any error returns 0 - never raises.
     - last_genuine_user_text: any error (missing file, unparseable JSON on
       every line, no genuine turn found) returns "" - never raises.
     - read_tail_records / is_ping_ack_turn: any error returns [] / False,
@@ -300,6 +311,13 @@ def reset_counter(cwd: str, counter_filename: str, current_user_msg_count: int) 
     write_counter(cwd, counter_filename, 0, current_user_msg_count)  # return value intentionally ignored
 
 
+def clear_counter(cwd: str, counter_filename: str) -> None:
+    try:
+        os.remove(counter_path(cwd, counter_filename))
+    except Exception:
+        pass
+
+
 # ---------------------------------------------------------------------------
 # Transcript helpers
 # ---------------------------------------------------------------------------
@@ -396,13 +414,7 @@ def genuine_user_text(obj: dict):
     return _extract_genuine_user_text(obj)
 
 
-def count_user_messages(transcript_path: str) -> int:
-    """Count GENUINE human turns in the transcript. Returns 0 on error.
-
-    Counts only real human messages - NOT tool_result lines (which CC records
-    as type:"user") and NOT meta lines. See is_genuine_user_turn for the
-    rationale: counting tool_results here would break the #54360 loop backstop.
-    """
+def _count_records(transcript_path: str, predicate) -> int:
     try:
         count = 0
         with open(transcript_path, "r", encoding="utf-8", errors="replace") as f:
@@ -414,11 +426,43 @@ def count_user_messages(transcript_path: str) -> int:
                     obj = json.loads(line)
                 except Exception:
                     continue
-                if is_genuine_user_turn(obj):
+                if predicate(obj):
                     count += 1
         return count
     except Exception:
         return 0
+
+
+def _is_counted_turn_start(rec) -> bool:
+    if is_genuine_user_turn(rec):
+        return True
+    return (
+        isinstance(rec, dict)
+        and rec.get("type") == "user"
+        and bool(rec.get("turnOrigin"))
+        and not is_tool_result_record(rec)
+    )
+
+
+def count_turn_starts(transcript_path: str) -> int:
+    """Count turns however they started: a genuine human turn, or a record
+    the harness labels with a turnOrigin (e.g. a task notification).
+
+    Not starts_turn: that also accepts any unlabelled non-meta row, so an
+    interleaved <system-reminder> would raise the count on every stop and
+    the #54360 backstop would never reach its cap.
+    """
+    return _count_records(transcript_path, _is_counted_turn_start)
+
+
+def count_user_messages(transcript_path: str) -> int:
+    """Count GENUINE human turns in the transcript. Returns 0 on error.
+
+    Counts only real human messages - NOT tool_result lines (which CC records
+    as type:"user") and NOT meta lines. See is_genuine_user_turn for the
+    rationale: counting tool_results here would break the #54360 loop backstop.
+    """
+    return _count_records(transcript_path, is_genuine_user_turn)
 
 
 def last_genuine_user_text(transcript_path: str) -> str:

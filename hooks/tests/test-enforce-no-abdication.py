@@ -30,7 +30,7 @@ Test coverage:
   - Smoke: clean payload -> empty stdout
   - Prose-ballot: 2-item 'Operator decisions' block, no recommendations -> BLOCK
   - Prose-ballot: same block, every item recommended -> ALLOW
-  - Prose-ballot: single-item block -> ALLOW
+  - Prose-ballot: single unmarked, untagged item -> BLOCK (untagged check)
   - Prose-ballot: ballot saturated with negative-gate vocabulary still BLOCKs
     (the escape this check exists to close)
   - Prose-ballot: mixed block (1 recommended + 1 unrecommended item) -> ALLOW
@@ -47,9 +47,11 @@ Test coverage:
   - REGRESSION (Skeptic round 2, MAJOR 1): verbatim reviewer input (general
     surface-and-proceed phrasing, no marker, in-block) -> BLOCK; the same
     content with the block-required marker added -> ALLOW
-  - Untagged decision: a recommended item with no closed-set [stop: <label>]
-    tag -> BLOCK with the untagged reason; tagged, relayed-report and
-    unmarked-bullet shapes -> ALLOW; every content/ tag uses a valid label
+  - Untagged decision: a lone or recommended item with no closed-set
+    [stop: <label> - <reason>] tag -> BLOCK naming each faulty item; reasoned
+    hard stops, relayed-report and unmarked-bullet shapes -> ALLOW; every
+    content/ tag uses a valid label and a reason
+  - Counter per turn and per session: notification turns, two stuck sessions
 """
 
 from __future__ import annotations
@@ -68,6 +70,8 @@ HOOK_PATH = os.path.join(
 # Mirrors CONSECUTIVE_BLOCK_CAP in enforce-no-abdication.py. The hook runs as a
 # subprocess so we cannot import the constant; this is a fixed-contract value.
 CONSECUTIVE_BLOCK_CAP = 2
+# The hook's counter file for make_payload's session_id.
+COUNTER_FILE = ".abdication-guard-fire-count-test-session-001"
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -534,19 +538,19 @@ def build_prose_ballot_cases(tmp_dir: str) -> list[tuple[str, str, str, dict | N
                 "## Operator decisions\n"
                 "- Cache eviction policy: Recommendation: LRU, matches the "
                 "existing cache module. Reversible with a one-line config flip. "
-                "[stop: ratify]\n"
+                "[stop: ratify - vision.md amendment]\n"
                 "- Retry backoff: use exponential backoff (Recommended) - "
                 "matches src/http/client.ts. Reversible with a one-line revert. "
-                "[stop: ratify]\n"
+                "[stop: ratify - vision.md amendment]\n"
             ),
         ),
         "ALLOW",
         None,
     ))
 
-    # --- Single item -> ALLOW ("A single item never fires") ---
+    # --- Single unmarked item: not a ballot, but it needs a stop tag ---
     cases.append((
-        "Prose ballot: single-item Operator decisions block -> ALLOW",
+        "Prose ballot: single unmarked, untagged item -> BLOCK (untagged check)",
         make_payload(
             fresh_dir("ballot_single"),
             last_assistant_message=(
@@ -556,7 +560,7 @@ def build_prose_ballot_cases(tmp_dir: str) -> list[tuple[str, str, str, dict | N
                 "be undone. Proceeding requires your confirmation.\n"
             ),
         ),
-        "ALLOW",
+        "BLOCK",
         None,
     ))
 
@@ -597,7 +601,7 @@ def build_prose_ballot_cases(tmp_dir: str) -> list[tuple[str, str, str, dict | N
                 "One flagged item, one already resolved.\n\n"
                 "## Operator decisions\n"
                 "- Logging library: Recommendation: keep pino, matches "
-                "existing usage across the service. [stop: ambiguous]\n"
+                "existing usage across the service. [stop: operator-only - fact: which log vendor is contracted]\n"
                 "- Retention window: needs your call, no default derivable "
                 "from existing config.\n"
             ),
@@ -704,18 +708,18 @@ def build_prose_ballot_cases(tmp_dir: str) -> list[tuple[str, str, str, dict | N
             last_assistant_message=(
                 "## Operator decisions\n\n"
                 "**1. Cache eviction policy.** Recommendation: **LRU** - "
-                "matches the existing cache module. [stop: ratify]\n\n"
+                "matches the existing cache module. [stop: ratify - vision.md amendment]\n\n"
                 "**2. Retry backoff.** Recommendation: **exponential** - "
-                "matches src/http/client.ts. [stop: ratify]\n"
+                "matches src/http/client.ts. [stop: ratify - vision.md amendment]\n"
             ),
         ),
         "ALLOW",
         None,
     ))
 
-    # --- Single bold-numbered item with no recommendation -> ALLOW ---
+    # --- Single bold-numbered item with no recommendation or tag -> BLOCK ---
     cases.append((
-        "Single bold-numbered item, no recommendation -> ALLOW",
+        "Single bold-numbered item, no recommendation or tag -> BLOCK (untagged check)",
         make_payload(
             fresh_dir("bold_numbered_single"),
             last_assistant_message=(
@@ -724,7 +728,7 @@ def build_prose_ballot_cases(tmp_dir: str) -> list[tuple[str, str, str, dict | N
                 "cannot be undone. Proceeding requires your confirmation.\n"
             ),
         ),
-        "ALLOW",
+        "BLOCK",
         None,
     ))
 
@@ -735,7 +739,8 @@ def build_prose_ballot_cases(tmp_dir: str) -> list[tuple[str, str, str, dict | N
             fresh_dir("bold_numbered_single_with_fence"),
             last_assistant_message=(
                 "## Operator decisions\n\n"
-                "**1. Run this command to unblock the branch.** This is "
+                "**1. Run this command to unblock the branch.** "
+                "[stop: irreversible - rewrites the branch] This is "
                 "irreversible and cannot be undone. Run:\n\n"
                 "```\n"
                 "- this diff-style line must not be read as a bullet item\n"
@@ -781,7 +786,7 @@ def build_prose_ballot_cases(tmp_dir: str) -> list[tuple[str, str, str, dict | N
             last_assistant_message=(
                 "## Operator decisions\n\n"
                 "**1. Merge PR #516.** Recommendation: merge now; CI is "
-                "green. [stop: irreversible]\n"
+                "green. [stop: irreversible - merges to a protected branch]\n"
                 "   - the DCO check passed\n"
                 "   - the adapter-sync check passed\n"
             ),
@@ -796,9 +801,9 @@ def build_prose_ballot_cases(tmp_dir: str) -> list[tuple[str, str, str, dict | N
             fresh_dir("indented_sub_bullets_two_items"),
             last_assistant_message=(
                 "## Operator decisions\n\n"
-                "**1. Merge PR #516.** Recommendation: merge now. [stop: irreversible]\n"
+                "**1. Merge PR #516.** Recommendation: merge now. [stop: irreversible - merges to a protected branch]\n"
                 "   - CI is green\n\n"
-                "**2. Close DS-114.** Recommendation: close as done. [stop: ratify]\n"
+                "**2. Close DS-114.** Recommendation: close as done. [stop: ratify - vision.md amendment]\n"
                 "   - all acceptance criteria met\n"
             ),
         ),
@@ -933,10 +938,10 @@ def build_prose_ballot_cases(tmp_dir: str) -> list[tuple[str, str, str, dict | N
                 "## Operator decisions\n"
                 "- Recommendation: approach A - matches existing pattern "
                 "in src/foo.ts. Proceeding unless you say otherwise. "
-                "[stop: ratify]\n"
+                "[stop: ratify - vision.md amendment]\n"
                 "- Recommendation: exponential backoff - matches "
                 "src/http/client.ts. Proceeding unless you say otherwise. "
-                "[stop: ratify]\n"
+                "[stop: ratify - vision.md amendment]\n"
             ),
         ),
         "ALLOW",
@@ -960,7 +965,7 @@ def test_counter_cap(tmp_dir: str) -> int:
     agentic_dir = os.path.join(cap_dir, ".agentic")
 
     # Seed the counter at CAP - 1 (1) with no user messages yet.
-    counter_path = os.path.join(agentic_dir, ".abdication-guard-fire-count")
+    counter_path = os.path.join(agentic_dir, COUNTER_FILE)
     with open(counter_path, "w") as f:
         json.dump({"count": 1, "last_user_msg_count": 0}, f)
 
@@ -999,7 +1004,8 @@ def test_54360_loop_terminates(tmp_dir: str) -> int:
 
     Simulates: stop_hook_active NEVER flips to true across re-entries (CC bug
     #54360), AND the model runs tools while "proceeding" so the transcript
-    accumulates tool_result lines recorded as type:"user" between blocks.
+    accumulates tool_result lines recorded as type:"user" between blocks,
+    each with a non-meta <system-reminder> user row.
 
     The OLD _count_user_messages counted those tool_result lines as user turns,
     so current_user_msg_count inflated on every re-entry, the reset condition
@@ -1056,6 +1062,10 @@ def test_54360_loop_terminates(tmp_dir: str) -> int:
             ]},
         })
         transcript_lines.append({
+            "type": "user",
+            "message": {"content": "<system-reminder>context note</system-reminder>"},
+        })
+        transcript_lines.append({
             "type": "assistant",
             "message": {"content": [{"type": "text", "text": ABDICATING_MSG}]},
         })
@@ -1087,7 +1097,7 @@ def test_counter_reset_on_new_user_turn(tmp_dir: str) -> int:
     agentic_dir = os.path.join(reset_dir, ".agentic")
 
     # Seed counter at CAP with last_user_msg_count=1.
-    counter_path = os.path.join(agentic_dir, ".abdication-guard-fire-count")
+    counter_path = os.path.join(agentic_dir, COUNTER_FILE)
     with open(counter_path, "w") as f:
         json.dump({"count": 2, "last_user_msg_count": 1}, f)
 
@@ -1113,6 +1123,45 @@ def test_counter_reset_on_new_user_turn(tmp_dir: str) -> int:
         failed += 1
         print(f"         rc={rc} stdout={stdout!r}")
 
+    return failed
+
+
+def stuck_stop(cwd: str, session_id: str, transcript_path: str) -> bool:
+    """One stop with stop_hook_active lost; True when the hook blocks it."""
+    payload = json.loads(make_payload(cwd, ABDICATING_MSG, transcript_path=transcript_path))
+    payload["session_id"] = session_id
+    rc, stdout, _ = run_hook(json.dumps(payload))
+    return is_block(rc, stdout)
+
+
+def test_counter_per_turn_and_session(tmp_dir: str) -> int:
+    print("\n  [Counter per turn and per session]")
+    failed = 0
+    human = {"type": "user", "message": {"content": [{"type": "text", "text": "Do the work"}]}}
+    answer = {"type": "assistant", "message": {"content": [{"type": "text", "text": ABDICATING_MSG}]}}
+    notification = {"type": "user", "turnOrigin": "task_notification",
+                    "message": {"content": "<task-notification>done</task-notification>"}}
+
+    d = os.path.join(tmp_dir, "notification_turns")
+    os.makedirs(d, exist_ok=True)
+    make_config_file(d, enabled=True)
+    lines = [human, answer]
+    pattern = []
+    for _ in range(5):
+        lines += [notification, answer]
+        pattern.append(stuck_stop(d, "s-notify", make_transcript(d, lines)))
+    ok = pattern == [True] * 5
+    print(f"    [{'PASS' if ok else 'FAIL'}] five notification turns, no human message -> all BLOCK ({pattern})")
+    failed += not ok
+
+    d = os.path.join(tmp_dir, "two_sessions")
+    os.makedirs(d, exist_ok=True)
+    make_config_file(d, enabled=True)
+    transcript = make_transcript(d, [human, answer])
+    pattern = [stuck_stop(d, sid, transcript) for _ in range(4) for sid in ("s-a", "s-b")]
+    ok = pattern == [True] * 4 + [False] * 4
+    print(f"    [{'PASS' if ok else 'FAIL'}] two stuck sessions taking turns -> two BLOCKs each, then ALLOW ({pattern})")
+    failed += not ok
     return failed
 
 
@@ -1186,7 +1235,7 @@ def test_corrupt_counter_file(tmp_dir: str) -> int:
     os.makedirs(corrupt_dir, exist_ok=True)
     make_config_file(corrupt_dir, enabled=True)
     agentic_dir = os.path.join(corrupt_dir, ".agentic")
-    counter_path = os.path.join(agentic_dir, ".abdication-guard-fire-count")
+    counter_path = os.path.join(agentic_dir, COUNTER_FILE)
     with open(counter_path, "w") as f:
         f.write("NOT JSON {{{{")
 
@@ -1225,7 +1274,7 @@ def test_write_counter_pid_suffixed_tmp(tmp_dir: str) -> int:
     make_config_file(pid_dir, enabled=True)
     agentic_dir = os.path.join(pid_dir, ".agentic")
     os.makedirs(agentic_dir, exist_ok=True)
-    counter_path = os.path.join(agentic_dir, ".abdication-guard-fire-count")
+    counter_path = os.path.join(agentic_dir, COUNTER_FILE)
 
     # Pre-plant two "peer" staging files: the legacy fixed name (what every
     # writer shared pre-fix) and a pid-suffixed name for a pid that is
@@ -1261,7 +1310,7 @@ def test_write_counter_pid_suffixed_tmp(tmp_dir: str) -> int:
     # ANY shape (own-pid-suffixed or otherwise) once the subprocess exits.
     leftover = [
         f for f in os.listdir(agentic_dir)
-        if f.startswith(".abdication-guard-fire-count.tmp")
+        if f.startswith(COUNTER_FILE + ".tmp")
         and f not in (os.path.basename(legacy_fixed_peer_tmp), os.path.basename(peer_tmp))
     ]
     ok_no_leftover = leftover == []
@@ -1626,9 +1675,9 @@ INCIDENT_PARKED_GOAL_MSG = (
 
 
 def test_untagged_decision(tmp_dir: str) -> int:
-    """A recommended Operator decisions item must carry a [stop: <label>]
-    tag from the closed set, or the stop is blocked with the untagged
-    reason. Fixture (a) is the sanitized shape of the parked-goal incident
+    """A lone or recommended Operator decisions item must carry a
+    [stop: <label> - <reason>] tag from the closed set, or the stop is
+    blocked with the untagged reason naming it. Fixture (a) is the sanitized shape of the parked-goal incident
     turns, which passed every earlier classifier."""
     print("\n  [Untagged decision classifier]")
     failed = 0
@@ -1640,14 +1689,17 @@ def test_untagged_decision(tmp_dir: str) -> int:
     spec.loader.exec_module(mod)  # type: ignore[union-attr]
     untagged_reason = mod._UNTAGGED_DECISION_REASON
 
-    def check(label: str, msg: str, expect_untagged_block: bool) -> None:
+    no_tag = "item 1: no stop tag with a reason"
+
+    def check(label: str, msg: str, expected_faults: str | None) -> None:
         nonlocal failed
         d = os.path.join(tmp_dir, "untagged_" + str(abs(hash(label))))
         os.makedirs(d, exist_ok=True)
         make_config_file(d, enabled=True)
         rc, stdout, _ = run_hook(make_payload(d, last_assistant_message=msg))
-        if expect_untagged_block:
-            ok = get_reason(rc, stdout) == untagged_reason
+        if expected_faults:
+            reason = get_reason(rc, stdout) or ""
+            ok = expected_faults in reason and reason == untagged_reason.format(faults=expected_faults)
         else:
             ok = is_allow(rc, stdout)
         print(f"    [{'PASS' if ok else 'FAIL'}] {label}")
@@ -1656,44 +1708,70 @@ def test_untagged_decision(tmp_dir: str) -> int:
             print(f"         rc={rc} stdout={stdout[:160]!r}")
 
     check("(a) incident item, untagged -> BLOCK with the untagged reason",
-          INCIDENT_PARKED_GOAL_MSG, True)
-    check("(b) same item tagged [stop: operator-only] -> ALLOW",
-          INCIDENT_PARKED_GOAL_MSG.rstrip("\n") + " [stop: operator-only]\n", False)
-    check("(c) a label outside the closed set ([stop: later]) -> BLOCK",
-          INCIDENT_PARKED_GOAL_MSG.rstrip("\n") + " [stop: later]\n", True)
+          INCIDENT_PARKED_GOAL_MSG, no_tag)
+    check("(b) same item tagged [stop: operator-only - credential: only you hold the account] -> ALLOW",
+          INCIDENT_PARKED_GOAL_MSG.rstrip("\n") + " [stop: operator-only - credential: only you hold the account]\n", None)
+    check("(c) a label outside the closed set ([stop: later - next week]) -> BLOCK",
+          INCIDENT_PARKED_GOAL_MSG.rstrip("\n") + " [stop: later - next week]\n", no_tag)
     check(
         "(d) tagged item with an unmarked column-0 bullet below it -> ALLOW",
         "## Operator decisions\n\n"
         "- Add the deploy secret in the hosting settings (Recommended) "
-        "[stop: operator-only] - only you hold the account.\n"
+        "[stop: operator-only - credential: only you hold the account].\n"
         "- the release smoke test reads it\n",
-        False,
+        None,
     )
     check(
         "(f) untagged item with 'irreversible' and 'delete' vocabulary -> BLOCK",
         "## Operator decisions\n\n"
         "1. Delete the stale staging database; this is irreversible. "
         "Recommendation: delete it now.\n",
-        True,
+        no_tag,
     )
     check(
         "(g) relayed report bullets with their own Recommendation: inside a "
         "tagged numbered item -> ALLOW",
         "## Operator decisions\n\n"
         "1. Lane n12 is blocked on a missing API key (Recommended) "
-        "[stop: operator-only]. Its report, verbatim:\n"
+        "[stop: operator-only - credential: only you hold the account]. Its report, verbatim:\n"
         "- Status: blocked\n"
         "- Recommendation: add the key to the project env file\n",
-        False,
+        None,
     )
 
     check(
         "(h) untagged numbered item with a tagged column-0 bullet below it -> BLOCK",
         "## Operator decisions\n\n"
         "1. Start the next piece (Recommended)\n"
-        "- side note [stop: operator-only]\n",
-        True,
+        "- side note [stop: operator-only - credential: only you hold the account]\n",
+        no_tag,
     )
+
+    choices = ("button label", "log level", "file name", "test order", "cache size",
+               "icon set", "retry count", "page title")
+    check(
+        "(j) eight recommended items with bare or wrong-kind tags -> BLOCK naming all eight",
+        "## Operator decisions\n\n" + "".join(
+            f"{n}. Pick the {choice} (Recommended) "
+            + ("[stop: ratify]" if n % 2 else "[stop: operator-only - your preference]") + "\n"
+            for n, choice in enumerate(choices, 1)
+        ),
+        "; ".join(
+            f"item {n}: no stop tag with a reason" if n % 2 else
+            f"item {n}: operator-only reason names no credential, money, physical, legal or fact"
+            for n in range(1, 9)
+        ),
+    )
+    for name, tag in (
+        ("priced purchase", "[stop: operator-only - money: the annual plan costs $240]"),
+        ("legal sign-off", "[stop: operator-only - legal: counsel must approve the new terms]"),
+        ("vision.md ratification", "[stop: ratify - vision.md amendment]"),
+        ("review grant", "[stop: grant - review round]"),
+    ):
+        check(f"(k) {name} with a reasoned tag -> ALLOW",
+              f"## Operator decisions\n\n1. Approve the {name} (Recommended) {tag}\n", None)
+    check("(l) a bare [stop: ratify] -> BLOCK",
+          "## Operator decisions\n\n1. Approve the new wording (Recommended) [stop: ratify]\n", no_tag)
 
     # (i) Precedence: a turn tripping both the ballot and the untagged
     # check gets the ballot reason.
@@ -1712,13 +1790,13 @@ def test_untagged_decision(tmp_dir: str) -> int:
         failed += 1
 
     # (e) The kernel names every label, and every [stop: <x>] tag anywhere
-    # in content/ uses a label from the closed set.
+    # in content/ uses a label from the closed set and gives a reason.
     repo = os.path.join(os.path.dirname(__file__), "..", "..")
     with open(os.path.join(repo, "content", "sections", "02-delegation.md")) as f:
         kernel = f.read()
     labels = mod._STOP_LABELS
-    ok = len(labels) == 6 and all(f"`[stop: {label}]`" in kernel for label in labels)
-    print(f"    [{'PASS' if ok else 'FAIL'}] (e) 02-delegation.md names all 6 [stop: <label>] tags")
+    ok = len(labels) == 5 and all(f"`{label}` (" in kernel for label in labels)
+    print(f"    [{'PASS' if ok else 'FAIL'}] (e) 02-delegation.md names all 5 stop labels")
     if not ok:
         failed += 1
     import re as _re
@@ -1730,10 +1808,10 @@ def test_untagged_decision(tmp_dir: str) -> int:
             path = os.path.join(root, name)
             with open(path) as f:
                 for m in _re.finditer(r"\[stop:\s*([^\]]*)\]", f.read()):
-                    if m.group(1).strip().lower() not in labels and m.group(1).strip() != "<label>":
+                    if m.group(1) != "<label> - <reason>" and not mod._STOP_TAG_RE.fullmatch(m.group(0)):
                         bad.append(f"{os.path.relpath(path, repo)}: {m.group(0)}")
     ok = not bad
-    print(f"    [{'PASS' if ok else 'FAIL'}] (e) every [stop: ...] tag in content/ uses a closed-set label")
+    print(f"    [{'PASS' if ok else 'FAIL'}] (e) every [stop: ...] tag in content/ uses a closed-set label and a reason")
     if not ok:
         failed += 1
         print(f"         {bad}")
@@ -1780,6 +1858,7 @@ def main() -> None:
         total_failed += test_counter_cap(tmp_dir)
         total_failed += test_54360_loop_terminates(tmp_dir)
         total_failed += test_counter_reset_on_new_user_turn(tmp_dir)
+        total_failed += test_counter_per_turn_and_session(tmp_dir)
         total_failed += test_corrupt_counter_file(tmp_dir)
         total_failed += test_unwritable_counter_allows_stop(tmp_dir)
         total_failed += test_write_counter_pid_suffixed_tmp(tmp_dir)
@@ -1812,12 +1891,13 @@ def main() -> None:
         + 3   # counter cap: 3 assertions
         + 1   # #54360 loop-termination regression
         + 1   # counter reset
+        + 2   # counter per turn and per session
         + 1   # corrupt counter
         + 1   # unwritable counter + #54360 conjunction regression
         + 4   # reason-precedence pin
         + 5   # abdication-reason two-exit wording pin
         + 6   # six-source enumeration pin (2 constants x 3 assertions)
-        + 10  # untagged-decision classifier
+        + 16  # untagged-decision classifier
         + 2   # transcript fallback
         + 2   # cache-keepalive ping turns
         + 3   # smoke checks

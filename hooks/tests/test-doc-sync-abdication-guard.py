@@ -7,11 +7,11 @@ prose-ballot classifier fix left stale in three further published docs
 (docs/safe-configuration.md, docs/configuration-reference.md,
 docs/components.md) - the guard now blocks four shapes (permission-seeking
 interrogative, stalled surface-and-proceed, prose co-equal ballot, and a
-recommended decision item with no `[stop: <label>]` tag), and a doc that
+lone or marked decision item with no `[stop: <label> - <reason>]` tag), and a doc that
 names fewer is factually wrong about live hook behavior.
 
 Why this exists: `abdication_guard_enabled` has no code-level default - an
-absent key leaves the guard inert (see hooks/enforce-no-abdication.py:1357,
+absent key leaves the guard inert (see hooks/enforce-no-abdication.py,
 `config.get("abdication_guard_enabled") is not True`). Two of the three
 corrected files (hooks/enforce-no-abdication.py's own inline comment and
 docs/components.md's config entry) directly asserted the opposite - that
@@ -272,7 +272,7 @@ def test_docs_name_stop_tag() -> int:
     failed = 0
     for n, rel_path in enumerate(STOP_TAG_DOCS, start=17):
         ok = "[stop:" in read_file(rel_path)
-        print(f"  [{'PASS' if ok else 'FAIL'}] {n}. {rel_path} names the [stop: <label>] tag")
+        print(f"  [{'PASS' if ok else 'FAIL'}] {n}. {rel_path} names the [stop: <label> - <reason>] tag")
         if not ok:
             failed += 1
     return failed

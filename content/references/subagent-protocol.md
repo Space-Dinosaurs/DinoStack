@@ -569,7 +569,7 @@ When a Worker returns to the main agent under this protocol, the main agent expe
 
 **Sign-off is the main agent's responsibility.** The main agent spawns Skeptics and accumulates the exchange log. A Worker does not return a sign-off statement — the Skeptic provides sign-off to the main agent directly.
 
-**Re-route limit:** After the same finding is contested for 2 or more re-routes without resolution, the main agent stops and escalates that finding to the human with: the exchange log, the contested finding, and the Worker and Skeptic positions on it. Do not attempt further re-routes without human direction.
+**Re-route limit:** After the same finding is contested for 2 or more re-routes without resolution, the main agent stops re-routing it and takes the cap exit (`content/sections/05-qa-gate.md` §Re-route limits). A cap blocker goes to the human with: the exchange log, the contested finding, and the Worker and Skeptic positions on it. Do not attempt further re-routes without human direction.
 
 **Side effects:** Workers must not apply irreversible changes (file overwrites, database mutations, published state) without informing the main agent that sign-off is required before those changes are safe. Workers that must stage irreversible changes as part of their implementation must include a revert procedure in their return output.
 

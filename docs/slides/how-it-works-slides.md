@@ -435,7 +435,7 @@ The loop is a named protocol primitive - not ad-hoc re-routing. Every iteration 
 <div class="columns">
 <div class="card">
 <strong>cap_reached</strong><br/>
-The loop's fix passes ran out (3 in a Skeptic loop, 3 in a QA loop). An unresolved Critical always escalates - the cap never ships a Critical. Otherwise the conductor ships (accepted debt in the PR body) or escalates.
+The loop's fix passes ran out (3 in a Skeptic loop, 3 in a QA loop). A failed QA loop, an open Critical, or an open Major touching security-sensitive or irreversible work escalates; otherwise one last fix pass, then ship with accepted debt.
 </div>
 <div class="card">
 <strong>convergence_failure</strong><br/>

@@ -133,10 +133,10 @@ Running: skeptic on unit 3 (~4 min)
 Blocked: nothing
 
 ## Operator decisions
-1. <action> (Recommended) [stop: <label>] - <one line why>. Reply STOP to skip.
+1. <action> (Recommended) [stop: <label> - <reason>] - <one line why>.
 ```
 
-The `(Recommended)` marker is mandatory on EVERY item under the heading, single-item lists included. The item count is irrelevant to the rule: an unmarked item is already a violation whether it stands alone or sits beside a marked one. As with the admission conditions above, `content/sections/02-delegation.md`'s Operator-decisions rule is the sole normative statement of the marker requirement - read it there, and do not infer the rule's content from what any hook happens to catch. Whether the abdication guard's ballot check (`_is_prose_ballot`) fires on a given turn is a detection limit, never a licence: a turn the hook lets through is unenforced by the hook, not permitted by the rule, and the hook's silence is not something a conductor may act on. The runtime consequence is the lesser reason to comply in any case - the shape shown here is exactly what a second item, added later without noticing the marker was missing, turns into a co-equal ballot. Mark the recommended action every time, regardless of item count. Each item also carries the `[stop: <label>]` tag naming the stop condition that admits it (same rule); `_is_untagged_decision` blocks a marked item without one, and in-scope work left on an operator-assigned goal takes no tag - it is started, not surfaced.
+The `(Recommended)` marker is mandatory on EVERY item under the heading, single-item lists included. The item count is irrelevant to the rule: an unmarked item is already a violation whether it stands alone or sits beside a marked one. As with the admission conditions above, `content/sections/02-delegation.md`'s Operator-decisions rule is the sole normative statement of the marker requirement - read it there, and do not infer the rule's content from what any hook happens to catch. Whether the abdication guard's ballot check (`_is_prose_ballot`) fires on a given turn is a detection limit, never a licence: a turn the hook lets through is unenforced by the hook, not permitted by the rule, and the hook's silence is not something a conductor may act on. The runtime consequence is the lesser reason to comply in any case - the shape shown here is exactly what a second item, added later without noticing the marker was missing, turns into a co-equal ballot. Mark the recommended action every time, regardless of item count. Each item also carries the `[stop: <label> - <reason>]` tag naming the stop condition that admits it (same rule); `_is_untagged_decision` blocks a lone item, or a marked item in a larger block, without one, and in-scope work left on an operator-assigned goal takes no tag - it is started, not surfaced.
 
 ## Worked example - an Answer turn
 
@@ -164,8 +164,8 @@ should only take a few minutes given how small this diff is. Let me know if
 you want anything else looked at while that runs.
 
 ## Operator decisions
-1. Add the `SENTRY_DSN` secret in the deploy settings (Recommended) [stop: operator-only] - the release
-   smoke test needs it and only you hold the account.
+1. Add the `SENTRY_DSN` secret in the deploy settings (Recommended)
+   [stop: operator-only - credential: only you hold the DSN] - the release smoke test needs it.
 ```
 
 This is a Completion-warrant (unit merged) turn carrying a narrative paragraph between the status slots and the decisions block - exactly the shape the operator's original complaint named: "all it did was add structured outputs to the top and then just still all the normal prose responses is still there." Under §4, an execution turn's status region may contain only `State:`/`Running:`/`Blocked:`/`Waiting:` lines; the paragraph above is neither, so this turn is a shape violation regardless of which execution warrant fired. `_execution_prose_flag` (§9) is the mechanical check that catches this shape, blocking.
@@ -177,8 +177,8 @@ DS-140 · fix/bar · [phase: skeptic-review]
 State: unit 2 merged, unit 3 skeptic sign-off received
 
 ## Operator decisions
-1. Add the `SENTRY_DSN` secret in the deploy settings (Recommended) [stop: operator-only] - the release
-   smoke test needs it and only you hold the account.
+1. Add the `SENTRY_DSN` secret in the deploy settings (Recommended)
+   [stop: operator-only - credential: only you hold the DSN] - the release smoke test needs it.
 ```
 
 Nothing in the middle paragraph was load-bearing for the operator's next action; it was commentary. Drop it.
@@ -212,11 +212,11 @@ This carries no decision, no `Waiting:` line, no completion phrase, and answers 
 
 ## Edge case: interaction with the abdication guard
 
-This section documents an **interaction**, not a "no conflict" - the honest claim is that the two hooks never contradict, not that they are unrelated. `hooks/enforce-no-abdication.py` runs four classifiers OR-gated together: `_is_abdication` (the classic permission-seeking interrogative), `_is_stalled_surface_and_proceed` (an announced-then-unexecuted default), `_is_prose_ballot` (a co-equal ballot lacking a `(Recommended)`/`Recommendation:` marker), and `_is_untagged_decision` (a marked item lacking a `[stop: <label>]` tag). The turn-shape hook described in §10 below is a separate mechanism. Three points establish how they relate:
+This section documents an **interaction**, not a "no conflict" - the honest claim is that the two hooks never contradict, not that they are unrelated. `hooks/enforce-no-abdication.py` runs four classifiers OR-gated together: `_is_abdication` (the classic permission-seeking interrogative), `_is_stalled_surface_and_proceed` (an announced-then-unexecuted default), `_is_prose_ballot` (a co-equal ballot lacking a `(Recommended)`/`Recommendation:` marker), and `_is_untagged_decision` (a lone item, or a marked item in a larger block, lacking a `[stop: <label> - <reason>]` tag). The turn-shape hook described in §10 below is a separate mechanism. Three points establish how they relate:
 
 1. **Severity is no longer uniform across the turn-shape hook itself (DS-156).** `_execution_prose_flag` (the execution-turn structural shape check, §9) is BLOCKING: it can exit non-zero and block the current stop, the same category of outcome the abdication guard produces. This is the hook's ONLY remaining BLOCKING check as of DS-171 - but that is no longer true either: `_answer_relevance_flag` (the former Answer-turn ban 2/5 check) stays retired, while `_status_only_flag` (the zero-warrant check) was RESTORED as a second BLOCKING check by DS-ANSWERFIRST (§9's Hook contract). So this is no longer "only one of two checks inside the turn-shape hook can ever block a turn" - it is "three of the hook's four checks can (the stopped-lane wait check included), and the abdication guard always could." See §9 for why the split originally landed there and why the advisory half was later retired outright.
 2. **The axes are disjoint.** The turn-shape hook inspects structural shape and *warrant presence* - whether a `## Operator decisions` heading exists at all, a boolean. It never inspects whether individual decision items carry a `(Recommended)`/`Recommendation:` marker or a stop tag; that inspection belongs exclusively to `_is_prose_ballot` and `_is_untagged_decision`. Because the two hooks check different properties of the text, they cannot contradict each other - at most both fire additively on the same turn (an "operator-decisions item sprawl" finding from one, a "fix your ballot markers" finding from the other, both legitimately triggerable by the same sprawling, unmarked decisions block), and those two findings are never mutually exclusive.
-3. **Convergent steady state.** A spec-compliant turn - correct fixed-slot shape, and any `## Operator decisions` items carrying a `(Recommended)` marker and a stop tag - suppresses `_is_abdication` (a documented negative-gate coupling: the marker is one of the tokens `_is_abdication` inspects), `_is_prose_ballot` (no unmarked items to flag), and `_is_untagged_decision` (no untagged marked items). The turn-shape hook's own forced-yield shape check is separately gated off in this case because the `decision` warrant is present. All of these mechanisms independently agree there is nothing to flag on a correctly-shaped turn - arrived at by two unrelated code paths, not by one hook deferring to the other.
+3. **Convergent steady state.** A spec-compliant turn - correct fixed-slot shape, and any `## Operator decisions` items carrying a `(Recommended)` marker and a stop tag - suppresses `_is_abdication` (a documented negative-gate coupling: the marker is one of the tokens `_is_abdication` inspects), `_is_prose_ballot` (no unmarked items to flag), and `_is_untagged_decision` (no untagged lone or marked items). The turn-shape hook's own forced-yield shape check is separately gated off in this case because the `decision` warrant is present. All of these mechanisms independently agree there is nothing to flag on a correctly-shaped turn - arrived at by two unrelated code paths, not by one hook deferring to the other.
 
 State plainly: **a silent continue is the opposite of abdication.** The abdication guard fires on permission-seeking language and on an announced-then-unexecuted default. It never fires on silently continuing work with no turn written at all - that is exactly the behavior Rule B (§2) mandates for the non-warranted case, and the two mechanisms agree on it.
 
