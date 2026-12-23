@@ -367,7 +367,8 @@ def _check_reservations(data: dict) -> None:
         target = os.path.join(data.get("cwd") or "", os.path.expanduser(name.strip()))
         # A tool may collapse ".." before following links, so check both readings.
         targets = [target, os.path.normpath(target)]
-        if not reservations.reserved_by_other(caller, targets):
+        # Each on its own, so a reading that cannot be resolved does not hide the other.
+        if not any(reservations.reserved_by_other(caller, [path]) for path in reversed(targets)):
             return
         reason = "This checkout is reserved for another worker."
         if caller.agent:

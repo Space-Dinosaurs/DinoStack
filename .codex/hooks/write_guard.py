@@ -46,6 +46,16 @@ def patch_names(event):
     return names
 
 
+def loose_names(event):
+    """Read file names as leniently as Codex. Patch text that only looks like a header adds a check, not a refusal."""
+    headers = (re.match(r"\s*\*\*\* (?:Add File|Delete File|Update File|Move to): (.*)", line, re.S)
+               for line in event["tool_input"]["command"].split("\n"))
+    names = [header[1].strip() for header in headers if header]
+    if any(re.search(r"[\x00-\x1f\x7f]", name) for name in names):
+        raise ValueError("Codex drops some control characters from a name")
+    return names
+
+
 def targets(event):
     paths = set()
     for name in patch_names(event):
@@ -111,7 +121,7 @@ def check_reservations(shared, event, child):
     if event.get("tool_target_is_remote"):  # It cannot reach a worktree on this machine.
         return False
     try:
-        joined = [os.path.join(event["cwd"], name.strip()) for name in patch_names(event)]
+        joined = [os.path.join(event["cwd"], name) for name in loose_names(event)]
         # Codex may collapse ".." before following links, so check both readings.
         paths = joined + [os.path.normpath(path) for path in joined]
         if not shared.reserved_by_other(caller, paths):

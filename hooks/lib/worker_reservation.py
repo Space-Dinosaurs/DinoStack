@@ -475,8 +475,10 @@ def _by_token(db: Optional[sqlite3.Connection], token: str) -> tuple:
                                    (token,)).fetchone())
 
 
-def _resolve(target: str) -> Path:
+def _resolve(target: str) -> str:
     """Follow links like the kernel, but raise where os.path.realpath guesses: on any error except a missing file."""
+    if "/.vol/" in target:
+        raise OSError(errno.EINVAL, "macOS opens this path by file number, so its folder is unknown", target)
     rest = (target if os.path.isabs(target) else f"{os.getcwd()}/{target}").split("/")[::-1]
     path, links = "", 0
     while rest:
@@ -501,11 +503,11 @@ def _resolve(target: str) -> Path:
         if link.startswith("/"):
             path = ""
         rest += link.split("/")[::-1]
-    return Path(path or "/")
+    return path or "/"
 
 
 def _ancestors(target: str) -> list:
-    path = _resolve(target)
+    path = Path(os.path.realpath(target))
     return [path, *path.parents]
 
 
@@ -516,13 +518,13 @@ def _inside(target: str, root: str) -> bool:
         return True
     try:
         identity = os.stat(root)
-    except (FileNotFoundError, NotADirectoryError):
+    except OSError:
         return False
     for path in ancestors:
         try:
             if os.path.samestat(os.stat(path), identity):
                 return True
-        except (FileNotFoundError, NotADirectoryError):
+        except OSError:
             continue
     return False
 
@@ -530,7 +532,9 @@ def _inside(target: str, root: str) -> bool:
 def _covering(targets) -> list:
     with _open() as db:
         rows = db.execute("SELECT token, checkout, agent FROM reservations").fetchall() if db else []
-    return [(token, agent) for token, checkout, agent in rows if any(_inside(t, checkout) for t in targets)]
+    # The folder counts too: deleting a link in a reserved checkout changes that checkout, wherever the link leads.
+    paths = {_resolve(path) for target in targets for path in (target, os.path.dirname(target))} if rows else ()
+    return [(token, agent) for token, checkout, agent in rows if any(_inside(path, checkout) for path in paths)]
 
 
 # Identity

@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import pytest
-from test_worker_reservation import REPO, ROLE, SPELLINGS, World, git, overlong_link
+from test_worker_reservation import REPO, ROLE, SPELLINGS, World, git, hide_reservation, overlong_link
 
 CHAT = "01a29f4b-0000-7943-998d-000000000001"
 CHILD = "01a29f4e-0000-7172-b9f5-000000000002"
@@ -347,17 +347,33 @@ def test_paths_that_cannot_be_resolved_are_refused_while_a_worktree_is_reserved(
         (chain / f"l{i}").symlink_to(f"l{i + 1}")
     (chain / "l1200").mkdir()
     bodies = (add(["c/l0/../ok", world.checkout / "x"]), add([overlong_link(world.off / "long", world.checkout) / "x"]),
-              f"not a patch header\n{add([world.checkout / 'x'])}")
+              add(["/.vol/1/2/x"]), add([".\t./x"]))
 
     def patch(body, child):
         return world.patch(None, child, "engineer", body, cwd=str(world.off), env=dict(PATH=f"{tools}:{world.env['PATH']}"))
 
-    assert [patch(body, None) for body in bodies] == ["", "", ""]
+    assert [patch(body, None) for body in bodies] == [""] * 4
     world.reserve()
     for body in bodies:
         for child in (None, "other"):
             assert "cannot be checked" in patch(body, child), body[:80]
     assert patch(add(["ok"]), None) == ""
+
+
+def test_a_reservation_changes_no_ordinary_patch(world):
+    world.reserve()
+    world.reserve(checkout=world.sibling)
+    hidden = hide_reservation(world)
+    (world.sibling / "out").symlink_to(world.off / "AGENTS.md")
+    head = "*** Update File: doc.md\n@@\n"
+    try:
+        for body in (f"{head} # T\n\n ***\n \n-a\n+b", f"{head}  *** Update File: x\n-***\n+---\n*** End of File",
+                     f"{head}-a\n+b".replace("\n", "\r\n"), "*** Add File: how.md\n+*** Begin Patch\n+*** Add File: y"):
+            assert world.patch(None, None, body=body, cwd=str(world.off)) == "", body
+        for body in (f"*** Add File: a\n+x\n  *** Add File: {world.sibling}/x\n+x", f"*** Delete File: {world.sibling}/out"):
+            assert "reserved for another worker" in world.patch(None, None, body=body, cwd=str(world.off)), body
+    finally:
+        hidden.chmod(0o700)
 
 
 def test_opted_out_project_keeps_todays_patches(world):
