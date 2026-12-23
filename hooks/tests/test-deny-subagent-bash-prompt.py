@@ -78,6 +78,9 @@ def test_subagent_bypass_bash_is_denied_and_logged_without_the_command():
     assert decision["behavior"] == "deny", decision
     assert "bash and zsh both read" in decision["message"], decision
     assert "literal path" in decision["message"], decision
+    assert "only disposable files that you created" in decision["message"], decision
+    assert "any other deletion" in decision["message"], decision
+    assert "return blocked" in decision["message"], decision
     log = _fire_log(repo)
     rows = [json.loads(line) for line in log.splitlines()]
     assert len(rows) == 1, rows

@@ -178,9 +178,9 @@ installed separately:
 - [`deny-subagent-bash-prompt.py`](../hooks/deny-subagent-bash-prompt.py)
   - PermissionRequest (Bash); when Claude Code is about to ask you about a
   subagent's command in `bypassPermissions` mode, refuses it and tells the
-  agent how to rewrite it, so no subagent waits on a prompt. It never
-  approves a command, and prompts for the main session, other tools and other
-  permission modes still reach you. You can no longer approve such a subagent
+  agent how to rewrite it. That covers only a subagent's Bash commands in
+  that mode: prompts for the main session, other tools and other permission
+  modes still reach you. It never approves a command. You can no longer approve such a subagent
   command by hand, including one matched by your own `ask` rules; disable via
   `AE_SUBAGENT_PROMPT_GUARD_DISABLE=1`, set before the session starts.
 - [`reap-agent-browsers.py`](../hooks/reap-agent-browsers.py)
