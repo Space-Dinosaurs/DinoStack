@@ -310,6 +310,23 @@ def test_locked_store_is_decided_inside_the_hook_limit(linked):
             assert time.monotonic() - start < 5  # SQLite's own default wait
 
 
+def test_symlink_chains_cannot_outlast_the_check(world):
+    """Codex applies the patch when it has to kill the hook."""
+    links = world.off / "e"
+    (links / "d").mkdir(parents=True)
+    for i in range(300):
+        (links / f"l{i}").symlink_to("d/../" * 180 + f"l{i + 1}")
+    slow = "".join(f"*** Add File: e/l0/n{i}\n+x\n" for i in range(1500))
+    body = slow + f"*** Add File: {world.checkout}/x\n+x"
+    assert world.patch(None, None, body=body, cwd=str(world.off)) == ""
+    world.reserve()
+    world.limit_hooks(3)
+    for child in (None, CHILD):
+        start = time.monotonic()
+        assert "cannot be checked" in world.patch(None, child, "engineer", body, cwd=str(world.off))
+        assert time.monotonic() - start < 8
+
+
 def test_opted_out_project_keeps_todays_patches(world):
     target = world.off / "one"
     target.touch()

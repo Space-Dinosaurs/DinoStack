@@ -65,6 +65,12 @@ def load_reservations(deadline):
     spec.loader.exec_module(module)
     if deadline is not None:
         module.set_deadline(deadline)
+
+    def refuse_slow_paths():
+        os.write(2, f"DinoStack tool check failed: {module.UNCHECKABLE}\n".encode())
+        os._exit(2)
+
+    module.set_path_limit(refuse_slow_paths)
     return module
 
 

@@ -14,8 +14,8 @@ Public API: prepare, claim, bind, release, worker_checkout,
             build identities, check_message matches a launch message to its
             reservation, check_claimed matches a launch result to its claim,
             conductor_hint names the release command, set_deadline bounds one
-            hook run. resolve_project and resolve_base_branch also serve
-            bin/ds-codex-dispatch.
+            hook run and set_path_limit its path checks. resolve_project and
+            resolve_base_branch also serve bin/ds-codex-dispatch.
 
 Upstream deps: Python 3.9+ stdlib, git, ps on OpenCode, and the DinoStack checkout's
                bin/ds-status. A hooks snapshot finds that checkout through
@@ -47,10 +47,11 @@ import secrets
 import sqlite3
 import stat
 import subprocess
+import threading
 import time
 from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import NamedTuple, Optional
+from typing import Callable, NamedTuple, Optional
 
 SCHEMA = 1
 GUARDED = {"claude", "codex"}
@@ -64,8 +65,11 @@ GIT_OVERRIDES = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 TIME_LIMIT = "the worker check reached its time limit"
 # Leaves a margin inside the deadline of one hook run: 3 seconds on Claude Code, 15 on Codex and OpenCode.
 CLAIM_RECHECK_SECONDS = {"claude": 2, "codex": 10, "opencode": 10}
+PATH_SECONDS = 8
+UNCHECKABLE = "A file path in this call cannot be checked while a worktree is reserved"
 
 _deadline: Optional[float] = None
+_refuse_slow_paths: Optional[Callable[[], None]] = None
 
 
 class Refused(ValueError):
@@ -93,6 +97,30 @@ def set_deadline(at: float) -> None:
     """Bound every later lock wait, Git call and helper by one time.monotonic() value."""
     global _deadline
     _deadline = at
+
+
+def set_path_limit(refuse: Callable[[], None]) -> None:
+    """Have refuse print the refusal and end the process if comparing paths with the reservations takes too long.
+
+    For harnesses that let the call go ahead once they kill the hook."""
+    global _refuse_slow_paths
+    _refuse_slow_paths = refuse
+
+
+@contextmanager
+def _path_limit():
+    """A thread also covers a file call that blocks, where a signal handler would never run."""
+    if _refuse_slow_paths is None:
+        yield
+        return
+    left = PATH_SECONDS if _deadline is None else min(PATH_SECONDS, _deadline + 1 - time.monotonic())
+    timer = threading.Timer(left, _refuse_slow_paths)
+    timer.daemon = True
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
 
 
 def _remaining() -> Optional[float]:
@@ -476,7 +504,8 @@ def _inside(target: str, root: str) -> bool:
 def _covering(targets) -> list:
     with _open() as db:
         rows = db.execute("SELECT token, checkout, agent FROM reservations").fetchall() if db else []
-    return [(token, agent) for token, checkout, agent in rows if any(_inside(t, checkout) for t in targets)]
+    with _path_limit():
+        return [(token, agent) for token, checkout, agent in rows if any(_inside(t, checkout) for t in targets)]
 
 
 # Identity

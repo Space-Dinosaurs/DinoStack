@@ -482,7 +482,7 @@ ds-worker prepare --checkout <B>/.agentic/worktrees/<task> --role cross-repo-eng
 - An ordinary agent or the conductor can still write anywhere else in B without a reservation. Only the reserved worktree is protected.
 - `prepare` refuses a repository whose checks are too slow to repeat at launch.
 - The target cannot be a submodule, a clone made with `--separate-git-dir`, or a bare repository's worktree. `prepare` refuses all three.
-- If Claude Code or Codex kills a hook at its time limit, that call goes ahead. The hooks stop themselves earlier and refuse the worker. On Claude Code the call also goes ahead if Python cannot start; on OpenCode the worker is refused then.
+- If Claude Code or Codex kills a hook at its time limit, that call goes ahead. The hooks stop themselves earlier and refuse the worker. On Codex they also refuse any other caller's patch whose file paths take more than 8 seconds to check, such as many paths through long chains of symlinks, while a worktree is reserved. On Claude Code the call also goes ahead if Python cannot start; on OpenCode the worker is refused then.
 - If the reservation store cannot be read, the worker is refused, but other callers are no longer kept out of its worktree.
 - On Codex, while DinoStack is off for the folder, a patch from another caller that the hook cannot read is allowed.
 - Codex's own sandbox can ask about patches outside A, or about `prepare`, which writes to the home folder. With full access it does not ask.
