@@ -22,10 +22,20 @@
       "source_token": "`/ds-skeptic`"
     },
     {
+      "expected_target": "filesystem read",
+      "generated_token": "Read",
+      "kind": "semantic-reference",
+      "occurrence_hash": "025000c8a7920d74b0ef191aec5f0c6530ceaa78d03e808bbe637ac560749008",
+      "resolution_mode": "compatibility-preamble",
+      "scope": "codex-harness",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "Read"
+    },
+    {
       "expected_target": "content/references/skeptic-protocol.md",
       "generated_token": "$AE_REPO_DIR/content/references/skeptic-protocol.md",
       "kind": "operational",
-      "occurrence_hash": "047262517fc747beb5e6ebd12b55eccde0267d7b6f9d792a1d3ad979f7c7457f",
+      "occurrence_hash": "03ab2d61456a6da61ddca52bb3a5c1846af4d3c1cb815308d5139651114a401f",
       "resolution_mode": "validated-repository",
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
@@ -60,6 +70,16 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/conductor-operating-rules.md"
+    },
+    {
+      "expected_target": "content/references/skeptic-protocol.md",
+      "generated_token": "$AE_REPO_DIR/content/references/skeptic-protocol.md",
+      "kind": "operational",
+      "occurrence_hash": "0a6347f41a70179545043a4ee1bb068cf338ae943c4ff15433e556e6c911af9a",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "content/references/skeptic-protocol.md"
     },
     {
       "expected_target": "bin/ds-cleanup-worktrees",
@@ -232,16 +252,6 @@
       "source_token": "content/references/worktree-lifecycle.md"
     },
     {
-      "expected_target": ".claude/install.sh",
-      "generated_token": "$AE_REPO_DIR/.claude/install.sh",
-      "kind": "operational",
-      "occurrence_hash": "169d02cf1083aec6e1666d8fb6f17913c8b79ea3d28536b316f073b48707ae69",
-      "resolution_mode": "validated-repository",
-      "scope": "dinostack-repository",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": ".claude/install.sh"
-    },
-    {
       "expected_target": "content/references/risk-config-and-tiers.md",
       "generated_token": "$AE_REPO_DIR/content/references/risk-config-and-tiers.md",
       "kind": "operational",
@@ -290,6 +300,16 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/delegation-detail.md"
+    },
+    {
+      "expected_target": ".agentic/config.json",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/config.json",
+      "kind": "operational",
+      "occurrence_hash": "19b4dffd68a90267470cd6a01dbe5c99cee836e9cac0e83bdce0e4e1f3fa4d21",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": ".agentic/config.json"
     },
     {
       "expected_target": "dinostack-codex",
@@ -392,16 +412,6 @@
       "source_token": ".gitignore"
     },
     {
-      "expected_target": "METHODOLOGY.md",
-      "generated_token": "$AE_CORE_SKILL_ROOT/METHODOLOGY.md",
-      "kind": "operational",
-      "occurrence_hash": "23a7e19c3509fbcb58f390acbf584a0ba60b681c4712a6d8d708895f0f74927a",
-      "resolution_mode": "mapped-resource",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "METHODOLOGY.md"
-    },
-    {
       "expected_target": "content/references/conductor-operating-rules.md",
       "generated_token": "$AE_REPO_DIR/content/references/conductor-operating-rules.md",
       "kind": "operational",
@@ -412,24 +422,14 @@
       "source_token": "content/references/conductor-operating-rules.md"
     },
     {
-      "expected_target": "content/references/skeptic-protocol.md",
-      "generated_token": "$AE_REPO_DIR/content/references/skeptic-protocol.md",
+      "expected_target": "content/references/delegation-detail.md",
+      "generated_token": "$AE_REPO_DIR/content/references/delegation-detail.md",
       "kind": "operational",
-      "occurrence_hash": "25233e1a1070e941913995dd795c25547bcaa99fed45ed670d8f9e5fdf5efb63",
+      "occurrence_hash": "2784d5376ef6cfba4a74b87793e63c67ac616190099000553100b3f5ff766fe8",
       "resolution_mode": "validated-repository",
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
-      "source_token": "content/references/skeptic-protocol.md"
-    },
-    {
-      "expected_target": "one bounded direct question after default derivation",
-      "generated_token": "AskUserQuestion",
-      "kind": "semantic-reference",
-      "occurrence_hash": "25e14d710b7a0ac5150ebfd3590bb047b38d1985d317e87b96b20071598d992e",
-      "resolution_mode": "compatibility-preamble",
-      "scope": "codex-harness",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "AskUserQuestion"
+      "source_token": "content/references/delegation-detail.md"
     },
     {
       "expected_target": ".agentic/worktrees/*",
@@ -452,16 +452,6 @@
       "source_token": "content/references/delegation-detail.md"
     },
     {
-      "expected_target": "content/references/delegation-detail.md",
-      "generated_token": "$AE_REPO_DIR/content/references/delegation-detail.md",
-      "kind": "operational",
-      "occurrence_hash": "29d04b6f632b2ec0884e0a6a3918a0b152bcd6bc046875546da3289716d2b5a7",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "content/references/delegation-detail.md"
-    },
-    {
       "expected_target": "content/sections/02-delegation.md",
       "generated_token": "$AE_REPO_DIR/content/sections/02-delegation.md",
       "kind": "operational",
@@ -470,16 +460,6 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/sections/02-delegation.md"
-    },
-    {
-      "expected_target": "filesystem read",
-      "generated_token": "Read",
-      "kind": "semantic-reference",
-      "occurrence_hash": "2aab17507bc5d47f90bf93f31d0b36f82133ce7228bfbad6e513a6f0de291cc6",
-      "resolution_mode": "compatibility-preamble",
-      "scope": "codex-harness",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "Read"
     },
     {
       "expected_target": "content/references/delegation-detail.md",
@@ -530,16 +510,6 @@
       "scope": "dinostack-repository",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "/ds-implement-ticket"
-    },
-    {
-      "expected_target": "hooks/enforce-skeptic-round-cap.py",
-      "generated_token": "$AE_REPO_DIR/hooks/enforce-skeptic-round-cap.py",
-      "kind": "operational",
-      "occurrence_hash": "2f514c9d3963f4a5ee3f2c6355b8895e6d15c922ff99770f2bac95d579e7a459",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "hooks/enforce-skeptic-round-cap.py"
     },
     {
       "expected_target": "apply_patch",
@@ -642,6 +612,16 @@
       "source_token": "content/rules/conventions.md"
     },
     {
+      "expected_target": ".claude/install.sh",
+      "generated_token": "$AE_REPO_DIR/.claude/install.sh",
+      "kind": "operational",
+      "occurrence_hash": "3cadeebfe181210f94d91039da4a2219d50937e208fd0074d6b6909813ab3cd2",
+      "resolution_mode": "validated-repository",
+      "scope": "dinostack-repository",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": ".claude/install.sh"
+    },
+    {
       "expected_target": "content/commands/ds-skeptic.md",
       "generated_token": "manual workflow 'ds-skeptic' via `$AE_REPO_DIR/bin/ds-codex-dispatch command ds-skeptic`",
       "kind": "operational",
@@ -690,16 +670,6 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "hooks/session-start-wrap.sh"
-    },
-    {
-      "expected_target": "one bounded direct question after default derivation",
-      "generated_token": "AskUserQuestion",
-      "kind": "semantic-reference",
-      "occurrence_hash": "3fe59b62b2c6d1e0f4af965f1e2895da9cd93c5a188e984df57a052147fb493c",
-      "resolution_mode": "compatibility-preamble",
-      "scope": "codex-harness",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "AskUserQuestion"
     },
     {
       "expected_target": "content/sections/04-risk-classification.md",
@@ -780,16 +750,6 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/code-standards-detail.md"
-    },
-    {
-      "expected_target": "one bounded direct question after default derivation",
-      "generated_token": "AskUserQuestion",
-      "kind": "semantic-reference",
-      "occurrence_hash": "4755bea7f351dbd834b948d1a13e4f96a999608297bb975aa9e11d464b29ade5",
-      "resolution_mode": "compatibility-preamble",
-      "scope": "codex-harness",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "AskUserQuestion"
     },
     {
       "expected_target": "filesystem read",
@@ -905,6 +865,16 @@
       "expected_target": "one bounded direct question after default derivation",
       "generated_token": "AskUserQuestion",
       "kind": "semantic-reference",
+      "occurrence_hash": "59138f1f44dd26e6c19ed2784a9b6a94465ebe680481e2c790951414689d4d48",
+      "resolution_mode": "compatibility-preamble",
+      "scope": "codex-harness",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "AskUserQuestion"
+    },
+    {
+      "expected_target": "one bounded direct question after default derivation",
+      "generated_token": "AskUserQuestion",
+      "kind": "semantic-reference",
       "occurrence_hash": "592ef51d99508d09f77037555627d9364d06419504a2c41b0775c355ee0c2074",
       "resolution_mode": "compatibility-preamble",
       "scope": "codex-harness",
@@ -932,6 +902,16 @@
       "source_token": "Task"
     },
     {
+      "expected_target": "content/references/delegation-detail.md",
+      "generated_token": "$AE_REPO_DIR/content/references/delegation-detail.md",
+      "kind": "operational",
+      "occurrence_hash": "5a1438ebddf76248a1fe4ab88b8b770e7a5888287e3c9ca01b592e74198170fc",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "content/references/delegation-detail.md"
+    },
+    {
       "expected_target": "content/sections/05-qa-gate.md",
       "generated_token": "$AE_REPO_DIR/content/sections/05-qa-gate.md",
       "kind": "operational",
@@ -950,16 +930,6 @@
       "scope": "dinostack-repository",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "~/DinoStack"
-    },
-    {
-      "expected_target": "one bounded direct question after default derivation",
-      "generated_token": "AskUserQuestion",
-      "kind": "semantic-reference",
-      "occurrence_hash": "5ed5c986f744d13799dec4dcf197f95b95cee6d2ae8fb3fa4e627c910062f722",
-      "resolution_mode": "compatibility-preamble",
-      "scope": "codex-harness",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "AskUserQuestion"
     },
     {
       "expected_target": "content/commands/ds-cleanup-worktrees.md",
@@ -982,16 +952,6 @@
       "source_token": "content/references/events-log.md"
     },
     {
-      "expected_target": "dinostack-codex-implement-ticket",
-      "generated_token": "$dinostack-codex-implement-ticket",
-      "kind": "operational",
-      "occurrence_hash": "62c55def1dbe053809049bda9462bcdeef52eff02a9b3d232b7c6deb4ae9d2be",
-      "resolution_mode": "native-skill",
-      "scope": "dinostack-repository",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "/ds-implement-ticket"
-    },
-    {
       "expected_target": "content/references/worktree-lifecycle.md",
       "generated_token": "$AE_REPO_DIR/content/references/worktree-lifecycle.md",
       "kind": "operational",
@@ -1000,16 +960,6 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/worktree-lifecycle.md"
-    },
-    {
-      "expected_target": "hooks/enforce-no-abdication.py",
-      "generated_token": "$AE_REPO_DIR/hooks/enforce-no-abdication.py",
-      "kind": "operational",
-      "occurrence_hash": "630ac43e14f379c977577ab2a2462387b7eadf73ed87dcc491fb5bf7bd5d6b58",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "hooks/enforce-no-abdication.py"
     },
     {
       "expected_target": "Task",
@@ -1070,6 +1020,16 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/subagent-protocol.md"
+    },
+    {
+      "expected_target": "one bounded direct question after default derivation",
+      "generated_token": "AskUserQuestion",
+      "kind": "semantic-reference",
+      "occurrence_hash": "691e6533847fca456445998a9eb4eb6a98007803ed38a15fb8187fcd82e894fb",
+      "resolution_mode": "compatibility-preamble",
+      "scope": "codex-harness",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "AskUserQuestion"
     },
     {
       "expected_target": "content/references/delegation-detail.md",
@@ -1142,6 +1102,26 @@
       "source_token": "/simplify"
     },
     {
+      "expected_target": "hooks/enforce-no-abdication.py",
+      "generated_token": "$AE_REPO_DIR/hooks/enforce-no-abdication.py",
+      "kind": "operational",
+      "occurrence_hash": "6e516e71644446f9d3fb1de764b6e1e91cc0ee5111d8c08e0e34963482b0dc15",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "hooks/enforce-no-abdication.py"
+    },
+    {
+      "expected_target": "one bounded direct question after default derivation",
+      "generated_token": "AskUserQuestion",
+      "kind": "semantic-reference",
+      "occurrence_hash": "6ee039bd50e0394dc6199639533598202a864de3d75bdbaf2c60b40a1bc41e38",
+      "resolution_mode": "compatibility-preamble",
+      "scope": "codex-harness",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "AskUserQuestion"
+    },
+    {
       "expected_target": "filesystem read",
       "generated_token": "Read",
       "kind": "semantic-reference",
@@ -1202,6 +1182,16 @@
       "source_token": "content/references/worktree-lifecycle.md"
     },
     {
+      "expected_target": "hooks/enforce-no-abdication.py",
+      "generated_token": "$AE_REPO_DIR/hooks/enforce-no-abdication.py",
+      "kind": "operational",
+      "occurrence_hash": "795ed5adb098ee87bb0640e9957faca8ed18e6d283dc0ed624994506d385900b",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "hooks/enforce-no-abdication.py"
+    },
+    {
       "expected_target": "content/references/delegation-detail.md",
       "generated_token": "$AE_REPO_DIR/content/references/delegation-detail.md",
       "kind": "operational",
@@ -1250,6 +1240,16 @@
       "scope": "invoked-project",
       "source": "assembled:METHODOLOGY.md",
       "source_token": ".agentic/presets.yml"
+    },
+    {
+      "expected_target": "content/references/delegation-detail.md",
+      "generated_token": "$AE_REPO_DIR/content/references/delegation-detail.md",
+      "kind": "operational",
+      "occurrence_hash": "7ff4d106f096c2aea07f6ea3bc7ce4fb1961cf87c8b3d075571523058813edf5",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "content/references/delegation-detail.md"
     },
     {
       "expected_target": "content/references/skeptic-protocol.md",
@@ -1332,6 +1332,16 @@
       "source_token": ".agentic/config.json"
     },
     {
+      "expected_target": "filesystem read",
+      "generated_token": "Read",
+      "kind": "semantic-reference",
+      "occurrence_hash": "8a108b1d758bb16e34791da6d96d98c151e7f56ce06630766607cadeea747096",
+      "resolution_mode": "compatibility-preamble",
+      "scope": "codex-harness",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "Read"
+    },
+    {
       "expected_target": ".agentic/config.json",
       "generated_token": "$AE_PROJECT_DIR/.agentic/config.json",
       "kind": "operational",
@@ -1350,6 +1360,16 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/delegation-detail.md"
+    },
+    {
+      "expected_target": "dinostack-codex-implement-ticket",
+      "generated_token": "$dinostack-codex-implement-ticket",
+      "kind": "operational",
+      "occurrence_hash": "8cbcdb699cfd664ce9e9b14a3cf1c7aa26542eb9e3d959bfd4fb84c51270341f",
+      "resolution_mode": "native-skill",
+      "scope": "dinostack-repository",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "/ds-implement-ticket"
     },
     {
       "expected_target": "content/references/conductor-operating-rules.md",
@@ -1442,6 +1462,16 @@
       "source_token": "content/references/cross-harness-teams.md"
     },
     {
+      "expected_target": "dinostack-codex-implement-ticket",
+      "generated_token": "$dinostack-codex-implement-ticket",
+      "kind": "operational",
+      "occurrence_hash": "9e4c966767291332cbc856662148d70c2645c3a590d8e66a6f9a1ffe49d4b2ec",
+      "resolution_mode": "native-skill",
+      "scope": "dinostack-repository",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "/ds-implement-ticket"
+    },
+    {
       "expected_target": "content/references/capability-preflight.md",
       "generated_token": "$AE_REPO_DIR/content/references/capability-preflight.md",
       "kind": "operational",
@@ -1472,16 +1502,6 @@
       "source_token": "Write"
     },
     {
-      "expected_target": "one bounded direct question after default derivation",
-      "generated_token": "AskUserQuestion",
-      "kind": "semantic-reference",
-      "occurrence_hash": "a23af8461527ce277b25514796bed07f06e8d8a588e4846e6815075d5c8bac9e",
-      "resolution_mode": "compatibility-preamble",
-      "scope": "codex-harness",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "AskUserQuestion"
-    },
-    {
       "expected_target": "dinostack-codex",
       "generated_token": "$AE_CORE_SKILL_ROOT",
       "kind": "operational",
@@ -1502,16 +1522,6 @@
       "source_token": "content/references/delegation-detail.md"
     },
     {
-      "expected_target": ".agentic/config.json",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/config.json",
-      "kind": "operational",
-      "occurrence_hash": "aaa14b7f11a7f85ba8bdb48e311f74f90b6acb112899f38e5752bb8c931e8527",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": ".agentic/config.json"
-    },
-    {
       "expected_target": "content/commands/ds-skeptic.md",
       "generated_token": "manual workflow 'ds-skeptic' via `$AE_REPO_DIR/bin/ds-codex-dispatch command ds-skeptic`",
       "kind": "operational",
@@ -1520,16 +1530,6 @@
       "scope": "dinostack-repository",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "`/ds-skeptic`"
-    },
-    {
-      "expected_target": "hooks/enforce-no-abdication.py",
-      "generated_token": "$AE_REPO_DIR/hooks/enforce-no-abdication.py",
-      "kind": "operational",
-      "occurrence_hash": "abf7db3ea66f8f7905d8c9e0adf0051d3cceb64d671d7d276b13014c5d7ccf08",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "hooks/enforce-no-abdication.py"
     },
     {
       "expected_target": "dinostack-codex-implement-ticket",
@@ -1582,16 +1582,6 @@
       "source_token": ".agentic/loop-state-<LOOP_KEY>.json"
     },
     {
-      "expected_target": "content/references/skeptic-protocol.md",
-      "generated_token": "$AE_REPO_DIR/content/references/skeptic-protocol.md",
-      "kind": "operational",
-      "occurrence_hash": "af9ed1b97b1f35a59cceed122ad3f361ebd8bec694165a18a2d5d7b20bb724c8",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "content/references/skeptic-protocol.md"
-    },
-    {
       "expected_target": "filesystem read",
       "generated_token": "Read",
       "kind": "semantic-reference",
@@ -1600,6 +1590,16 @@
       "scope": "codex-harness",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "Read"
+    },
+    {
+      "expected_target": "hooks/enforce-skeptic-round-cap.py",
+      "generated_token": "$AE_REPO_DIR/hooks/enforce-skeptic-round-cap.py",
+      "kind": "operational",
+      "occurrence_hash": "b1017aef36836a786b3363fd9bd2e9daeecd5828a3ea2f128e98f3f883c2cb9a",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "hooks/enforce-skeptic-round-cap.py"
     },
     {
       "expected_target": "dinostack-codex",
@@ -1630,16 +1630,6 @@
       "scope": "dinostack-repository",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "/ds-implement-ticket"
-    },
-    {
-      "expected_target": "content/references/delegation-detail.md",
-      "generated_token": "$AE_REPO_DIR/content/references/delegation-detail.md",
-      "kind": "operational",
-      "occurrence_hash": "b4b369e6fda1e588bc9e38c8fc2d3112bb92f9e5b2866946df9e2cb6cd09a079",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "content/references/delegation-detail.md"
     },
     {
       "expected_target": "content/references/risk-config-and-tiers.md",
@@ -1702,6 +1692,16 @@
       "source_token": "content/references/activation-detail.md"
     },
     {
+      "expected_target": "content/references/skeptic-protocol.md",
+      "generated_token": "$AE_REPO_DIR/content/references/skeptic-protocol.md",
+      "kind": "operational",
+      "occurrence_hash": "bc6cc3138493dd5e4ee3ce220f699d90cf376119e1a36c7627af9c15b63f6c0c",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "content/references/skeptic-protocol.md"
+    },
+    {
       "expected_target": "content/references/capture-classification.md",
       "generated_token": "$AE_REPO_DIR/content/references/capture-classification.md",
       "kind": "operational",
@@ -1710,16 +1710,6 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/capture-classification.md"
-    },
-    {
-      "expected_target": "content/sections/04-risk-classification.md",
-      "generated_token": "$AE_REPO_DIR/content/sections/04-risk-classification.md",
-      "kind": "operational",
-      "occurrence_hash": "bfcd3a3070493da53f248adae07f77d40dde7684581009e6c6489581c0ee8988",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "content/sections/04-risk-classification.md"
     },
     {
       "expected_target": "content/sections/06-capability-preflight.md",
@@ -1812,6 +1802,16 @@
       "source_token": "Bash"
     },
     {
+      "expected_target": "one bounded direct question after default derivation",
+      "generated_token": "AskUserQuestion",
+      "kind": "semantic-reference",
+      "occurrence_hash": "cb36ddb9374b705d95881e1044f5c14d062048813d1545cc481b543c065cea6b",
+      "resolution_mode": "compatibility-preamble",
+      "scope": "codex-harness",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "AskUserQuestion"
+    },
+    {
       "expected_target": "Agent",
       "generated_token": "Agent",
       "kind": "semantic-reference",
@@ -1872,16 +1872,6 @@
       "source_token": "content/commands/ds-identity.md"
     },
     {
-      "expected_target": "dinostack-codex-implement-ticket",
-      "generated_token": "$dinostack-codex-implement-ticket",
-      "kind": "operational",
-      "occurrence_hash": "d3777a245188b58b78f0efef7ab569432c0f86a57675c51f10b129bc8556aa21",
-      "resolution_mode": "native-skill",
-      "scope": "dinostack-repository",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "/ds-implement-ticket"
-    },
-    {
       "expected_target": "content/references/activation-detail.md",
       "generated_token": "$AE_REPO_DIR/content/references/activation-detail.md",
       "kind": "operational",
@@ -1890,6 +1880,16 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/activation-detail.md"
+    },
+    {
+      "expected_target": "METHODOLOGY.md",
+      "generated_token": "$AE_CORE_SKILL_ROOT/METHODOLOGY.md",
+      "kind": "operational",
+      "occurrence_hash": "d576c2cd57901e7006862146d4027288ea7795b75586f8b460707718663f1955",
+      "resolution_mode": "mapped-resource",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "METHODOLOGY.md"
     },
     {
       "expected_target": "content/SKILL.md",
@@ -2152,18 +2152,8 @@
       "source_token": "content/references/risk-config-and-tiers.md"
     },
     {
-      "expected_target": "filesystem read",
-      "generated_token": "Read",
-      "kind": "semantic-reference",
-      "occurrence_hash": "e7596721ddbb512486a164bda8be58b4b75bcf1bf2a3757dce08e56af60bbf44",
-      "resolution_mode": "compatibility-preamble",
-      "scope": "codex-harness",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "Read"
-    },
-    {
       "expected_target": "spawn_agent",
-      "generated_token": "**Codex spawn contract.** Delegate with `spawn_agent` only. Before any spawn that needs an\nisolated checkout, run the following from the invoked project root (`$AE_PROJECT_DIR`).\nUse the explicit role for read-only agents and project capture (`learnings-agent`,\n`learning-extractor`, `wrap-ticket`). Those roles retain their own output restrictions\nin the invoking project and do not reserve an implementation checkout.\n\n1. Read `$AE_REPO_DIR/docs/codex-worker.md`. Classify the task, complete applicable planning and\n   Skeptic review, then run `git fetch origin`. Stop on any failure. Never use the shared checkout\n   as a fallback. A commented marker is inert. Check `$AE_REPO_DIR/bin/ds-status --codex`.\n2. Resolve `BASE_BRANCH` with\n   `$AE_REPO_DIR/bin/ds-codex-dispatch base-branch \"$AE_PROJECT_DIR\"`. This applies the\n   canonical precedence: exactly one dedicated unfenced whole-line `BASE_BRANCH:` declaration in\n   project `AGENTS.md` (with an optional Markdown list prefix and optional `Declaration:` prefix),\n   then local `develop`, then local `development`. Multiple matching declarations are rejected as\n   ambiguous. If none exists, the helper fails closed; ask the operator whether to use `main`\n   (recommended, falling back to `master`) or establish a develop-based workflow, exactly as\n   required by the base-branch resolution protocol.\n3. Choose a unique branch and absolute worktree path beneath `$AE_PROJECT_DIR/.agentic/worktrees/`.\n4. For a new branch run `git worktree add \"$AE_PROJECT_DIR/.agentic/worktrees/<branch>\" -b \"<branch>\" \"origin/$BASE_BRANCH\"`.\n   For a pre-seeded or rework ticket, use the designated branch at its fetched origin tip\n   and pass `--ticket-branch <branch>` to prepare-worker. Bind any review to that tip.\n5. Load the named role instructions with\n   `$AE_REPO_DIR/bin/ds-codex-dispatch agent <role>`.\n6. Reserve the checkout with `$AE_REPO_DIR/bin/ds-codex-dispatch prepare-worker --checkout <absolute-path> --role <role> --task <id> --risk <risk>`.\n   For full Elevated work include `--plan <path> --review <path>`. The review's `scope` records\n   `source_ref`, `outcome`, `acceptance`, `architecture` and `correction_check` per the worker\n   guide. Changes to the agreed architecture need an explicit operator `approval_ref`.\n   Read back applicable durable corrections in memory or the capture inbox before dependent\n   briefs. Report failed capture and keep applying the correction. Never copy raw messages.\n   Use `--single-review` only\n   for an eligible Elevated task. Do not spawn on refusal. Call `spawn_agent` with supported inputs\n   (`agent_type`, `task_name`, `message`, and `fork_turns`). Set `agent_type` to the reserved role.\n   On multi-agent v2 (`spawn_agent` takes `task_name`), set `task_name` to the returned `task_name` verbatim\n   and put the checkout path, loaded instructions and execution contract in `message`.\n   Otherwise start `message` with the complete returned `message_prefix` (beginning `Work only in the pre-created worktree`),\n   then a newline, the loaded instructions and execution contract. The conductor handles the\n   reservation and review records automatically. The trusted hooks check the launch and bind\n   the child to its checkout. Use `apply_patch` for source edits with absolute paths inside that\n   checkout, including both ends of a move. Set the worktree explicitly for builds, tests and\n   inspection. Never edit the conductor checkout or start another worker from a worker.\n7. After the worker finishes or a launch fails without starting a worker, run\n   `$AE_REPO_DIR/bin/ds-codex-dispatch release-worker <dispatch_id>`. Keep active reservations\n   until the worker has stopped.\n8. For work the operator approved in another repository, follow \"Worker in another repository\" in\n   `$AE_REPO_DIR/content/references/subagent-protocol.md` instead: reserve with\n   `$AE_REPO_DIR/bin/ds-worker prepare`, set `agent_type` to `cross-repo-engineer`, and release with\n   `$AE_REPO_DIR/bin/ds-worker release <dispatch_id>`. Every other writing role is refused outside\n   the repository it is launched from.\n\nCodex spawns are asynchronous. The conductor remains responsive, uses the collaboration status and\nwait operations to collect completion, and applies the existing review gates to the returned diff.\nCompare results with the original request for omissions and unrequested changes. Report evidence\nor a specific blocker per outcome. A completed side task does not end the agreed goal.\nWhen tracking is enabled, use `$AE_REPO_DIR/bin/ds-continuation status` and update runnable\nand blocked counts per `$AE_REPO_DIR/docs/codex-continuation.md`. If unavailable, keep the\nremaining work in context. Respect pauses and approval limits. A promise grants no authority.\n\n**Retire or hold each checkout at completion.** A carrier's work is complete when the review gates\non its output have returned, or the work is abandoned, and its agent will be sent no further work.\nThen run `$AE_REPO_DIR/bin/ds-retire-carrier <absolute-path>`; it removes only the checkout, never\nthe branch, or records a hold whose revisit event you act on. Never wait for ticket completion or PR\nmerge.\n\nClaude hook payload fields and Claude Task behavior do not apply on Codex.",
+      "generated_token": "**Codex spawn contract.** Delegate with `spawn_agent` only. Before any spawn that needs an\nisolated checkout, run the following from the invoked project root (`$AE_PROJECT_DIR`).\nUse the explicit role for read-only agents and project capture (`learnings-agent`,\n`learning-extractor`, `wrap-ticket`). Those roles retain their own output restrictions\nin the invoking project and do not reserve an implementation checkout.\n\n1. Read `$AE_REPO_DIR/docs/codex-worker.md`. Classify the task, complete applicable planning and\n   Skeptic review, then run `git fetch origin`. Stop on any failure. Never use the shared checkout\n   as a fallback. A commented marker is inert. Check `$AE_REPO_DIR/bin/ds-status --codex`.\n2. Resolve `BASE_BRANCH` with\n   `$AE_REPO_DIR/bin/ds-codex-dispatch base-branch \"$AE_PROJECT_DIR\"`. This applies the\n   canonical precedence: the first `BASE_BRANCH: <branch>` in project `AGENTS.md` that ends its line\n   (backticks, a final period and a `#` comment are allowed; code blocks are ignored), then origin's default branch, then local `develop`, then local `development`, then `main`, then\n   `master`. After the declaration, a branch missing on origin is skipped.\n   On a refusal, follow its message.\n3. Choose a unique branch and absolute worktree path beneath `$AE_PROJECT_DIR/.agentic/worktrees/`.\n4. For a new branch run `git worktree add \"$AE_PROJECT_DIR/.agentic/worktrees/<branch>\" -b \"<branch>\" \"origin/$BASE_BRANCH\"`.\n   For a pre-seeded or rework ticket, use the designated branch at its fetched origin tip\n   and pass `--ticket-branch <branch>` to prepare-worker. Bind any review to that tip.\n5. Load the named role instructions with\n   `$AE_REPO_DIR/bin/ds-codex-dispatch agent <role>`.\n6. Reserve the checkout with `$AE_REPO_DIR/bin/ds-codex-dispatch prepare-worker --checkout <absolute-path> --role <role> --task <id> --risk <risk>`.\n   For full Elevated work include `--plan <path> --review <path>`. The review's `scope` records\n   `source_ref`, `outcome`, `acceptance`, `architecture` and `correction_check` per the worker\n   guide. Changes to the agreed architecture need an explicit operator `approval_ref`.\n   Read back applicable durable corrections in memory or the capture inbox before dependent\n   briefs. Report failed capture and keep applying the correction. Never copy raw messages.\n   Use `--single-review` only\n   for an eligible Elevated task. Do not spawn on refusal. Call `spawn_agent` with supported inputs\n   (`agent_type`, `task_name`, `message`, and `fork_turns`). Set `agent_type` to the reserved role.\n   On multi-agent v2 (`spawn_agent` takes `task_name`), set `task_name` to the returned `task_name` verbatim\n   and put the checkout path, loaded instructions and execution contract in `message`.\n   Otherwise start `message` with the complete returned `message_prefix` (beginning `Work only in the pre-created worktree`),\n   then a newline, the loaded instructions and execution contract. The conductor handles the\n   reservation and review records automatically. The trusted hooks check the launch and bind\n   the child to its checkout. Use `apply_patch` for source edits with absolute paths inside that\n   checkout, including both ends of a move. Set the worktree explicitly for builds, tests and\n   inspection. Never edit the conductor checkout or start another worker from a worker.\n7. After the worker finishes or a launch fails without starting a worker, run\n   `$AE_REPO_DIR/bin/ds-codex-dispatch release-worker <dispatch_id>`. Keep active reservations\n   until the worker has stopped.\n8. For work the operator approved in another repository, follow \"Worker in another repository\" in\n   `$AE_REPO_DIR/content/references/subagent-protocol.md` instead: reserve with\n   `$AE_REPO_DIR/bin/ds-worker prepare`, set `agent_type` to `cross-repo-engineer`, and release with\n   `$AE_REPO_DIR/bin/ds-worker release <dispatch_id>`. Every other writing role is refused outside\n   the repository it is launched from.\n\nCodex spawns are asynchronous. The conductor remains responsive, uses the collaboration status and\nwait operations to collect completion, and applies the existing review gates to the returned diff.\nCompare results with the original request for omissions and unrequested changes. Report evidence\nor a specific blocker per outcome. A completed side task does not end the agreed goal.\nWhen tracking is enabled, use `$AE_REPO_DIR/bin/ds-continuation status` and update runnable\nand blocked counts per `$AE_REPO_DIR/docs/codex-continuation.md`. If unavailable, keep the\nremaining work in context. Respect pauses and approval limits. A promise grants no authority.\n\n**Retire or hold each checkout at completion.** A carrier's work is complete when the review gates\non its output have returned, or the work is abandoned, and its agent will be sent no further work.\nThen run `$AE_REPO_DIR/bin/ds-retire-carrier <absolute-path>`; it removes only the checkout, never\nthe branch, or records a hold whose revisit event you act on. Never wait for ticket completion or PR\nmerge.\n\nClaude hook payload fields and Claude Task behavior do not apply on Codex.",
       "kind": "operational",
       "occurrence_hash": "ea591c4035712ac8748b8bef63adf2f409324cbc5e2cf46ff418fe6ed852c723",
       "resolution_mode": "codex-spawn-contract",
@@ -2210,6 +2200,16 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "Task"
+    },
+    {
+      "expected_target": "content/sections/04-risk-classification.md",
+      "generated_token": "$AE_REPO_DIR/content/sections/04-risk-classification.md",
+      "kind": "operational",
+      "occurrence_hash": "edbcd347334928a734564e75e1e3a209cd4f80d7e058ad8061e0dd5ec7eac99d",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "content/sections/04-risk-classification.md"
     },
     {
       "expected_target": "content/references/conventions-detail.md",
@@ -2312,16 +2312,6 @@
       "source_token": "content/references/delegation-detail.md"
     },
     {
-      "expected_target": "content/references/delegation-detail.md",
-      "generated_token": "$AE_REPO_DIR/content/references/delegation-detail.md",
-      "kind": "operational",
-      "occurrence_hash": "f70c6fd5f51cf3c122a59420ebaeb26fb724afe5e049662f2b322862a5680dd1",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "content/references/delegation-detail.md"
-    },
-    {
       "expected_target": "content/references/capture-classification.md",
       "generated_token": "$AE_REPO_DIR/content/references/capture-classification.md",
       "kind": "operational",
@@ -2330,6 +2320,16 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/capture-classification.md"
+    },
+    {
+      "expected_target": "one bounded direct question after default derivation",
+      "generated_token": "AskUserQuestion",
+      "kind": "semantic-reference",
+      "occurrence_hash": "fa69de31f4ddc9fa38e5c06c2be0af12eb3153aad2eb4b7a645e11dfc773c13b",
+      "resolution_mode": "compatibility-preamble",
+      "scope": "codex-harness",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "AskUserQuestion"
     },
     {
       "expected_target": "content/commands/ds-brief.md",
@@ -3172,16 +3172,6 @@
       "source_token": "and"
     },
     {
-      "expected_target": "content/sections/05-qa-gate.md",
-      "generated_token": "$AE_REPO_DIR/content/sections/05-qa-gate.md",
-      "kind": "operational",
-      "occurrence_hash": "044c961bf1990a10cb4ed3feb604f70af80f3465c387ec44759e0c3bf8008bdf",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "content/sections/05-qa-gate.md"
-    },
-    {
       "expected_target": "true",
       "generated_token": "true",
       "kind": "operational",
@@ -3402,6 +3392,16 @@
       "source_token": "**Contract D - Stop hook / SessionEnd hook mirror.**\n\nThe Claude Code Stop hook (`--cadence=turn`) only refreshes `last_updated`/`updated_at` on `active` files whose `session_id` positively matches. The SessionEnd hook's `markInterrupted` sets `status=interrupted`, `interrupted_at`, `interrupt_reason=\"unknown\"` (plus `updated_at` on batch-state only; never `last_updated`, which Resume reads). Neither derives a key: `candidatePaths(cwd)` takes every `.agentic/loop-state-*.json` plus batch-state and the legacy file."
     },
     {
+      "expected_target": "METHODOLOGY.md",
+      "generated_token": "$AE_CORE_SKILL_ROOT/METHODOLOGY.md",
+      "kind": "operational",
+      "occurrence_hash": "18711600f907b4bc91f00d797c7be398f574834a9eba2d1e429ea4e481d80d12",
+      "resolution_mode": "mapped-resource",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "METHODOLOGY.md"
+    },
+    {
       "expected_target": "hashed-source-occurrence",
       "generated_token": "RISK_CLASS",
       "kind": "display-only",
@@ -3530,16 +3530,6 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": ".agentic/qa.md"
-    },
-    {
-      "expected_target": "METHODOLOGY.md",
-      "generated_token": "$AE_CORE_SKILL_ROOT/METHODOLOGY.md",
-      "kind": "operational",
-      "occurrence_hash": "230f749651746414bf0dd480917472c247ddb9de67723cb293d806678e5a8978",
-      "resolution_mode": "mapped-resource",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "METHODOLOGY.md"
     },
     {
       "expected_target": "hashed-source-occurrence",
@@ -3922,6 +3912,16 @@
       "source_token": "/ds-wrap"
     },
     {
+      "expected_target": "content/sections/05-qa-gate.md",
+      "generated_token": "$AE_REPO_DIR/content/sections/05-qa-gate.md",
+      "kind": "operational",
+      "occurrence_hash": "463051ac4f4b6ee2ed18efdba8801678285156ed0bbc970f5ffff1481999d0a5",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "content/sections/05-qa-gate.md"
+    },
+    {
       "expected_target": "filesystem read",
       "generated_token": "Read",
       "kind": "semantic-reference",
@@ -4040,6 +4040,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "if"
+    },
+    {
+      "expected_target": "content/sections/05-qa-gate.md",
+      "generated_token": "$AE_REPO_DIR/content/sections/05-qa-gate.md",
+      "kind": "operational",
+      "occurrence_hash": "4e8b3280b4fbcdaad3ae9b44c29c4f846c9e02e5faade4722af9315eadc05551",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "content/sections/05-qa-gate.md"
     },
     {
       "expected_target": "filesystem read",
@@ -5993,16 +6003,6 @@
     },
     {
       "expected_target": "hashed-source-occurrence",
-      "generated_token": "/dev",
-      "kind": "display-only",
-      "occurrence_hash": "eb458c6c4690b05dfb0ec2335c0ac3140186754781ddceb60cf4e5a074dab3e9",
-      "resolution_mode": "display-only",
-      "scope": "display-only",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "/dev"
-    },
-    {
-      "expected_target": "hashed-source-occurrence",
       "generated_token": "/browse",
       "kind": "display-only",
       "occurrence_hash": "eb74431decd32ca507e66615c3898ce34a430658ef9850bc5f4f909885385012",
@@ -6492,26 +6492,6 @@
       "source_token": "/ds-init-project"
     },
     {
-      "expected_target": "rm",
-      "generated_token": "rm",
-      "kind": "operational",
-      "occurrence_hash": "0a3010948323480ed27528125af4a687d0b87cd60364976a0f93eba5f81e425f",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "rm"
-    },
-    {
-      "expected_target": "cat",
-      "generated_token": "cat",
-      "kind": "operational",
-      "occurrence_hash": "0aaf6bc4def6657b991b321de6c0003bc573f644533576356b91cec4bdac1fae",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "cat"
-    },
-    {
       "expected_target": "apply_patch",
       "generated_token": "Write",
       "kind": "semantic-reference",
@@ -6642,6 +6622,16 @@
       "source_token": "Read"
     },
     {
+      "expected_target": ".agentic/.abdication-guard-fire-count-",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/.abdication-guard-fire-count-",
+      "kind": "operational",
+      "occurrence_hash": "11f231602199db67a6f502a1a79b4b11eb8922844dda414918cdade23bccde69",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": ".agentic/.abdication-guard-fire-count-"
+    },
+    {
       "expected_target": "filesystem read",
       "generated_token": "Read",
       "kind": "semantic-reference",
@@ -6680,16 +6670,6 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": ".agentic/worktrees/<branch-name>"
-    },
-    {
-      "expected_target": ".agentic/memory-pending.md",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/memory-pending.md",
-      "kind": "operational",
-      "occurrence_hash": "15581ff86fa3006b542392661d83c51d34b00b9765e54844f98b221bde312c0e",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/memory-pending.md"
     },
     {
       "expected_target": "content/agents/wrap-ticket.md",
@@ -6740,16 +6720,6 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": ".agentic/wrap/lock"
-    },
-    {
-      "expected_target": "hashed-source-occurrence",
-      "generated_token": "/dev",
-      "kind": "display-only",
-      "occurrence_hash": "192b73cea6cdb6431c6bfcc2c038a0f5f370765ca5dfdf940d3d458f8e4bbdc3",
-      "resolution_mode": "display-only",
-      "scope": "display-only",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "/dev"
     },
     {
       "expected_target": "dinostack-codex-wrap",
@@ -6810,6 +6780,16 @@
       "scope": "dinostack-repository",
       "source": "content/commands/ds-wrap.md",
       "source_token": "/ds-init-project"
+    },
+    {
+      "expected_target": "bin/ds-codex-session-id",
+      "generated_token": "$AE_SESSION_ID",
+      "kind": "operational",
+      "occurrence_hash": "1e3688f326beb4e6dfc5e0fd99433c826b30e0e1887d680b9957d3ea0c94494b",
+      "resolution_mode": "runtime-helper",
+      "scope": "codex-harness",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "$CLAUDE_CODE_SESSION_ID"
     },
     {
       "expected_target": ".agentic/wrap/last-wrap",
@@ -6890,6 +6870,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-wrap.md",
       "source_token": "PROBE_PATHS"
+    },
+    {
+      "expected_target": "node",
+      "generated_token": "node",
+      "kind": "operational",
+      "occurrence_hash": "236ddb2c9ed25b8cf2ceda152477154ca0ceafe5ef2b0d93242c6b109698480b",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "node"
     },
     {
       "expected_target": "content/commands/ds-init-project.md",
@@ -7002,16 +6992,6 @@
       "source_token": ".agentic/tracker.yml"
     },
     {
-      "expected_target": "hashed-source-occurrence",
-      "generated_token": "/tmp",
-      "kind": "display-only",
-      "occurrence_hash": "280594e878c3512dc5027cf240b79112e1c241161fd627ff6630b84fe13dc41a",
-      "resolution_mode": "display-only",
-      "scope": "display-only",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "/tmp"
-    },
-    {
       "expected_target": "content/commands/ds-wrap.md",
       "generated_token": "$AE_REPO_DIR/content/commands/ds-wrap.md",
       "kind": "operational",
@@ -7070,16 +7050,6 @@
       "scope": "codex-harness",
       "source": "content/commands/ds-wrap.md",
       "source_token": "$CLAUDE_CODE_SESSION_ID"
-    },
-    {
-      "expected_target": "true",
-      "generated_token": "true",
-      "kind": "operational",
-      "occurrence_hash": "2ae76db33aa6c83b57dbd21141ea2761dffce698c48a51ce2d33244d0267db37",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "true"
     },
     {
       "expected_target": ".agentic/",
@@ -7190,6 +7160,16 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": ".agentic/learnings.md"
+    },
+    {
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "/dev",
+      "kind": "display-only",
+      "occurrence_hash": "3353d32e8275b750e92e255ba3f661ba9c95830c060e920c35322e0e2ee56d83",
+      "resolution_mode": "display-only",
+      "scope": "display-only",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "/dev"
     },
     {
       "expected_target": "dinostack-codex-wrap",
@@ -7392,16 +7372,6 @@
       "source_token": "`<cwd>/.agentic/context.md` is now a DERIVED ROLLUP: `_wrap.md` (this curated region, everything up to the `## Session Activity` sentinel) plus one block per per-session shard in `<cwd>/.agentic/context.d/` (everything from the sentinel onward), recomposed on every Stop turn. Every session still READS `context.md` as its first action - that contract is unchanged. What changed is that `/ds-wrap` must never write `context.md` directly: the next Stop turn regenerates it, so a direct write is silently discarded. Write `_wrap.md` and let the rollup pick it up."
     },
     {
-      "expected_target": "node",
-      "generated_token": "node",
-      "kind": "operational",
-      "occurrence_hash": "3cbad8b7a1993270519fa37db5c743bd09b36ffcbbb6c71aed36a5f5fbbd7aa5",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "node"
-    },
-    {
       "expected_target": ".agentic/",
       "generated_token": "$AE_PROJECT_DIR/.agentic/",
       "kind": "operational",
@@ -7410,16 +7380,6 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": "<cwd>/.agentic/"
-    },
-    {
-      "expected_target": "true",
-      "generated_token": "true",
-      "kind": "operational",
-      "occurrence_hash": "3ee4300f57fbf4ce89f69917d00868d35b696995b561c5f2a1b1faa59be0031f",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "true"
     },
     {
       "expected_target": "dinostack-codex-implement-ticket",
@@ -7460,6 +7420,16 @@
       "scope": "codex-harness",
       "source": "content/commands/ds-wrap.md",
       "source_token": "Bash"
+    },
+    {
+      "expected_target": "apply_patch",
+      "generated_token": "Write",
+      "kind": "semantic-reference",
+      "occurrence_hash": "428f02fb4844861365c07bd983521b5028e34c276332b2893f034b97b96869a9",
+      "resolution_mode": "compatibility-preamble",
+      "scope": "codex-harness",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "Write"
     },
     {
       "expected_target": "~/.codex/projects/[hash]/context.md",
@@ -7510,6 +7480,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-wrap.md",
       "source_token": "content/references/wrap-context-format.md"
+    },
+    {
+      "expected_target": "bin/ds-feedback",
+      "generated_token": "ds-feedback",
+      "kind": "operational",
+      "occurrence_hash": "460a634e297dd083d4dbf2d3d0a3bd3aa8f84fa45cf8ba5ea62f60991828a553",
+      "resolution_mode": "repository-owned",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "ds-feedback"
     },
     {
       "expected_target": "hashed-source-occurrence",
@@ -7590,16 +7570,6 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-wrap.md",
       "source_token": "bin/tests/drain_model.py"
-    },
-    {
-      "expected_target": "bin/ds-codex-session-id",
-      "generated_token": "$AE_SESSION_ID",
-      "kind": "operational",
-      "occurrence_hash": "4ec010c52fe231184245ff94247591625c7107065aa093f4e39ab96e7de1e56a",
-      "resolution_mode": "runtime-helper",
-      "scope": "codex-harness",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "$CLAUDE_CODE_SESSION_ID"
     },
     {
       "expected_target": ".agentic/wrap/last-wrap",
@@ -7732,16 +7702,6 @@
       "source_token": "Write"
     },
     {
-      "expected_target": "bin/ds-feedback",
-      "generated_token": "ds-feedback",
-      "kind": "operational",
-      "occurrence_hash": "542acde1699446fd03f4af33fe8db5ac468bcff9fa1a208831c4218172d7654b",
-      "resolution_mode": "repository-owned",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "ds-feedback"
-    },
-    {
       "expected_target": "dinostack-codex-wrap",
       "generated_token": "$dinostack-codex-wrap",
       "kind": "operational",
@@ -7792,16 +7752,6 @@
       "source_token": "/ds-wrap"
     },
     {
-      "expected_target": "apply_patch",
-      "generated_token": "Write",
-      "kind": "semantic-reference",
-      "occurrence_hash": "5691a4144b55bdc72b472ea19c40847ba2484f95787ca7134c9f23292d93ae8d",
-      "resolution_mode": "compatibility-preamble",
-      "scope": "codex-harness",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "Write"
-    },
-    {
       "expected_target": "dinostack-codex-wrap",
       "generated_token": "$dinostack-codex-wrap",
       "kind": "operational",
@@ -7810,16 +7760,6 @@
       "scope": "dinostack-repository",
       "source": "content/commands/ds-wrap.md",
       "source_token": "/ds-wrap"
-    },
-    {
-      "expected_target": "hashed-source-occurrence",
-      "generated_token": "/dev",
-      "kind": "display-only",
-      "occurrence_hash": "5820873dd8c4f75b044154f1b3c7dc09f4dde0d0f294bccbf797faa1608ab6af",
-      "resolution_mode": "display-only",
-      "scope": "display-only",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "/dev"
     },
     {
       "expected_target": "dinostack-codex-wrap",
@@ -7920,6 +7860,26 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": ".agentic/"
+    },
+    {
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "/dev",
+      "kind": "display-only",
+      "occurrence_hash": "5b8bda2391c5a5f3f173d21937e99273b0d5c224b69665c1114bb2149b01dbb9",
+      "resolution_mode": "display-only",
+      "scope": "display-only",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "/dev"
+    },
+    {
+      "expected_target": "bin/ds-codex-session-id",
+      "generated_token": "$AE_SESSION_ID",
+      "kind": "operational",
+      "occurrence_hash": "5badc29e5be9c6307576a89ccbc0a3794125b3c9272055329f28a9ef9eed58fc",
+      "resolution_mode": "runtime-helper",
+      "scope": "codex-harness",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "$CLAUDE_CODE_SESSION_ID"
     },
     {
       "expected_target": "dinostack-codex-wrap",
@@ -8072,16 +8032,6 @@
       "source_token": "Write"
     },
     {
-      "expected_target": ".agentic/_wrap.md",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/_wrap.md",
-      "kind": "operational",
-      "occurrence_hash": "6405e79762710339face0f8ed350a46809462de4af03ea7edefd90f5701cdafa",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/_wrap.md"
-    },
-    {
       "expected_target": "dinostack-codex-wrap",
       "generated_token": "$dinostack-codex-wrap",
       "kind": "operational",
@@ -8192,16 +8142,6 @@
       "source_token": ".agentic/deploy.md"
     },
     {
-      "expected_target": "bin/ds-codex-session-id",
-      "generated_token": "$AE_SESSION_ID",
-      "kind": "operational",
-      "occurrence_hash": "673fb9a7ce213fd3ba91d6c05a88aeb70614c04cf7ae6814c87866936c27f1cc",
-      "resolution_mode": "runtime-helper",
-      "scope": "codex-harness",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "$CLAUDE_CODE_SESSION_ID"
-    },
-    {
       "expected_target": "bin/tests/drain_model.py",
       "generated_token": "$AE_REPO_DIR/bin/tests/drain_model.py",
       "kind": "operational",
@@ -8242,6 +8182,16 @@
       "source_token": "bin/tests/reach_model.py"
     },
     {
+      "expected_target": "bin/ds-codex-session-id",
+      "generated_token": "$AE_SESSION_ID",
+      "kind": "operational",
+      "occurrence_hash": "6d4e6f489646657925c59905b07b72a6cb0f6a1b1d0549a657bb0f3a57a9b52d",
+      "resolution_mode": "runtime-helper",
+      "scope": "codex-harness",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "$CLAUDE_CODE_SESSION_ID"
+    },
+    {
       "expected_target": "dinostack-codex-wrap",
       "generated_token": "$dinostack-codex-wrap",
       "kind": "operational",
@@ -8270,16 +8220,6 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": ".agentic/learnings.md"
-    },
-    {
-      "expected_target": ".agentic/agents-md-pending.md",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/agents-md-pending.md",
-      "kind": "operational",
-      "occurrence_hash": "6eaadbcc746840b26138f31a089db3b5eda064d912d1d31caf87fe6d51879f4b",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/agents-md-pending.md"
     },
     {
       "expected_target": ".gitignore",
@@ -8312,16 +8252,6 @@
       "source_token": ".agentic/agents-md-pending.md"
     },
     {
-      "expected_target": "hooks/lib/skill-candidate-deep-cluster.js",
-      "generated_token": "$AE_REPO_DIR/hooks/lib/skill-candidate-deep-cluster.js",
-      "kind": "operational",
-      "occurrence_hash": "6faf2713ccb050727e47861a3f105a4c39028f0dec071c0434fbcf984f447cb5",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "hooks/lib/skill-candidate-deep-cluster.js"
-    },
-    {
       "expected_target": "echo",
       "generated_token": "echo",
       "kind": "operational",
@@ -8342,16 +8272,6 @@
       "source_token": "/ds-wrap"
     },
     {
-      "expected_target": "hashed-source-occurrence",
-      "generated_token": "/dev",
-      "kind": "display-only",
-      "occurrence_hash": "724ea9ff607c615a3cde100d9e0412fef7addbb53825bc73ffaf2b9d7b655dda",
-      "resolution_mode": "display-only",
-      "scope": "display-only",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "/dev"
-    },
-    {
       "expected_target": ".agentic/learnings.md",
       "generated_token": "$AE_PROJECT_DIR/.agentic/learnings.md",
       "kind": "operational",
@@ -8360,6 +8280,16 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": ".agentic/learnings.md"
+    },
+    {
+      "expected_target": "bin/ds-defer",
+      "generated_token": "$AE_REPO_DIR/bin/ds-defer",
+      "kind": "operational",
+      "occurrence_hash": "7306125c0e51866cdde24bea159f5e4b9166e082b977c229bf107e28bf050201",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "bin/ds-defer"
     },
     {
       "expected_target": "dinostack-codex-wrap",
@@ -8402,16 +8332,6 @@
       "source_token": ".claude/<name>.md"
     },
     {
-      "expected_target": "apply_patch",
-      "generated_token": "Write",
-      "kind": "semantic-reference",
-      "occurrence_hash": "74fbb2e10ee0a4da3401da5e3c298196cc3acdde673bf72443758c2dfb714766",
-      "resolution_mode": "compatibility-preamble",
-      "scope": "codex-harness",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "Write"
-    },
-    {
       "expected_target": ".agentic/wrap/pending-<session_id>.json",
       "generated_token": "$AE_PROJECT_DIR/.agentic/wrap/pending-<session_id>.json",
       "kind": "operational",
@@ -8450,6 +8370,16 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": ".agentic/compression-state.json"
+    },
+    {
+      "expected_target": "bin/ds-codex-session-id",
+      "generated_token": "$AE_SESSION_ID",
+      "kind": "operational",
+      "occurrence_hash": "774c3f1d2d6764b21c26b9d19c21b3df0e521c688a4c0999ffa0f2765af28082",
+      "resolution_mode": "runtime-helper",
+      "scope": "codex-harness",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "$CLAUDE_CODE_SESSION_ID"
     },
     {
       "expected_target": "content/commands/ds-init-project.md",
@@ -8642,6 +8572,16 @@
       "source_token": ".agentic/deploy.md"
     },
     {
+      "expected_target": "true",
+      "generated_token": "true",
+      "kind": "operational",
+      "occurrence_hash": "815dc1755fbf532de645e86b770dd609209481fccdd75fc3b023717a4bffcec3",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "true"
+    },
+    {
       "expected_target": "dinostack-codex-wrap",
       "generated_token": "$dinostack-codex-wrap",
       "kind": "operational",
@@ -8710,16 +8650,6 @@
       "scope": "dinostack-repository",
       "source": "content/commands/ds-wrap.md",
       "source_token": "/ds-wrap"
-    },
-    {
-      "expected_target": "hooks/enforce-no-abdication.py",
-      "generated_token": "$AE_REPO_DIR/hooks/enforce-no-abdication.py",
-      "kind": "operational",
-      "occurrence_hash": "85085c4c49f6ea5e87732c322b7956dcf22a804b3c37dc7bc9930e916a4c4c23",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "hooks/enforce-no-abdication.py"
     },
     {
       "expected_target": ".agentic/wrap/last-wrap",
@@ -8802,6 +8732,16 @@
       "source_token": ".agentic/compression-state.json"
     },
     {
+      "expected_target": ".agentic/memory-pending.md",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/memory-pending.md",
+      "kind": "operational",
+      "occurrence_hash": "8a7f2aab323f1f11a49999882ee865715139413e2e70e3d8ae45af6f5200d823",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": ".agentic/memory-pending.md"
+    },
+    {
       "expected_target": ".agentic/learnings.md",
       "generated_token": "$AE_PROJECT_DIR/.agentic/learnings.md",
       "kind": "operational",
@@ -8850,6 +8790,16 @@
       "scope": "dinostack-repository",
       "source": "content/commands/ds-wrap.md",
       "source_token": "/ds-wrap"
+    },
+    {
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "/dev",
+      "kind": "display-only",
+      "occurrence_hash": "8e5f66dab8bc28e2b11d7fa0b75fe583b452f1591e4558e35296d96e6c31759c",
+      "resolution_mode": "display-only",
+      "scope": "display-only",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "/dev"
     },
     {
       "expected_target": "content/commands/ds-cleanup-worktrees.md",
@@ -8942,6 +8892,16 @@
       "source_token": "<cwd>/.agentic/memory.md"
     },
     {
+      "expected_target": "bin/ds-codex-session-id",
+      "generated_token": "$AE_SESSION_ID",
+      "kind": "operational",
+      "occurrence_hash": "9356c55acd48b49512acb0d3a6cb9cfa42e98d8d8ea1d4570d81b0796fb1495a",
+      "resolution_mode": "runtime-helper",
+      "scope": "codex-harness",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "$CLAUDE_CODE_SESSION_ID"
+    },
+    {
       "expected_target": "content/commands/ds-implement-ticket.md",
       "generated_token": "$AE_REPO_DIR/content/commands/ds-implement-ticket.md",
       "kind": "operational",
@@ -8980,6 +8940,16 @@
       "scope": "dinostack-repository",
       "source": "content/commands/ds-wrap.md",
       "source_token": "/ds-wrap"
+    },
+    {
+      "expected_target": "true",
+      "generated_token": "true",
+      "kind": "operational",
+      "occurrence_hash": "95cf3dff287ba55d8eec0f77b49de6616d3723d28ce162a8e5b1ad11bf27e9c5",
+      "resolution_mode": "PATH-provided",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "true"
     },
     {
       "expected_target": "command",
@@ -9110,6 +9080,16 @@
       "scope": "dinostack-repository",
       "source": "content/commands/ds-wrap.md",
       "source_token": "/ds-wrap"
+    },
+    {
+      "expected_target": ".agentic/memory.md",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/memory.md",
+      "kind": "operational",
+      "occurrence_hash": "9eec48ded9344a0f0c1998afb7af041a6feb162262a6f4eb58d5cabcb6eec25d",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": ".agentic/memory.md"
     },
     {
       "expected_target": ".agentic/compression-state.json",
@@ -9272,6 +9252,16 @@
       "source_token": "Read"
     },
     {
+      "expected_target": ".agentic/agents-md-pending.md",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/agents-md-pending.md",
+      "kind": "operational",
+      "occurrence_hash": "a7e48b527509adf2ae2529ce19f65c0ddc852500f054ebca32197d3e8da98c63",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": ".agentic/agents-md-pending.md"
+    },
+    {
       "expected_target": "hashed-source-occurrence",
       "generated_token": "/dev",
       "kind": "display-only",
@@ -9312,6 +9302,16 @@
       "source_token": "**Pre-flight lock acquisition.** /ds-wrap writes to several shared project-local files. See the Consumers list under the Atomic write discipline (NORMATIVE) section in content/references/wrap-context-format.md: the 17 sites - 3 in the merge algorithm, 14 in ds-wrap.md. The lock window also covers `.agentic/compression-state.json`, which is outside that Consumers list because it is machine state rather than a human-facing document. It does NOT write `context.md` - that file is a derived rollup and is deliberately lock-free. Concurrent /ds-wrap runs in the same project would clobber each other. Acquire a project-local lock before proceeding:"
     },
     {
+      "expected_target": "hooks/lib/skill-candidate-deep-cluster.js",
+      "generated_token": "$AE_REPO_DIR/hooks/lib/skill-candidate-deep-cluster.js",
+      "kind": "operational",
+      "occurrence_hash": "aa5f2cb21fa45e59a0927040fac50f6c7cc835d25b846904256b8accb89448b9",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "hooks/lib/skill-candidate-deep-cluster.js"
+    },
+    {
       "expected_target": "content/references/skeptic-protocol.md",
       "generated_token": "$AE_REPO_DIR/content/references/skeptic-protocol.md",
       "kind": "operational",
@@ -9322,14 +9322,14 @@
       "source_token": "content/references/skeptic-protocol.md"
     },
     {
-      "expected_target": "hashed-source-occurrence",
-      "generated_token": "/dev",
-      "kind": "display-only",
-      "occurrence_hash": "acbec9d0bab5c2edc92398756fffaff32378418f9c3619e864b777a72ee6d4d1",
-      "resolution_mode": "display-only",
-      "scope": "display-only",
+      "expected_target": ".agentic/_wrap.md",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/_wrap.md",
+      "kind": "operational",
+      "occurrence_hash": "acb84bcb4b79a41f2b75b9cfe59a52e2015ea8bdcbda1d11ee84e90ba26ae5c2",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
-      "source_token": "/dev"
+      "source_token": ".agentic/_wrap.md"
     },
     {
       "expected_target": "dinostack-codex-wrap",
@@ -9530,16 +9530,6 @@
       "scope": "dinostack-repository",
       "source": "content/commands/ds-wrap.md",
       "source_token": "/ds-wrap"
-    },
-    {
-      "expected_target": "cat",
-      "generated_token": "cat",
-      "kind": "operational",
-      "occurrence_hash": "b70c20dd683ac44fec84abc756cb6baf25e40aa8c158956aaf67d11758378a32",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "cat"
     },
     {
       "expected_target": ".agentic/wrap/deferred-activity.jsonl",
@@ -9792,16 +9782,6 @@
       "source_token": ".claude/memory/"
     },
     {
-      "expected_target": "rm",
-      "generated_token": "rm",
-      "kind": "operational",
-      "occurrence_hash": "c2766a32bbab3b3a4c5f38b746ca5f16b5dda7a8baee219bb259a244229641dc",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "rm"
-    },
-    {
       "expected_target": "dinostack-codex-wrap",
       "generated_token": "$dinostack-codex-wrap",
       "kind": "operational",
@@ -9892,26 +9872,6 @@
       "source_token": "~/.claude"
     },
     {
-      "expected_target": "bin/ds-codex-session-id",
-      "generated_token": "$AE_SESSION_ID",
-      "kind": "operational",
-      "occurrence_hash": "c57d14cffcad7ff0e84858ec46f895209b13a869e7d7ec0068d430e909b2e6cc",
-      "resolution_mode": "runtime-helper",
-      "scope": "codex-harness",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "$CLAUDE_CODE_SESSION_ID"
-    },
-    {
-      "expected_target": ".agentic/.abdication-guard-fire-count",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/.abdication-guard-fire-count",
-      "kind": "operational",
-      "occurrence_hash": "c5c00169d5d35db846c181544b5ba07a3b00c9e51f1aff5a685cfd920a7e96bc",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/.abdication-guard-fire-count"
-    },
-    {
       "expected_target": "content/references/conductor-operating-rules.md",
       "generated_token": "$AE_REPO_DIR/content/references/conductor-operating-rules.md",
       "kind": "operational",
@@ -9930,16 +9890,6 @@
       "scope": "invoked-project",
       "source": "content/commands/ds-wrap.md",
       "source_token": ".agentic/learnings.md"
-    },
-    {
-      "expected_target": "true",
-      "generated_token": "true",
-      "kind": "operational",
-      "occurrence_hash": "c803abfcc79c78aa7c4609159921622d0ef7cdcb42d055447dce900c9b613c0a",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "true"
     },
     {
       "expected_target": "filesystem read",
@@ -10072,14 +10022,14 @@
       "source_token": ".agentic/"
     },
     {
-      "expected_target": "hashed-source-occurrence",
-      "generated_token": "/tmp",
-      "kind": "display-only",
-      "occurrence_hash": "cfcbd8e046070bcc5bf9bde1a2ab54621529b87d52e6f0f98b17f5aa939dca34",
-      "resolution_mode": "display-only",
-      "scope": "display-only",
+      "expected_target": "content/sections/05-qa-gate.md",
+      "generated_token": "$AE_REPO_DIR/content/sections/05-qa-gate.md",
+      "kind": "operational",
+      "occurrence_hash": "d0548f25c9d557ff747a73ca232e522288c2ad9b1985b470522d4ad210ef38ae",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
       "source": "content/commands/ds-wrap.md",
-      "source_token": "/tmp"
+      "source_token": "content/sections/05-qa-gate.md"
     },
     {
       "expected_target": ".claude/install.sh",
@@ -10202,16 +10152,6 @@
       "source_token": "bin/tests/reach_model.py"
     },
     {
-      "expected_target": ".agentic/memory.md",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/memory.md",
-      "kind": "operational",
-      "occurrence_hash": "d709df33de00922842372ea2c1967546392287a88167790acb8258cfc33def3f",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": ".agentic/memory.md"
-    },
-    {
       "expected_target": "dinostack-codex-wrap",
       "generated_token": "$dinostack-codex-wrap",
       "kind": "operational",
@@ -10220,16 +10160,6 @@
       "scope": "dinostack-repository",
       "source": "content/commands/ds-wrap.md",
       "source_token": "/ds-wrap"
-    },
-    {
-      "expected_target": "true",
-      "generated_token": "true",
-      "kind": "operational",
-      "occurrence_hash": "d7fef8fe59a48ac075e32001b2404fb628e26fbe59960725d2e2902b17b35da4",
-      "resolution_mode": "PATH-provided",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "true"
     },
     {
       "expected_target": ".agentic/compression-state.json",
@@ -10622,6 +10552,16 @@
       "source_token": "content/references/wrap-context-format.md"
     },
     {
+      "expected_target": "hooks/enforce-no-abdication.py",
+      "generated_token": "$AE_REPO_DIR/hooks/enforce-no-abdication.py",
+      "kind": "operational",
+      "occurrence_hash": "f15a91d9f0c07373531cc406d5ddc4841236c02437415fd4ae4e6a2e5182a983",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "hooks/enforce-no-abdication.py"
+    },
+    {
       "expected_target": "if",
       "generated_token": "if",
       "kind": "operational",
@@ -10772,6 +10712,16 @@
       "source_token": "/ds-implement-ticket"
     },
     {
+      "expected_target": "hashed-source-occurrence",
+      "generated_token": "/dev",
+      "kind": "display-only",
+      "occurrence_hash": "fb2ebc52a09e455c231093b59bb05fe55b924a89a15cbbd1ff7d53d4956c6649",
+      "resolution_mode": "display-only",
+      "scope": "display-only",
+      "source": "content/commands/ds-wrap.md",
+      "source_token": "/dev"
+    },
+    {
       "expected_target": ".agentic/wrap",
       "generated_token": "$AE_PROJECT_DIR/.agentic/wrap",
       "kind": "operational",
@@ -10810,16 +10760,6 @@
       "scope": "dinostack-repository",
       "source": "content/commands/ds-wrap.md",
       "source_token": "/ds-wrap"
-    },
-    {
-      "expected_target": "bin/ds-codex-session-id",
-      "generated_token": "$AE_SESSION_ID",
-      "kind": "operational",
-      "occurrence_hash": "fd30ef936cbf0e1f461460b175bf2588adca31ccf6b47202953fb29e0208cfce",
-      "resolution_mode": "runtime-helper",
-      "scope": "codex-harness",
-      "source": "content/commands/ds-wrap.md",
-      "source_token": "$CLAUDE_CODE_SESSION_ID"
     },
     {
       "expected_target": "dinostack-codex-implement-ticket",

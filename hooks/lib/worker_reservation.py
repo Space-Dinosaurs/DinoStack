@@ -21,7 +21,7 @@ Public API: prepare, claim, bind, release, worker_checkout,
 
 Upstream deps: Python 3.9+ stdlib, git, ps on OpenCode, and the DinoStack checkout's
                bin/ds-status. A hooks snapshot finds that checkout through
-               .snapshot-meta.json.
+               .snapshot-meta.json. base_branch_declaration.py beside this file.
                ~/.agentic/workers/reservations.sqlite3 (directory 0700, file 0600).
 
 Downstream consumers: bin/ds-worker, bin/ds-codex-dispatch,
@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -174,58 +175,62 @@ def valid_branch(project: Path, branch: str) -> str:
     return branch
 
 
-def base_branch_declarations(text: str) -> list:
-    declarations: list = []
-    fence_character: Optional[str] = None
-    fence_length = 0
-    declaration = re.compile(
-        r"^\s*(?:[-*+]\s+)?(?:Declaration:\s*)?BASE_BRANCH:\s*(\S+)\s*$"
-    )
-    opening_fence = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-    for line in text.splitlines():
-        if fence_character is None:
-            fence_match = opening_fence.match(line)
-            if fence_match:
-                marker = fence_match.group(1)
-                trailing = fence_match.group(2)
-                if marker[0] == "`" and "`" in trailing:
-                    continue
-                fence_character = marker[0]
-                fence_length = len(marker)
-                continue
-        else:
-            closing_fence = re.compile(
-                rf"^ {{0,3}}{re.escape(fence_character)}{{{fence_length},}}[ \t]*$"
-            )
-            if closing_fence.fullmatch(line):
-                fence_character = None
-                fence_length = 0
-            continue
-        declaration_match = declaration.fullmatch(line)
-        if declaration_match:
-            declarations.append(declaration_match.group(1))
-    return declarations
+MISSING_ORIGIN = "missing origin; use an approved clone with an origin remote"
+# Pruning first matters: set-head fails while the new default branch has never been fetched.
+REFRESH_ORIGIN = "run `git fetch --prune origin`, then `git remote set-head origin --auto`"
+
+
+def _missing_base(branch: str) -> Refused:
+    return Refused(f"missing remote base origin/{branch}; correct a BASE_BRANCH line that names it, or "
+                   f"{REFRESH_ORIGIN}, and resolve the base again. In a single-branch clone, fetch the new base "
+                   "by name and add a line BASE_BRANCH: <branch> to AGENTS.md instead")
+
+
+def _declared_branch(text: str) -> Optional[str]:
+    path = Path(__file__).resolve().parent / "base_branch_declaration.py"
+    spec = importlib.util.spec_from_file_location("base_branch_declaration", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module._parse_base_branch_declaration(text)
 
 
 def resolve_base_branch(project: Path) -> str:
+    remote = "refs/remotes/origin/"
+
+    def exists(ref: str) -> bool:
+        return git_output(project, "show-ref", "--verify", "--quiet", ref).returncode == 0
+
     agents = project / "AGENTS.md"
-    if agents.is_file() and not agents.is_symlink():
+    if os.path.lexists(agents):
         try:
-            text = agents.read_text(encoding="utf-8")
-        except (OSError, UnicodeError) as exc:
+            target = agents.resolve(strict=True)
+            if not target.is_file() or not target.is_relative_to(project.resolve()):
+                raise Refused("project AGENTS.md is not a regular file inside the project; replace it with one")
+            text = target.read_text(encoding="utf-8")
+        # Python before 3.13 reports a symlink loop as RuntimeError.
+        except (OSError, RuntimeError, UnicodeError) as exc:
             raise Refused(f"cannot read project AGENTS.md: {exc}") from None
-        declarations = base_branch_declarations(text)
-        if len(declarations) > 1:
-            raise Refused("multiple BASE_BRANCH declarations in project AGENTS.md")
-        if declarations:
-            return valid_branch(project, declarations[0])
-    for branch in ("develop", "development"):
-        if git_output(project, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0:
+        declared = _declared_branch(text)
+        if declared:
+            valid_branch(project, declared)
+            if not exists(remote + declared):
+                # The clone may only lack the ref, so origin decides. If it cannot answer, prepare reports why.
+                listed = git_output(project, "ls-remote", "--heads", "origin", f"refs/heads/{declared}")
+                if listed.returncode == 0 and not listed.stdout:
+                    raise _missing_base(declared)
+            return declared
+
+    default = git_output(project, "symbolic-ref", "--quiet", f"{remote}HEAD").stdout.strip()
+    candidates = [default[len(remote):]] if default.startswith(remote) else []
+    candidates += [name for name in ("develop", "development") if exists(f"refs/heads/{name}")]
+    for branch in [*candidates, "main", "master"]:
+        if exists(f"{remote}{branch}"):
             return branch
-    raise Refused(
-        "no BASE_BRANCH declaration or local develop/development branch; "
-        "ask whether to use main (falling back to master) or establish a develop-based workflow"
-    )
+    if "origin" not in git(project, "remote").splitlines():
+        raise Refused(MISSING_ORIGIN)
+    raise Refused(f"no base branch found on origin; {REFRESH_ORIGIN}, "
+                  "or add a line BASE_BRANCH: <branch> to the project's AGENTS.md")
 
 
 def _source_root() -> Path:
@@ -310,7 +315,7 @@ def verify_worker(project: Path, args: dict, harness: str, fetch: bool) -> dict:
     if git_output(project, "rev-parse", "--verify", "HEAD^{commit}").returncode:
         raise Refused("unborn or invalid HEAD; establish an approved initial commit before dispatch")
     if "origin" not in git(project, "remote").splitlines():
-        raise Refused("missing origin; use an approved clone with an origin remote")
+        raise Refused(MISSING_ORIGIN)
     base = resolve_base_branch(project)
     ticket = args["ticket_branch"]
     if ticket is not None:
@@ -328,7 +333,7 @@ def verify_worker(project: Path, args: dict, harness: str, fetch: bool) -> dict:
         for ref in refs:
             if ref not in advertised:
                 if ref == refs[0]:
-                    raise Refused(f"missing remote base origin/{base}; verify the project's BASE_BRANCH and origin")
+                    raise _missing_base(base)
                 raise Refused(f"missing remote ticket branch origin/{ticket}; verify the ticket's branch name")
         expected = advertised[refs[-1]]
         if approval is not None and approval["base_commit"] != expected:

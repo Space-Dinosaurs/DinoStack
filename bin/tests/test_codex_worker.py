@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import sqlite3
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -82,6 +83,30 @@ def test_deleted_remote_base_even_with_cached_ref(ready):
     git(ready, "fetch", "origin")
     git(ready.parent / "origin", "update-ref", "-d", "refs/heads/main")
     denied(prepare(ready), "missing remote base origin/main")
+
+
+@pytest.mark.parametrize("refusal", ["missing remote base origin/main", "no base branch found on origin"])
+def test_refusal_commands_repair_an_unfetched_rename(ready, refusal):
+    (ready / "AGENTS.md").write_text("# Fixture\n")
+    git(ready, "fetch", "-q", "origin")
+    git(ready, "remote", "set-head", "origin", "main")
+    origin = ready.parent / "origin"
+    git(origin, "branch", "develop")
+    git(origin, "branch", "-m", "main", "trunk")
+    git(origin, "symbolic-ref", "HEAD", "refs/heads/trunk")
+    if refusal.startswith("missing"):
+        git(ready, "branch", "develop")
+        result = prepare(ready)
+    else:
+        git(ready, "update-ref", "-d", "refs/remotes/origin/main")
+        result = run(ready, "base-branch", ready)
+    denied(result, refusal)
+    commands = re.findall(r"`git ([^`]+)`", result.stderr)
+    assert len(commands) == 2
+    for command in commands:
+        git(ready, *command.split())
+    assert run(ready, "base-branch", ready).stdout.strip() == "trunk"
+    assert prepare(ready).returncode == 0
 
 
 def signed_review(ready, plan):

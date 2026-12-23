@@ -971,7 +971,8 @@ Upstream deps: Python 3 stdlib only (argparse, fnmatch, json, os, re, shutil,
                attribute access keeps working). `resolve_base_branch` and
                its helpers NO LONGER LIVE IN THIS FILE: every reference to
                them in this manifest means bin/_lib.py's copy, and their
-               normative docstrings are there. `_run` is the more
+               normative docstrings are there, or for the declaration
+               reader in hooks/lib/base_branch_declaration.py. `_run` is the more
                load-bearing of the two public imports - EVERY subprocess
                call in this file goes through it, so its `env=` REPLACEMENT
                semantics and synthetic rc=124 timeout result (see its

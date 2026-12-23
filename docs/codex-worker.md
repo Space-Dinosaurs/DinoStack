@@ -2,8 +2,9 @@
 
 The conductor runs these steps automatically in the invoking project. Use the
 installed DinoStack dispatcher from that project. Follow the
-Codex skill's planning and worktree steps first. If the project has no commit,
-origin or agreed remote base, stop and establish that baseline with the owner.
+Codex skill's planning and worktree steps first. If the project has no commit or
+origin, stop and establish that baseline with the owner. The dispatcher picks the
+base branch without asking. If it refuses, follow its message.
 Keep the primary checkout out of the writer pool.
 
 This procedure covers work in the project's own repository. For another
