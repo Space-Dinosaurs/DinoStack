@@ -320,7 +320,8 @@ class TestLiveTreeIsStamped(unittest.TestCase):
             for rule in ("private", "mktemp -d", "outside Git working trees", "last use",
                          "after successful submission", "separate command", "hidden entries",
                          "Stop on sharing, links, Git metadata, unexpected entries",
-                         'unlink "$file"', 'rmdir "$dir"', "Never use Trash"):
+                         "`unlink` per regular file", "`rmdir` on empty directories",
+                         "path literally: no variables or loops", "Never use Trash"):
                 self.assertIn(rule, text)
             self.assertNotIn("-delete", text)
 

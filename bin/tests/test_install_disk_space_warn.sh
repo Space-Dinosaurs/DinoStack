@@ -9,6 +9,8 @@
 #               that exists
 #          D2 - a second install leaves exactly one entry
 #          D3 - after uninstall.sh the entry is gone
+#          and, from the same runs, the same three facts for
+#          hooks/deny-subagent-bash-prompt.py on PermissionRequest "Bash".
 # Public API: ./bin/tests/test_install_disk_space_warn.sh
 #             Exits 0 on all pass, 1 on any failure.
 # Upstream deps: bash, python3, git, node (transitively, via build.sh), mktemp.
@@ -87,34 +89,34 @@ run_script() {
   return 0
 }
 
-# entries -> one JSON line per disk-space-warn entry in any event, tagged with
-# its event and matcher.
+# entries <hook-basename> -> one JSON line per entry for that hook in any event,
+# tagged with its event and matcher.
 entries() {
-  python3 - "$SETTINGS" <<'PYEOF'
+  python3 - "$SETTINGS" "$1" <<'PYEOF'
 import json, sys
 d = json.load(open(sys.argv[1]))
 for event, blocks in d.get("hooks", {}).items():
     for block in blocks:
         for h in block.get("hooks", []):
-            if "disk-space-warn.sh" in h.get("command", ""):
+            if sys.argv[2] in h.get("command", ""):
                 print(json.dumps({"event": event, "matcher": block.get("matcher"), **h}))
 PYEOF
 }
 
 check_wired() {
-  local label="$1" found n
-  found="$(entries)"
+  local label="$1" hook="$2" runner="$3" event="$4" matcher="$5" found n
+  found="$(entries "$hook")"
   n="$(grep -c . <<< "$found")"
   if [[ "$n" -ne 1 ]]; then
-    _fail "$label: expected exactly 1 disk-space-warn entry, found $n: $found"
+    _fail "$label: expected exactly 1 $hook entry, found $n: $found"
     return
   fi
-  if python3 - "$found" "$HOME_DIR" "$REPO_DIR" <<'PYEOF'
+  if python3 - "$found" "$HOME_DIR" "$REPO_DIR" "$hook" "$runner" "$event" "$matcher" <<'PYEOF'
 import json, os, re, sys
 e = json.loads(sys.argv[1])
-home, repo = sys.argv[2], sys.argv[3]
-assert e["event"] == "PostToolUse" and e["matcher"] == "*", e
-m = re.fullmatch(r"test -f (\S+/hooks/disk-space-warn\.sh) && bash (\S+) \|\| exit 0", e["command"])
+home, repo, hook, runner, event, matcher = sys.argv[2:8]
+assert e["event"] == event and e["matcher"] == matcher, e
+m = re.fullmatch(rf"test -f (\S+/hooks/{re.escape(hook)}) && {runner} (\S+) \|\| exit 0", e["command"])
 assert m and m.group(1) == m.group(2), e["command"]
 assert e.get("timeout") == 5, e
 path = m.group(1)
@@ -122,27 +124,35 @@ assert path.startswith(os.path.join(home, ".agentic", "hooks-snapshot") + "/"), 
 assert not path.startswith(repo + "/"), path
 assert os.path.isfile(path), path
 PYEOF
-  then _pass "$label"; else _fail "$label: not the guarded PostToolUse(*) snapshot form: $found"; fi
+  then _pass "$label"; else _fail "$label: not the guarded $event($matcher) snapshot form: $found"; fi
 }
 
+DISK=(disk-space-warn.sh bash PostToolUse "*")
+PROMPT=(deny-subagent-bash-prompt.py python3 PermissionRequest Bash)
+
 if run_script "$INSTALL_SH"; then
-  check_wired "D1: one guarded PostToolUse(*) entry, timeout 5, snapshot path"
+  check_wired "D1: one guarded PostToolUse(*) entry, timeout 5, snapshot path" "${DISK[@]}"
+  check_wired "D1: one guarded PermissionRequest(Bash) entry, timeout 5, snapshot path" "${PROMPT[@]}"
 else
   _fail "D1: install failed"
 fi
 
 if run_script "$INSTALL_SH"; then
-  check_wired "D2: a second install leaves one entry"
+  check_wired "D2: a second install leaves one low-disk entry" "${DISK[@]}"
+  check_wired "D2: a second install leaves one subagent-prompt entry" "${PROMPT[@]}"
 else
   _fail "D2: second install failed"
 fi
 
 if run_script "$UNINSTALL_SH"; then
-  if [[ -z "$(entries)" ]]; then
-    _pass "D3: uninstall removed the entry"
-  else
-    _fail "D3: a disk-space-warn entry survived uninstall: $(entries)"
-  fi
+  for hook in "${DISK[0]}" "${PROMPT[0]}"; do
+    left="$(entries "$hook")"
+    if [[ -z "$left" ]]; then
+      _pass "D3: uninstall removed the $hook entry"
+    else
+      _fail "D3: a $hook entry survived uninstall: $left"
+    fi
+  done
 else
   _fail "D3: uninstall failed"
 fi

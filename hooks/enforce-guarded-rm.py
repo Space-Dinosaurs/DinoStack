@@ -120,9 +120,9 @@ REASON_TEMPLATE = (
     "Blocked (enforce-guarded-rm, DS-261): rm operand {op} expands unguarded "
     "variable(s) {vars}. An empty or unset value collapses the path "
     "(e.g. $B/x -> /x), and an interactive Claude Code session may stop to "
-    "ask the operator. Rewrite each as ${{VAR:?}} "
-    '(e.g. rm "${{B:?}}"/"${{s:?}}"/file), or write the files under a literal '
-    "scratchpad path and rm that literal path."
+    "ask the operator. Write each file's full literal path instead (for example "
+    "under your scratchpad). Where a recipe needs a variable, write it as "
+    "${{VAR:?}}."
 )
 
 _RESERVED = frozenset(

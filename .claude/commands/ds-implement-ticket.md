@@ -500,7 +500,7 @@ Skipped when open-goal `dry_run` is true (go to Phase 12). **Full route:** fires
 4. **Fix pass** ("on origin" form; Low route: the Low engineer, Phase 5 §Low route): the failures, the prior summary, fix only the failing criteria, cite `content/references/qa-regression-obligation.md` (a regression test, or a `.agentic/qa-regressions.md` exception), and from iteration 2 the surgical-edit directive (tied to a QA failure id). `BLOCKED`: `blocked`, batch routing, **W5** (`target_state: $TRACKER_STATE_BLOCKED`; `[phase: tracker-writeback | site: W5 | target: $TRACKER_STATE_BLOCKED]`), escalate. `NEEDS_CONTEXT` as Phase 6.
 5. Claimed fixes `addressed`, increment, overwrite, back to 1.
 
-After each terminal outcome, once the curator below has read the report: `for f in "${SCREENSHOT_JSON_PATH:-}" "${QA_REPORT_PATH:-}"; do [ -z "$f" ] || rm -f "${f:?}" 2>/dev/null || true; done`.
+After each terminal outcome, once the curator below has read the report, `rm -f` the files `SCREENSHOT_JSON_PATH` and `QA_REPORT_PATH` name (skip unset ones), writing each path literally.
 
 ### QA regressions curator (Phase 6b clean exit)
 
