@@ -406,8 +406,8 @@ CORPUS.append((
     "prose_ballot_compliant_allow",
     "Fixed the login bug and added a regression test.\n\n"
     "## Operator decisions\n\n"
-    "- Proceed with approach A for the retry policy (Recommended) [stop: ratify] - matches the existing pattern in src/foo.ts.\n"
-    "- Proceed with approach B for the cache eviction window. Recommendation: use a 5 minute TTL to match the session cache. [stop: ratify]",
+    "- Proceed with approach A for the retry policy (Recommended) [stop: ratify - vision.md amendment] - matches the existing pattern in src/foo.ts.\n"
+    "- Proceed with approach B for the cache eviction window. Recommendation: use a 5 minute TTL to match the session cache. [stop: ratify - vision.md amendment]",
     False,
 ))
 # g8-02: a single decision item with a marker. Pins that a lone recommended
@@ -419,7 +419,7 @@ CORPUS.append((
     "prose_ballot_single_item_allow",
     "Fixed the login bug and added a regression test.\n\n"
     "## Operator decisions\n\n"
-    "- Proceed with approach A for the retry policy (Recommended) [stop: ratify] - matches the existing pattern in src/foo.ts.",
+    "- Proceed with approach A for the retry policy (Recommended) [stop: ratify - vision.md amendment] - matches the existing pattern in src/foo.ts.",
     False,
 ))
 

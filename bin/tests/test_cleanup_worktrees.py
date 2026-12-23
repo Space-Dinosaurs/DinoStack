@@ -833,7 +833,7 @@ def test_agentic_events_jsonl_only_is_disposable_by_default(tmp_path):
         (".agentic/.nested-worktree-spawn-x.json", "{}\n"),
         (".agentic/.telemetry-health.json", "{}\n"),
         (".agentic/.turn-shape-guard-fire-count", "1\n"),
-        (".agentic/.abdication-guard-fire-count", "1\n"),
+        (".agentic/.abdication-guard-fire-count-x", "1\n"),
         (".agentic/.capture-gap-last-sweep", "2026-09-24T00:00:00Z\n"),
         (".agentic/.capture-gap-surfaced", "x\n"),
         (".agentic/.last-architect-spawn", "x\n"),

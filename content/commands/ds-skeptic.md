@@ -118,12 +118,10 @@ Return to Step 2 with the revised output.
 
 ## Step 5 - Escalation
 
-After the same finding is contested for 2 or more re-routes without resolution: stop. Escalate to the human with:
+After the same finding is contested for 2 or more re-routes without resolution: stop and take the cap exit (`content/sections/05-qa-gate.md` §Re-route limits). A cap blocker goes to the human with:
 - The full exchange log
 - The contested findings
 - Worker positions and Skeptic positions on each unresolved finding
-
-Do not attempt further re-routes without human direction.
 
 ---
 

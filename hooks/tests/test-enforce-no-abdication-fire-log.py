@@ -6,8 +6,8 @@ Purpose: regression guard for enforce-no-abdication.py's fire-log wiring.
          hooks/lib/enforcement_log.py. It contributed zero rows to
          .agentic/.enforcement-fires.jsonl across 2026-08-03..2026-08-14
          while the other hooks contributed 1059, and its only other state
-         (.agentic/.abdication-guard-fire-count) is reset to 0 on every
-         clean turn, so it retained no history. Its effect was therefore
+         (.agentic/.abdication-guard-fire-count-<session_id>) is deleted on
+         every clean turn, so it retained no history. Its effect was therefore
          unmeasurable in either direction and every claim about whether it
          fires - including "it never fires" - was unfalsifiable.
 
@@ -295,8 +295,8 @@ def test_compliant_ballot_allow_is_distinguishable() -> None:
     cwd = make_cwd()
     msg = (
         "## Operator decisions\n\n"
-        "- Ship option A. Recommendation: yes, it matches the existing pattern. [stop: ratify]\n"
-        "- Ship option B (Recommended) [stop: ratify]\n"
+        "- Ship option A. Recommendation: yes, it matches the existing pattern. [stop: ratify - vision.md amendment]\n"
+        "- Ship option B (Recommended) [stop: ratify - vision.md amendment]\n"
     )
     rc, stdout, _ = run_hook(cwd, make_payload(cwd, msg))
     check(
@@ -615,7 +615,7 @@ def test_counter_write_failure_path_logs() -> None:
     # unwritable (which would also suppress the fire-log row we are asserting):
     # a DIRECTORY at the counter path makes os.replace() raise, so the hook
     # takes its "classifier fired but the counter write failed" branch.
-    counter_dir = os.path.join(cwd, ".agentic", ".abdication-guard-fire-count")
+    counter_dir = os.path.join(cwd, ".agentic", ".abdication-guard-fire-count-test-abdication-firelog")
     os.makedirs(counter_dir, exist_ok=True)
 
     rc, stdout, _ = run_hook(cwd, make_payload(cwd, BALLOT_MSG))

@@ -78,8 +78,12 @@ def base(adapter):
             + ", on its own, then continue the task.")
 
 
+RETEST = (" Re-test every unanswered question the summary carries against the stop "
+          "conditions: decide and report any that none admits; never act on the rest.")
+
+
 def expected(adapter):
-    text = base(adapter)
+    text = base(adapter) + RETEST
     if adapter == "pi":
         return text + "\n"
     return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}) + "\n"

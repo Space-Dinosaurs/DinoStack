@@ -1,9 +1,9 @@
 # methodology baseline: one <basename> <sha256> line per content/sections/[0-9][0-9]-*.md
 01-activation-preflight.md b594c8596e542f53fd0a4fc7be1fe3dc8672f1a13d45a6cbc629046560091e39
-02-delegation.md 419fa55a6bfd99947a690286f760b4a8fd05cd5ae596acc231bc105486f90991
+02-delegation.md 5f7b130e3f08451fa33425ab17e7770077af38eb0d2434d29bd7f9ad587fcf85
 03-planning-artifacts.md 295ba7991291ca0644130ac768ac2c615d656e72c608be8dcf5bd1b84fb54596
 04-risk-classification.md e107db02ec1a0267a574db4e48f89ed2cc7cfcd01af7b5b6c55e7581f79a1ce1
-05-qa-gate.md aeec1b2e77dd1603995e660a45fa57423bf875eeb2cb135f0376f693d26831f2
+05-qa-gate.md 1631b84a87bcda4c7aaa225f197011f00e6a3293c4036bb4805ceba7591e731f
 06-capability-preflight.md 1c73317c311da55f24cd50a6f6a549f123ffd1b2707db4973cd77b41ebd91428
 07-cross-session-loop-resume.md 085720db68a80ec9676fdb7c33cd82e606327c30031ae1ad16bb111260fc2691
 08-task-state-file.md 1116e2b83dae5f66ae9e3576f5c82a03d1d081b53919232228f8726a96aa4650

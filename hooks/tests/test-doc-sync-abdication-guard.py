@@ -7,11 +7,11 @@ prose-ballot classifier fix left stale in three further published docs
 (docs/safe-configuration.md, docs/configuration-reference.md,
 docs/components.md) - the guard now blocks four shapes (permission-seeking
 interrogative, stalled surface-and-proceed, prose co-equal ballot, and a
-recommended decision item with no `[stop: <label>]` tag), and a doc that
+lone or marked decision item with no `[stop: <label> - <reason>]` tag), and a doc that
 names fewer is factually wrong about live hook behavior.
 
 Why this exists: `abdication_guard_enabled` has no code-level default - an
-absent key leaves the guard inert (see hooks/enforce-no-abdication.py:1357,
+absent key leaves the guard inert (see hooks/enforce-no-abdication.py,
 `config.get("abdication_guard_enabled") is not True`). Two of the three
 corrected files (hooks/enforce-no-abdication.py's own inline comment and
 docs/components.md's config entry) directly asserted the opposite - that
@@ -39,6 +39,7 @@ one at a time in a scratch copy and confirming this suite fails on each
 by the confirming repo-wide grep for the two literal phrasings returning
 zero hits at the time this test was written.
 """
+import html
 import os
 import re
 import sys
@@ -267,12 +268,12 @@ STOP_TAG_DOCS = [
 
 def test_docs_name_stop_tag() -> int:
     """Assertions 17-22: each doc that lists the guard's shapes names the
-    untagged-decision shape by its `[stop:` tag."""
+    untagged-decision shape by its full `[stop: <label> - <reason>]` tag."""
     print("\n  [MUST STATE: untagged-decision shape in each shape list]")
     failed = 0
     for n, rel_path in enumerate(STOP_TAG_DOCS, start=17):
-        ok = "[stop:" in read_file(rel_path)
-        print(f"  [{'PASS' if ok else 'FAIL'}] {n}. {rel_path} names the [stop: <label>] tag")
+        ok = "[stop: <label> - <reason>]" in html.unescape(read_file(rel_path))
+        print(f"  [{'PASS' if ok else 'FAIL'}] {n}. {rel_path} names the [stop: <label> - <reason>] tag")
         if not ok:
             failed += 1
     return failed

@@ -404,7 +404,8 @@ Engineer implements                               (only runs if Phase 6 exits cl
 Skeptic reviews ──> sign-off? ──> Phase 6b ──>  QA verifies ──> PASS? ──> Phase 7
     │ Critical/Major found?                           │ failures?
     └── Engineer fix pass ──> loop back              └── Engineer fix pass ──> loop back
-    │ cap_reached / convergence? ──> ESCALATE        │ cap / convergence? ──> ESCALATE
+    │ cap / convergence?                             │ cap / convergence? ──> ESCALATE
+    └── cap blocker? ESCALATE : last fix, ship
 ```
 
 - **3 fix passes in the Skeptic loop, 3 in the QA loop** - caps are independent (Skeptic cap and QA cap are separate budgets)
@@ -435,7 +436,7 @@ The loop is a named protocol primitive - not ad-hoc re-routing. Every iteration 
 <div class="columns">
 <div class="card">
 <strong>cap_reached</strong><br/>
-The loop's fix passes ran out (3 in a Skeptic loop, 3 in a QA loop). An unresolved Critical always escalates - the cap never ships a Critical. Otherwise the conductor ships (accepted debt in the PR body) or escalates.
+The loop's fix passes ran out (3 in a Skeptic loop, 3 in a QA loop). A failed QA loop, an open Critical, or an open Major touching security-sensitive or irreversible work escalates; otherwise one last fix pass, then ship with accepted debt.
 </div>
 <div class="card">
 <strong>convergence_failure</strong><br/>
@@ -447,10 +448,10 @@ Engineer returned BLOCKED - hit a design conflict that fix passes cannot resolve
 </div>
 </div>
 
-The conductor surfaces the raw finding history and waits for human direction. It does not synthesize fix suggestions.
+On an escalation, the conductor surfaces the raw finding history and waits for human direction. It does not synthesize fix suggestions.
 
 <div class="callout">
-The loop terminates cleanly or escalates. It never runs forever.
+The loop ends clean, ships with accepted debt, or escalates. It never runs forever.
 </div>
 
 ---
