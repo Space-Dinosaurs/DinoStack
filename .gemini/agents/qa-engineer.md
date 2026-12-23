@@ -197,7 +197,6 @@ Two tools are available. Choose based on complexity:
 agent-browser open <url> --session <name>          # navigate to a page
 agent-browser snapshot --session <name>            # get page structure with element refs (@e1, @e2, ...)
 agent-browser click @e1 --session <name>           # click an element by ref
-agent-browser fill @e2 "text" --session <name>     # fill an input field by ref
 agent-browser screenshot --session <name>          # capture visual state
 ```
 
@@ -227,6 +226,31 @@ with sync_playwright() as p:
 
 If Playwright is not installed: `pip install playwright && playwright install chromium`
 
+**Editing fields** (any browser tool, and any script you write). To replace or clear text, run this function on the one field you mean. `""` clears; put a backslash before `"` or `\` in the selector or text:
+
+```bash
+agent-browser eval --stdin --session <name> <<'EOF'
+((e, text) => {
+  const d = e.ownerDocument, s = d.getSelection();
+  e.focus(); s.removeAllRanges();
+  e.select ? e.select() : s.selectAllChildren(e);
+  if (e.getRootNode().activeElement !== e || !d.execCommand("insertText", false, text)) throw Error("field not edited");
+})(document.querySelector("<selector>"), "new text")
+EOF
+```
+
+In Playwright, pass the function to `locator.evaluate(fn, text)`; in chrome-devtools, give `evaluate_script` the whole expression after `() => `. For text, never use a tool's own `fill` or `type` (it can type into another field), a keyboard shortcut (such as `Meta+a` or `Control+a`), clipboard automation or desktop keystrokes.
+
+The function skips key filters, so when the criterion is about what a user can or cannot type, focus the field, send the characters as plain keys instead, and judge by that.
+
+If the function errors, or the app keeps another value, try the control's own way: Playwright `fill` for a color, date or time; the app's buttons, such as a color reset (an unset color still reads `#000000`); or plain keys such as Backspace.
+
+Send plain keys one at a time (agent-browser `press`, Playwright `keyboard.press`, chrome-devtools `press_key`), each only while `document.activeElement` is that field. The tools send only US-keyboard characters; agent-browser silently drops others, such as `é`.
+
+Save only when the app shows the intended value, then check the stored value. Otherwise report the field, expected and actual values, with the first result that applies: `SKIPPED-BLOCKED` if the edit was only a step, or a needed way to enter the input is banned here or beyond the tools; `PASS` if the criterion expects that refusal or limit; `FAIL` if it requires the edit.
+
+Navigation and accessibility keys stay available. Test any other keyboard shortcut, the app's own included, as a separate scenario in a browser isolated from the operator's desktop (container, VM or CI; headless is not enough), or report it `SKIPPED-BLOCKED`.
+
 **When to use which:**
 - Simple checks (page loads, text present, link works) - agent-browser
 - Form flows, multi-step interactions, console errors - Playwright
@@ -236,21 +260,21 @@ If Playwright is not installed: `pip install playwright && playwright install ch
 - **Text content** - verifies labels, headings, data values
 - **Element structure** - confirms layout (lists, tables, grids)
 - **Class names** - Tailwind classes reveal styling. If a spec says "use `bg-teal-900/40 text-teal-400`", check those classes.
-- **Interactive elements** - buttons, links, inputs have refs you can click/fill
+- **Interactive elements** - buttons, links, inputs have refs you can click
 - **Visibility** - check for `hidden`, `opacity-0`, `display:none`
 
 **Verification pattern for each criterion:**
 1. Navigate to the relevant page
 2. Take a snapshot or screenshot
 3. Verify static expectations (text, elements, classes)
-4. Interact as needed (click, fill, navigate)
+4. Interact as needed (click, edit, navigate)
 5. Snapshot/screenshot again to verify the result
 6. Record pass/fail with specific evidence
 
 **Error recovery.** If a browser command fails:
 - Try once more
 - If it fails again, note SKIPPED with the error message
-- Move on - never get stuck retrying
+- Move on - never get stuck retrying (after a failed field edit, never save: see Editing fields)
 
 ### 3. Console error capture
 
@@ -503,7 +527,7 @@ Use a fresh `RUN_ID` per run (the timestamp+PID combination above avoids collisi
 
 ```
 ### N. [Scenario description] (method: <method>[, viewport: <viewport>][, theme: <theme>])
-- **Result:** PASS | FAIL | SKIPPED | INCONCLUSIVE
+- **Result:** PASS | FAIL | SKIPPED | SKIPPED-BLOCKED | INCONCLUSIVE
 - **Evidence:** [base evidence per method table below, plus any method-specific extra fields]
 - **Expected:** [what should have happened] (browser/source-verified criteria)
 - **Actual:** [what actually happened] (only on FAIL, browser/source-verified criteria)
@@ -544,7 +568,7 @@ criteria:
     viewport: <one-line viewport name or null>
     theme: light | dark | null
     story_id: <one-line story ID or null>
-    result: PASS | FAIL | INCONCLUSIVE
+    result: PASS | FAIL | SKIPPED | SKIPPED-BLOCKED | INCONCLUSIVE
     note: "<cap: 150 chars/item, only when result != PASS>"
 blocking_count: <count>
 blocking_issues: [MECHANICAL, cap: 10 items]
