@@ -474,12 +474,17 @@ done
 
 # Codex workers guessed a path for the engineer rules, or cut the dispatcher's
 # output short, so cross-repo-engineer carries the rules in its instructions.
-python3 - "$AGENTS_TOML_DST" <<'PYEOF'
+# They get one meaning for `<refs>`, so the engineer role's own definition goes.
+python3 - "$AGENTS_TOML_DST" "$CODEX_REFS_DEFINITION" <<'PYEOF'
 import sys
 from pathlib import Path
 
 agents = Path(sys.argv[1])
+refs_definition = sys.argv[2] + "\n\n"
 rules = (agents / "engineer.toml").read_text(encoding="utf-8").split('developer_instructions = """\n', 1)[1]
+if rules.count(refs_definition) != 1:
+    sys.exit("ERROR: engineer.toml: expected the <refs> definition once, update .codex/build.sh")
+rules = rules.replace(refs_definition, "")
 path = agents / "cross-repo-engineer.toml"
 text = path.read_text(encoding="utf-8")
 for old, new in (
