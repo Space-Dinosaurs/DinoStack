@@ -470,11 +470,11 @@ hr {
 }
 " lang="C" class="highlight" data-marpit-pagination="3" style="--paginate:true;--class:highlight;--theme:default;--style:@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;600;700;800;900&amp;family=Nunito+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@300;400;500&amp;display=swap')
 ;" data-marpit-pagination-total="13">
-<h2 id="browser-paths-leave-no-window">Browser paths leave no window</h2>
+<h2 id="browser-paths-leave-no-browser-window">Browser paths leave no browser window</h2>
 
-<p>An agent-driven browser opens no window on your desktop, and the CLI path's daemon does not have to outlive its run indefinitely:</p>
+<p>An agent-driven browser opens no browser window on your desktop, and the CLI path's daemon does not have to outlive its run indefinitely:</p>
 <ul>
-<li><strong>MCP path</strong> - <code>chrome-devtools</code> is registered <code>--headless --isolated</code>: no window, and a throwaway profile per server; on macOS, if you accept the prompt, agent-browser's Chrome for Testing when installed (no code-sign clones)</li>
+<li><strong>MCP path</strong> - <code>chrome-devtools</code> is registered <code>--headless --isolated</code>: no browser window, and a throwaway profile per server; on macOS, if you accept the prompt, agent-browser's Chrome for Testing when installed (no code-sign clones)</li>
 <li><strong>CLI path</strong> - <code>agent-browser</code> daemons detach from their session; on Claude Code a reaper hook closes a session when the agent that opened it ends, and the optional <code>AGENT_BROWSER_IDLE_TIMEOUT_MS</code> stops any daemon after 10 idle minutes</li>
 </ul>
 <div class="callout">
