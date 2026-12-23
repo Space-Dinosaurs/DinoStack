@@ -227,7 +227,7 @@ with sync_playwright() as p:
 
 If Playwright is not installed: `pip install playwright && playwright install chromium`
 
-**Editing fields** (any browser tool, and any script you write). To replace or clear text, run this function on the one field you mean. `""` clears; put a backslash before `"` or `\` in the text, and use single quotes inside the selector:
+**Editing fields** (any browser tool, and any script you write). To replace or clear text, run this function on the one field you mean. `""` clears; put a backslash before `"` or `\` in the selector or text:
 
 ```bash
 agent-browser eval --stdin --session <name> <<'EOF'
@@ -242,9 +242,13 @@ EOF
 
 In Playwright, pass the function to `locator.evaluate(fn, text)`; in chrome-devtools, give `evaluate_script` the whole expression after `() => `. For text, never use a tool's own `fill` or `type` (it can type into another field), a keyboard shortcut (such as `Meta+a` or `Control+a`), clipboard automation or desktop keystrokes.
 
-If it errors, or the app keeps another value, try the control's own way: Playwright `fill` for a color, date or time; the app's buttons, such as a color reset (an unset color still reads `#000000`); or plain keys such as Backspace, each sent only while `document.activeElement` is that field.
+The function skips key filters, so when the criterion is about what a user can or cannot type, focus the field, send the characters as plain keys instead, and judge by that.
 
-Save only when the app shows the intended value, then check the stored value. Otherwise report the field, expected and actual values: `PASS` if the criterion expects that refusal or limit; `FAIL` if the criterion requires the edit and the app refuses it; `SKIPPED-BLOCKED` if the edit was only a step, or the only way left is banned here or beyond the tools.
+If the function errors, or the app keeps another value, try the control's own way: Playwright `fill` for a color, date or time; the app's buttons, such as a color reset (an unset color still reads `#000000`); or plain keys such as Backspace.
+
+Send plain keys one at a time (agent-browser `press`, Playwright `keyboard.press`, chrome-devtools `press_key`), each only while `document.activeElement` is that field. The tools send only US-keyboard characters; agent-browser silently drops others, such as `é`.
+
+Save only when the app shows the intended value, then check the stored value. Otherwise report the field, expected and actual values, with the first result that applies: `SKIPPED-BLOCKED` if the edit was only a step, or a needed way to enter the input is banned here or beyond the tools; `PASS` if the criterion expects that refusal or limit; `FAIL` if it requires the edit.
 
 Navigation and accessibility keys stay available. Test any other keyboard shortcut, the app's own included, as a separate scenario in a browser isolated from the operator's desktop (container, VM or CI; headless is not enough), or report it `SKIPPED-BLOCKED`.
 
