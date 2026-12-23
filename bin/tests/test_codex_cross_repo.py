@@ -365,12 +365,14 @@ def test_a_reservation_changes_no_ordinary_patch(world):
     world.reserve(checkout=world.sibling)
     hidden = hide_reservation(world)
     (world.sibling / "out").symlink_to(world.off / "AGENTS.md")
+    (world.off / " led").symlink_to(world.sibling)
     head = "*** Update File: doc.md\n@@\n"
     try:
         for body in (f"{head} # T\n\n ***\n \n-a\n+b", f"{head}  *** Update File: x\n-***\n+---\n*** End of File",
                      f"{head}-a\n+b".replace("\n", "\r\n"), "*** Add File: how.md\n+*** Begin Patch\n+*** Add File: y"):
             assert world.patch(None, None, body=body, cwd=str(world.off)) == "", body
-        for body in (f"*** Add File: a\n+x\n  *** Add File: {world.sibling}/x\n+x", f"*** Delete File: {world.sibling}/out"):
+        for body in (f"*** Add File: a\n+x\n  *** Add File: {world.sibling}/x\n+x", f"*** Delete File: {world.sibling}/out",
+                     "*** Add File:  led/x\n+x"):
             assert "reserved for another worker" in world.patch(None, None, body=body, cwd=str(world.off)), body
     finally:
         hidden.chmod(0o700)

@@ -333,8 +333,9 @@ def test_one_unreadable_checkout_leaves_the_other_reservations_alone(world):
     world.reserve(checkout=world.sibling)
     hidden = hide_reservation(world)
     try:
-        for target in (world.sibling / "x", f"{world.a}/{'n' * 300}/../../b/{world.sibling.relative_to(world.b)}/x"):
-            assert "reserved for another worker" in world.write(target, agent="e", role="engineer"), target
+        assert "reserved for another worker" in world.write(world.sibling / "x", agent="e", role="engineer")
+        for target in (f"{world.a}/{'n' * 300}/../x", "/.vol/1/2/x", overlong_link(world.a / "long", world.sibling) / "x"):
+            assert "cannot be checked" in world.write(target, agent="e", role="engineer"), target
         assert world.write(world.own / "x", agent="e", role="engineer") == ""
     finally:
         hidden.chmod(0o700)

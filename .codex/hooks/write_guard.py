@@ -50,10 +50,11 @@ def loose_names(event):
     """Read file names as leniently as Codex. Patch text that only looks like a header adds a check, not a refusal."""
     headers = (re.match(r"\s*\*\*\* (?:Add File|Delete File|Update File|Move to): (.*)", line, re.S)
                for line in event["tool_input"]["command"].split("\n"))
-    names = [header[1].strip() for header in headers if header]
+    # Codex keeps spaces before a name and drops white space after it.
+    names = [header[1].rstrip(" \t\v\f\r") for header in headers if header]
     if any(re.search(r"[\x00-\x1f\x7f]", name) for name in names):
         raise ValueError("Codex drops some control characters from a name")
-    return names
+    return [name.rstrip() for name in names]
 
 
 def targets(event):
