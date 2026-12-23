@@ -227,7 +227,7 @@ with sync_playwright() as p:
 
 If Playwright is not installed: `pip install playwright && playwright install chromium`
 
-**Editing fields** (any browser tool, and any script you write). To replace or clear text, run this function on the one field you mean. `""` clears; put a backslash before `"` or `\` in the text:
+**Editing fields** (any browser tool, and any script you write). To replace or clear text, run this function on the one field you mean. `""` clears; put a backslash before `"` or `\` in the text, and use single quotes inside the selector:
 
 ```bash
 agent-browser eval --stdin --session <name> <<'EOF'
@@ -244,7 +244,7 @@ In Playwright, pass the function to `locator.evaluate(fn, text)`; in chrome-devt
 
 If it errors, or the app keeps another value, try the control's own way: Playwright `fill` for a color, date or time; the app's buttons, such as a color reset (an unset color still reads `#000000`); or plain keys such as Backspace, each sent only while `document.activeElement` is that field.
 
-Save only when the app shows the intended value, then check the stored value. Otherwise report the field, expected and actual values: `FAIL` if the criterion requires the edit and the app refuses it; `SKIPPED-BLOCKED` if the edit was only a step, or the only way left is banned here or beyond the tools.
+Save only when the app shows the intended value, then check the stored value. Otherwise report the field, expected and actual values: `PASS` if the criterion expects that refusal or limit; `FAIL` if the criterion requires the edit and the app refuses it; `SKIPPED-BLOCKED` if the edit was only a step, or the only way left is banned here or beyond the tools.
 
 Navigation and accessibility keys stay available. Test any other keyboard shortcut, the app's own included, as a separate scenario in a browser isolated from the operator's desktop (container, VM or CI; headless is not enough), or report it `SKIPPED-BLOCKED`.
 
@@ -524,7 +524,7 @@ Use a fresh `RUN_ID` per run (the timestamp+PID combination above avoids collisi
 
 ```
 ### N. [Scenario description] (method: <method>[, viewport: <viewport>][, theme: <theme>])
-- **Result:** PASS | FAIL | SKIPPED | INCONCLUSIVE
+- **Result:** PASS | FAIL | SKIPPED | SKIPPED-BLOCKED | INCONCLUSIVE
 - **Evidence:** [base evidence per method table below, plus any method-specific extra fields]
 - **Expected:** [what should have happened] (browser/source-verified criteria)
 - **Actual:** [what actually happened] (only on FAIL, browser/source-verified criteria)
@@ -565,7 +565,7 @@ criteria:
     viewport: <one-line viewport name or null>
     theme: light | dark | null
     story_id: <one-line story ID or null>
-    result: PASS | FAIL | INCONCLUSIVE
+    result: PASS | FAIL | SKIPPED | SKIPPED-BLOCKED | INCONCLUSIVE
     note: "<cap: 150 chars/item, only when result != PASS>"
 blocking_count: <count>
 blocking_issues: [MECHANICAL, cap: 10 items]
