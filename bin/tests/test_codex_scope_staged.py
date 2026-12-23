@@ -135,4 +135,9 @@ def test_cross_repo_engineer_instructions_contain_the_engineer_rules():
         tomllib.loads((worker.REPO / f".codex/agents/{role}.toml").read_text())["developer_instructions"]
         for role in ("cross-repo-engineer", "engineer"))
     assert worker_text.endswith(rules)
+    for sentence in ("Follow all of the Engineer rules at the end of these instructions.",
+                     "Where they differ from the sections before them, those sections win.",
+                     "a brief that asks for a commit authorizes it, in the checkout only.",
+                     "all mean the folder that `ds-codex-dispatch path references` prints."):
+        assert sentence in worker_text
     assert "<agents>" not in worker_text and "ds-codex-dispatch agent" not in worker_text

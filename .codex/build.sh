@@ -472,18 +472,23 @@ rules = (agents / "engineer.toml").read_text(encoding="utf-8").split('developer_
 path = agents / "cross-repo-engineer.toml"
 text = path.read_text(encoding="utf-8")
 for old, new in (
+    ("from content/agents/cross-repo-engineer.md\n# Do not edit directly - edit the source markdown file instead.",
+     "from content/agents/cross-repo-engineer.md\n# and content/agents/engineer.md, joined by text in .codex/build.sh.\n"
+     "# Do not edit directly - edit those sources instead."),
     ("Read `<agents>/engineer.md` (on Codex, the output of `ds-codex-dispatch agent engineer`) in full before any "
      "other step and follow it, including its scope, quality-gate and comment rules. This file replaces only what "
      "it states.",
-     "Follow all of the Engineer rules at the end of these instructions. They are complete, so there is no file or "
-     "command to load them from. Where they differ from the sections before them, those sections win."),
+     "Follow all of the Engineer rules at the end of these instructions. Their full text is included, so do not "
+     "load them from anywhere else. Where they differ from the sections before them, those sections win."),
     ("the meanings in `<agents>/engineer.md`", "the meanings in the Engineer rules"),
 ):
     if text.count(old) != 1:
         sys.exit(f"ERROR: {path.name}: expected this text once, update .codex/build.sh: {old}")
     text = text.replace(old, new)
 text = text.removesuffix('"""\n') + (
-    "\n# Engineer rules\n\nIn these rules, `<refs>` is the folder that `ds-codex-dispatch path references` prints.\n")
+    "\n# Engineer rules\n\nIn these rules, `<refs>`, `content/references` and "
+    "`~/DinoStack/.claude/skills/dinostack/references` all mean the folder that `ds-codex-dispatch path references` "
+    "prints.\n")
 path.write_text(text + rules, encoding="utf-8")
 PYEOF
 
