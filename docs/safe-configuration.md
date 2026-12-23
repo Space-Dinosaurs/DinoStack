@@ -175,6 +175,16 @@ installed separately:
   `${VAR:?}` rewrite, so the agent fixes the command itself; applies to the
   main session and subagents; fails open on anything it cannot parse;
   disable via `AE_RM_GUARD_DISABLE=1`, set before the session starts.
+- [`deny-subagent-bash-prompt.py`](../hooks/deny-subagent-bash-prompt.py)
+  - PermissionRequest (Bash); when Claude Code is about to ask you about a
+  subagent's command in `bypassPermissions` mode, refuses it and tells the
+  agent to fix only its syntax or return blocked. That covers a subagent's
+  Bash commands and its Monitor shell commands, which Claude Code passes to
+  this hook as Bash calls. Prompts for the main session, other tools and
+  other permission modes still reach you. It never approves a command. You
+  can no longer approve such a subagent command by hand, including one
+  matched by your own `ask` rules; disable via
+  `AE_SUBAGENT_PROMPT_GUARD_DISABLE=1`, set before the session starts.
 - [`reap-agent-browsers.py`](../hooks/reap-agent-browsers.py)
   - SubagentStop and SessionEnd, never Stop; never blocks. Runs
   `agent-browser close --session <name>` only for a session whose live daemon

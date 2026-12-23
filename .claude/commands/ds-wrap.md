@@ -551,19 +551,15 @@ Do NOT include `count`, `firstSeen`, `lastSeen`, or any tally fields - those are
 
 **Write and invoke (Bash):**
 
-Write the extracted array to a temp file and call the deep-cluster helper. Use `$CLAUDE_CODE_SESSION_ID` as the session id; if it is unset or empty, skip the invocation entirely (soft no-op).
+Pass the extracted array to the deep-cluster helper on stdin. Use `$CLAUDE_CODE_SESSION_ID` as the session id; if it is unset or empty, skip the invocation entirely (soft no-op).
 
 ```bash
-CLUSTER_TMP=$(mktemp /tmp/wrap-clusters-XXXXXX.json)
-cat > "$CLUSTER_TMP" << 'EOF'
-[...the extracted array...]
-EOF
-
 # Skip if no session id
 if [ -n "$CLAUDE_CODE_SESSION_ID" ]; then
-  node hooks/lib/skill-candidate-deep-cluster.js "$REPO_CWD" "$CLAUDE_CODE_SESSION_ID" "$CLUSTER_TMP" 2>/dev/null || true
+  node hooks/lib/skill-candidate-deep-cluster.js "$REPO_CWD" "$CLAUDE_CODE_SESSION_ID" /dev/stdin 2>/dev/null << 'EOF' || true
+[...the extracted array...]
+EOF
 fi
-rm -f "$CLUSTER_TMP" 2>/dev/null || true
 ```
 
 Where `$REPO_CWD` is the absolute cwd of the project (the same value identified in Step 0). Any failure (non-zero exit, missing node, missing helper) is silently swallowed via `|| true`; the wrap continues normally.
@@ -599,19 +595,15 @@ Emit a JSON array of 0-5 drafts. The extracted JSON must not emit `__WRAP_FEEDBA
 
 **Write and invoke (Bash):**
 
-Write the extracted drafts array to a temp file and call `ds-feedback append`. Use `$CLAUDE_CODE_SESSION_ID` as the session id; if it is unset or empty, skip the invocation entirely (soft no-op). The heredoc uses a distinctive delimiter (`__WRAP_FEEDBACK_JSON__`, not `EOF`) so that verbatim operator-correction text captured by Signal 4 cannot prematurely close the heredoc and truncate the JSON payload — quoted (`<< '__WRAP_FEEDBACK_JSON__'`) so there is still no variable expansion or injection.
+Pass the extracted drafts array to `ds-feedback append` on stdin. Use `$CLAUDE_CODE_SESSION_ID` as the session id; if it is unset or empty, skip the invocation entirely (soft no-op). The heredoc uses a distinctive delimiter (`__WRAP_FEEDBACK_JSON__`, not `EOF`) so that verbatim operator-correction text captured by Signal 4 cannot prematurely close the heredoc and truncate the JSON payload - quoted (`<< '__WRAP_FEEDBACK_JSON__'`) so there is still no variable expansion or injection.
 
 ```bash
-FEEDBACK_TMP=$(mktemp /tmp/wrap-feedback-XXXXXX.json)
-cat > "$FEEDBACK_TMP" << '__WRAP_FEEDBACK_JSON__'
-[...the extracted drafts array...]
-__WRAP_FEEDBACK_JSON__
-
 # Skip if no session id
 if [ -n "$CLAUDE_CODE_SESSION_ID" ] && [ -n "$REPO_CWD" ]; then
-  ds-feedback append --repo "$REPO_CWD" --session-uuid "$CLAUDE_CODE_SESSION_ID" --file "$FEEDBACK_TMP" >/dev/null 2>&1 || true
+  ds-feedback append --repo "$REPO_CWD" --session-uuid "$CLAUDE_CODE_SESSION_ID" --file /dev/stdin >/dev/null 2>&1 << '__WRAP_FEEDBACK_JSON__' || true
+[...the extracted drafts array...]
+__WRAP_FEEDBACK_JSON__
 fi
-rm -f "$FEEDBACK_TMP" 2>/dev/null || true
 ```
 
 Where `$REPO_CWD` is the same absolute cwd of the project Part D already uses (from `/ds-implement-ticket`, its `$REPO`). Any failure (non-zero exit, missing or broken `ds-feedback` binary, lock contention) is silently swallowed via `|| true`; the wrap continues normally.

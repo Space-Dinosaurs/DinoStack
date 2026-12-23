@@ -1533,6 +1533,35 @@ upsert_hook(
     "PreToolUse(Bash) guarded-rm guard hook",
 )
 
+# ---- PermissionRequest subagent-prompt guard (Bash matcher) ----
+# In bypass mode, refuses a subagent's Bash command that Claude Code is about
+# to ask the operator about. Kill-switch: AE_SUBAGENT_PROMPT_GUARD_DISABLE=1.
+DENY_SUBAGENT_PROMPT_CMD = (
+    f"test -f {hooks_root}/hooks/deny-subagent-bash-prompt.py && "
+    f"python3 {hooks_root}/hooks/deny-subagent-bash-prompt.py || exit 0"
+)
+
+perm_list = hooks.setdefault("PermissionRequest", [])
+
+perm_bash_block = None
+for block in perm_list:
+    if block.get("matcher") == "Bash":
+        perm_bash_block = block
+        break
+
+if perm_bash_block is None:
+    perm_bash_block = {"matcher": "Bash", "hooks": []}
+    perm_list.append(perm_bash_block)
+
+perm_bash_block.setdefault("hooks", [])
+
+upsert_hook(
+    perm_bash_block["hooks"],
+    "deny-subagent-bash-prompt.py",
+    {"type": "command", "command": DENY_SUBAGENT_PROMPT_CMD, "timeout": 5},
+    "PermissionRequest(Bash) subagent-prompt guard hook",
+)
+
 # ---- PostToolUse capture-nudge hook -----------------------------------------
 # Surfaces an in-session capture-gap nudge when a subagent spawn launches and the
 # session has a learning-worthy event with no learning captured yet. Claude Code

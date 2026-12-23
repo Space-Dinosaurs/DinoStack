@@ -94,15 +94,14 @@ jobs:
         timeout-minutes: 2
         run: |
           python3 -m pytest bin/tests/test_phase8_telemetry_shell.py --collect-only -q | grep -c '::test_' | awk '{ if ($1 < 22) { print "expected >= 22 collected tests (11 functions x 2 shells), got " $1; exit 1 } }'
-      - name: floor collected test_qa_knowledge_capture_shell.py count at 52
-        # 18 test functions - 17 parametrized x {bash, zsh, sh} (51) plus 1
-        # static, shell-independent assertion (1) = 52 collected IDs. Adding
+      - name: floor collected test_qa_knowledge_capture_shell.py count at 45
+        # 15 test functions x {bash, zsh, sh} = 45 collected IDs. Adding
         # or removing a test function in
         # bin/tests/test_qa_knowledge_capture_shell.py obliges updating the
         # floor below in the same PR.
         timeout-minutes: 2
         run: |
-          python3 -m pytest bin/tests/test_qa_knowledge_capture_shell.py --collect-only -q | grep -c '::test_' | awk '{ if ($1 < 52) { print "expected >= 52 collected tests (17 functions x 3 shells + 1 static), got " $1; exit 1 } }'
+          python3 -m pytest bin/tests/test_qa_knowledge_capture_shell.py --collect-only -q | grep -c '::test_' | awk '{ if ($1 < 45) { print "expected >= 45 collected tests (15 functions x 3 shells), got " $1; exit 1 } }'
       - name: floor collected test_knowledge_harness_smoke.py count at 31
         # 18 test functions - 13 parametrized x {bash, zsh} (26) plus 5 static,
         # shell-independent assertions (5) = 31 collected IDs. Adding or
