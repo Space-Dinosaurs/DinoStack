@@ -23,6 +23,23 @@ def git(cwd, *args):
     return subprocess.check_output(["git", *args], cwd=cwd, text=True, stderr=subprocess.STDOUT).strip()
 
 
+def overlong_link(folder, end):
+    """Return a short path that opens end, although the real folder of its last link has a path over the system limit."""
+    folder.mkdir()
+    script = 'for i in 1 2 3 4 5 6 7; do mkdir -p "$1"; ln -s "$1" e; cd e; done; ln -s "$2" out'
+    subprocess.run(["sh", "-ec", script, "sh", "/".join(["n" * 250] * 3), str(end)], cwd=folder, check=True)
+    return folder / "e/e/e/e/e/e/e/out"
+
+
+def hide_reservation(world):
+    """Move the checkout's reservation to a folder that exists but cannot be read, and return its parent."""
+    hidden = world.home / "hidden"
+    (hidden / "in/tree").mkdir(parents=True)
+    world.store("UPDATE reservations SET checkout=? WHERE checkout=?", str(hidden / "in/tree"), str(world.checkout))
+    hidden.chmod(0)
+    return hidden
+
+
 class World:
     def __init__(self, home, b):
         self.home, self.a, self.b, self.hooks = home, home / "a", b, REPO / "hooks"
@@ -309,6 +326,19 @@ def test_everyone_else_is_kept_out_of_the_checkout_only(world):
         assert world.write(target, None, cwd=world.a) == ""
     assert "PRIMARY" in world.write(world.a / "x", "e", "engineer", world.engineer)
     assert token not in (world.a / ".agentic/.enforcement-fires.jsonl").read_text()
+
+
+def test_one_unreadable_checkout_leaves_the_other_reservations_alone(world):
+    world.reserve()
+    world.reserve(checkout=world.sibling)
+    hidden = hide_reservation(world)
+    try:
+        assert "reserved for another worker" in world.write(world.sibling / "x", agent="e", role="engineer")
+        for target in (f"{world.a}/{'n' * 300}/../x", "/.vol/1/2/x", overlong_link(world.a / "long", world.sibling) / "x"):
+            assert "cannot be checked" in world.write(target, agent="e", role="engineer"), target
+        assert world.write(world.own / "x", agent="e", role="engineer") == ""
+    finally:
+        hidden.chmod(0o700)
 
 
 def test_unusable_store_or_library_refuses_only_the_worker(linked, tmp_path):

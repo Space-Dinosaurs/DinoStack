@@ -482,9 +482,9 @@ ds-worker prepare --checkout <B>/.agentic/worktrees/<task> --role cross-repo-eng
 - An ordinary agent or the conductor can still write anywhere else in B without a reservation. Only the reserved worktree is protected.
 - `prepare` refuses a repository whose checks are too slow to repeat at launch.
 - The target cannot be a submodule, a clone made with `--separate-git-dir`, or a bare repository's worktree. `prepare` refuses all three.
-- If Claude Code or Codex kills a hook at its time limit, that call goes ahead. The hooks stop themselves earlier and refuse the worker. On Claude Code the call also goes ahead if Python cannot start; on OpenCode the worker is refused then.
+- If Claude Code or Codex kills a hook at its time limit, that call goes ahead. The hooks stop themselves earlier and refuse the worker. On Codex, while any worktree is reserved, every patch whose check takes more than about 16 seconds is refused, whoever sends it. That can happen to a patch with hundreds of files in a very deep folder; split it. On Claude Code the call also goes ahead if Python cannot start; on OpenCode the worker is refused then.
 - If the reservation store cannot be read, the worker is refused, but other callers are no longer kept out of its worktree.
-- On Codex, while DinoStack is off for the folder, a patch from another caller that the hook cannot read is allowed.
+- On Claude Code, Codex and OpenCode, while any worktree is reserved, a call with a file path that cannot be resolved, such as one through more than 40 symlinks, or that contains `/.vol/` is refused, wherever it writes. So is a Codex patch with control characters in a file name. With no reservation and DinoStack off for the folder, Codex patches are not checked.
 - Codex's own sandbox can ask about patches outside A, or about `prepare`, which writes to the home folder. With full access it does not ask.
 - NotebookEdit and MCP tools used by other callers are not checked. A project that defines its own `cross-repo-engineer` agent can give it tools that are not checked.
 - A resumed worker's shell can start in A's main checkout. Its file tools keep the same limit.
