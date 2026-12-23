@@ -24,7 +24,7 @@ for src in "$CONTENT/agents/"*.md; do
   dst="$AGENTS_DST/$agent_name.md"
 
   python3 - "$src" "$dst" "$agent_name" "$REPO_DIR" <<'PYEOF'
-import sys, re
+import subprocess, sys, re
 import yaml
 
 src_path, dst_path, agent_name, repo_dir = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
@@ -74,6 +74,9 @@ else:
 # Remove the prerequisite blockquote from body (opencode doesn't use it)
 body = strip_prereq(body)
 body = body.lstrip('\n')
+if agent_name == "cross-repo-engineer":
+    body = subprocess.run([sys.executable, repo_dir + '/scripts/compose-worker-rules.py'],
+                          check=True, stdout=subprocess.PIPE, text=True).stdout
 
 new_fm = f"""---
 description: "{desc_escaped}"

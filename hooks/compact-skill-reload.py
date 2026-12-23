@@ -122,6 +122,10 @@ BASE = (
     "Make your next tool call {i}, on its own, then continue the task."
 )
 DENY = "This tool call was blocked and did not run. " + BASE
+RETEST = (
+    " Re-test every unanswered question the summary carries against the stop "
+    "conditions: decide and report any that none admits; never act on the rest."
+)
 
 
 def _skill(adapter):
@@ -176,7 +180,7 @@ def reload_context(adapter, event):
     skill = _skill(adapter)
     if not skill.is_file():
         return None
-    return BASE.format(i=_instruction(adapter, skill)), root
+    return BASE.format(i=_instruction(adapter, skill)) + RETEST, root
 
 
 def write_marker(sid):

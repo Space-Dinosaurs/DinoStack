@@ -122,6 +122,6 @@ The system deliberately does not attempt to:
 
 - **Guarantee correctness.** The Skeptic Protocol significantly reduces error rates by introducing adversarial independent review, but it does not eliminate errors. A Skeptic that shares the same training biases as the Worker may miss the same classes of errors. The protocol provides defense in depth, not a proof of correctness.
 
-- **Eliminate the need for human judgment.** Escalation paths exist precisely because some decisions are genuinely ambiguous. When the same finding is contested for 2 or more re-routes without resolution, the protocol escalates to the human rather than forcing a resolution. The system is designed to reduce the burden on human reviewers, not replace them.
+- **Eliminate the need for human judgment.** Escalation paths exist precisely because some decisions are genuinely ambiguous. When the same finding is contested for 2 or more re-routes without resolution, the loop stops, and a Critical or security-sensitive one goes to the human. The system is designed to reduce the burden on human reviewers, not replace them.
 
 - **Manage infrastructure or secrets.** The install script creates symlinks and registers a hook. It does not provision cloud resources, manage environment variables, handle credentials, or configure external services.

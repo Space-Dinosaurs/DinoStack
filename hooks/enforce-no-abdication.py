@@ -64,19 +64,22 @@ Purpose: Stop hook that mechanically reduces conductor abdication - ending a
          incidental.
 
          Also detects an UNTAGGED DECISION: an `## Operator decisions` item
-         that carries a recommendation marker but no `[stop: <label>]` tag
-         from _STOP_LABELS, the closed set naming the stop conditions 1-6 of
-         content/sections/02-delegation.md. Named catch: two 2026-11-20
-         conductor turns that parked the remaining in-scope work on an
-         operator-assigned priority goal as one marked "start the next part"
-         item; both passed every classifier above (a single marked item is
-         neither a ballot nor, behind the marker's negative gate, an
-         abdication). Known residuals: an item with no recommendation marker
-         is skipped by this check (and a single one passes the ballot check
-         too); the first stop after any Stop-hook block exits unchecked at
-         the stop_hook_active guard in main(); a turn that lists leftover
-         work with no decisions heading at all; AskUserQuestion; and a false
-         tag. Retirement: if 90 days pass with zero fire-log rows where
+         with no `[stop: <label> - <reason>]` tag from _STOP_LABELS, the
+         closed set naming the stop conditions 1-6 of
+         content/sections/02-delegation.md, or an operator-only tag whose
+         reason opens with none of _OPERATOR_ONLY_KINDS. It checks the
+         block's only item, marked or not, and every marked item in a larger
+         block; an unmarked item beside others is left to the ballot check.
+         Named catches: two 2026-11-20 conductor turns that parked the
+         remaining in-scope work on an operator-assigned priority goal as one
+         marked "start the next part" item; and a 2026-12-23 turn of eight
+         recommended items, each with a bare label, most of which the
+         conductor then settled itself. Known residuals: an unmarked item
+         beside a marked one; the first stop after any Stop-hook block exits
+         unchecked at the stop_hook_active guard in main(); a turn that lists
+         leftover work with no decisions heading at all; AskUserQuestion; and
+         an untrue reason (the check reads a reason's form, not its truth).
+         Retirement: if 90 days pass with zero fire-log rows where
          decision == "deny" and detail.fired == "untagged_decision" (count
          with jq on .agentic/.enforcement-fires.jsonl), delete the check.
 
@@ -87,13 +90,15 @@ Purpose: Stop hook that mechanically reduces conductor abdication - ending a
          can fail to propagate when a UserPromptSubmit hook interleaves system
          reminders - and this repo has such a hook). Layer 1: check stop_hook_active
          flag (primary). Layer 2: counter-based cap (backstop) that counts
-         consecutive blocks since the last new user message and halts at CAP.
+         blocks since the last turn start (human message or notification) and
+         halts at CAP; one counter file per session, deleted on a clean turn.
          All four classifiers below share this same loop-guard machinery.
-         The counter + user-message-counting machinery lives in the shared
-         module hooks/lib/loop_guard.py (COUNTER_FILENAME = ".abdication-guard-
-         fire-count", CONSECUTIVE_BLOCK_CAP = 2); this hook loads it lazily via
-         _load_loop_guard() and exits 0 silently if it cannot be loaded - never
-         emitting a block without the loop bound that module provides.
+         The counter + turn-counting machinery lives in the shared module
+         hooks/lib/loop_guard.py (_counter_filename() ->
+         ".abdication-guard-fire-count-<session_id>", CONSECUTIVE_BLOCK_CAP = 2);
+         this hook loads it lazily via _load_loop_guard() and exits 0 silently
+         if it cannot be loaded - never emitting a block without the loop
+         bound that module provides.
 
          Detection is precision-biased (false-negative-biased): a missed
          abdication leaves the conductor as-is (status quo); a false positive
@@ -138,8 +143,9 @@ Purpose: Stop hook that mechanically reduces conductor abdication - ending a
             why (irreversibility vocabulary in the ballot must not silence
             this check, which is exactly the escape it was added to close).
 
-         4. _is_untagged_decision(): a recommended `## Operator decisions`
-            item with no valid stop tag - see the module-level note above.
+         4. _is_untagged_decision(): a lone or recommended `## Operator
+            decisions` item with no reasoned stop tag - see the
+            module-level note above.
             Also exempt from _HARD_NEGATIVE_GATE_PATTERNS, for the same
             reason as (3).
 
@@ -167,7 +173,7 @@ Public API: Run as a Claude Code Stop hook (matcher: "*"). Reads JSON from
 Upstream deps: Python 3 stdlib only (json, os, re, sys) plus three shared
                hooks/lib/ modules, each loaded lazily and each with a
                DIFFERENT criticality:
-                 - loop_guard.py (counter + user-message-counting
+                 - loop_guard.py (counter + turn-counting
                    machinery), via _load_loop_guard(). A HARD dependency:
                    failing to load it means no block is emitted at all.
                  - repo_root.py (resolve_agentic_cwd - anchors the
@@ -269,8 +275,8 @@ Failure modes:
 
 Performance: < 5 ms per call on typical transcripts (one file read for config,
              a small counter file read/write, and up to two full-file scans of
-             the transcript JSONL - one forward scan to count genuine human
-             turns, and one reverse-from-readlines scan, shared by the
+             the transcript JSONL - one forward scan to count turn
+             starts, and one reverse-from-readlines scan, shared by the
              last-assistant-message fallback and the tool-call-since-last-
              turn check). Both transcript scans are skipped when
              transcript_path is absent; the reverse scan is also skipped
@@ -331,7 +337,7 @@ import sys
 # Kill-switch: set this env var to 1 to disable enforcement entirely.
 KILL_SWITCH_ENV = "AE_ABDICATION_GUARD_DISABLE"
 
-# Max consecutive blocks since the last new user message before we stop blocking.
+# Max blocks since the last turn start before we stop blocking.
 # Keeps the loop guard reachable even when CC bug #54360 prevents
 # stop_hook_active from propagating.
 CONSECUTIVE_BLOCK_CAP = 2
@@ -340,9 +346,19 @@ CONSECUTIVE_BLOCK_CAP = 2
 # matters for permission-seeking interrogatives - they appear at the end.
 TAIL_LENGTH = 600
 
-# Counter state file (under .agentic/ which is gitignored).
+# Counter state file (under .agentic/ which is gitignored), suffixed with the
+# session id so concurrent sessions in one checkout never share a cap.
 COUNTER_FILENAME = ".abdication-guard-fire-count"
-# State file format: single JSON object {"count": N, "last_user_msg_count": M}
+# State file format: single JSON object {"count": N, "last_user_msg_count": M},
+# where M is loop_guard.count_turn_starts at the last block.
+_SESSION_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def _counter_filename(session_id) -> str:
+    if isinstance(session_id, str) and _SESSION_ID_RE.fullmatch(session_id):
+        return COUNTER_FILENAME + "-" + session_id
+    return COUNTER_FILENAME
+
 
 # ---------------------------------------------------------------------------
 # Classifier patterns
@@ -858,11 +874,26 @@ def _is_prose_ballot(text: str) -> bool:
     return unrecommended >= 2
 
 
-# Stop-condition labels, in the order of stop conditions 1-6 in
-# content/sections/02-delegation.md. A tag naming anything else is no tag.
-_STOP_LABELS = ("irreversible", "operator-only", "ambiguous", "goal-done", "grant", "ratify")
+# Labels for stop conditions 1-6 in content/sections/02-delegation.md
+# (operator-only covers 2 and 3). A tag naming anything else, or giving no
+# reason, is no tag. The separator also accepts en and em dashes, so
+# punctuation alone never causes a block.
+_STOP_LABELS = ("irreversible", "operator-only", "goal-done", "grant", "ratify")
+_OPERATOR_ONLY_KINDS = ("credential", "money", "physical", "legal", "fact")
 _STOP_TAG_RE = re.compile(
-    r"\[stop:\s*(?:" + "|".join(re.escape(label) for label in _STOP_LABELS) + r")\]",
+    r"\[stop:\s*(" + "|".join(re.escape(label) for label in _STOP_LABELS)
+    + r")\s+[-\u2013\u2014]\s+([^\]\s][^\]]*)\]",
+    re.IGNORECASE,
+)
+_OPERATOR_ONLY_REASON_RE = re.compile(
+    r"(?:" + "|".join(_OPERATOR_ONLY_KINDS) + r"):\s*\S", re.IGNORECASE
+)
+_NONE_ITEM_RE = re.compile(
+    r"(?:[-*+]|\d+[.)])\s+[*_`(]*"
+    r"(?:none|nothing|n/a|no\s+(?:open\s+|pending\s+|operator\s+)*(?:decisions?|items?))"
+    r"(?:\s+(?:right\s+now|at\s+(?:this|the)\s+(?:time|moment)|for\s+now|currently|today|this\s+turn"
+    r"|pending|open|outstanding|needed|required|to\s+decide|yet|is|are|waiting|(?:for|from|on)\s+you))*"
+    r"[*_`).!\s]*",
     re.IGNORECASE,
 )
 _NUMBERED_ITEM_RE = re.compile(r"^(?:\d+[.)]|\*\*\s*\d+[.)])")
@@ -886,27 +917,42 @@ def _top_level_decision_items(items: list) -> list:
     return merged
 
 
-def _untagged_decision_count(text: str) -> int:
+def _decision_faults(text: str) -> list:
+    """Return one string per faulty Operator decisions item. Checks the
+    block's only item, marked or not, and every marked item in a larger
+    block. An unmarked item beside others is left to _is_prose_ballot. A
+    lone "- None." or "- Nothing right now." asks nothing and passes; any
+    other words after it make it an item again."""
     masked = _mask_fenced_code_blocks(text)
     block = _extract_operator_decisions_block(masked)
     if not block:
-        return 0
+        return []
     items = _top_level_decision_items(_split_decision_items(block))
-    return sum(
-        1 for own, full in items
-        if _RECOMMENDATION_RE.search(full) and not _STOP_TAG_RE.search(own)
-    )
+    if len(items) == 1 and _NONE_ITEM_RE.fullmatch(items[0][1]):
+        return []
+    faults = []
+    for n, (own, full) in enumerate(items, 1):
+        if len(items) > 1 and not _RECOMMENDATION_RE.search(full):
+            continue
+        tag = _STOP_TAG_RE.search(own)
+        if tag is None:
+            faults.append(f"item {n}: no stop tag with a reason")
+        elif tag.group(1).lower() == "operator-only" and not _OPERATOR_ONLY_REASON_RE.match(tag.group(2)):
+            faults.append(
+                f"item {n}: operator-only reason names no credential, money, physical, legal or fact"
+            )
+    return faults
 
 
 def _is_untagged_decision(text: str) -> bool:
-    """Return True if any recommended Operator decisions item lacks a valid
-    stop tag. Unmarked items are left to _is_prose_ballot. Not subject to
-    _HARD_NEGATIVE_GATE_PATTERNS, for the reason _is_prose_ballot gives."""
-    return _untagged_decision_count(text) > 0
+    """Return True if any checked Operator decisions item lacks a valid
+    stop tag. Not subject to _HARD_NEGATIVE_GATE_PATTERNS, for the reason
+    _is_prose_ballot gives."""
+    return bool(_decision_faults(text))
 
 
 # ---------------------------------------------------------------------------
-# Loop-guard loader (counter + user-message counting live in loop_guard.py)
+# Loop-guard loader (counter + turn counting live in loop_guard.py)
 # ---------------------------------------------------------------------------
 
 
@@ -1241,8 +1287,9 @@ _ABDICATION_REASON = (
     "'should I', 'shall I', or similar permission-seeking phrases. (B) If "
     "a stop condition genuinely holds - (1) a genuinely "
     "irreversible/destructive action not pre-authorized, (2) information "
-    "you cannot derive (credentials, product judgments), (3) ambiguous "
-    "acceptance criteria with no inferable default, (4) the operator's "
+    "you cannot derive (a credential, a fact only they know), (3) "
+    "acceptance criteria with readings no source decides between and a "
+    "wrong guess costly to undo, (4) the operator's "
     "assigned goal is done (their stated outcome, not the current ticket) "
     "and only they can set what comes next, (5) an operator-only grant "
     "you cannot mint or clear, or (6) a required operator ratification - "
@@ -1290,19 +1337,23 @@ _BALLOT_REASON = (
 )
 
 _UNTAGGED_DECISION_REASON = (
-    "ABDICATION GUARD: An 'Operator decisions' item carries a "
-    "recommendation but no stop-condition tag. Each item must name the "
-    "stop condition that admits it (content/sections/02-delegation.md): "
-    "[stop: irreversible], [stop: operator-only], [stop: ambiguous], "
-    "[stop: goal-done], [stop: grant], or [stop: ratify]. Two compliant "
-    "exits: (A) If no stop condition holds - including in-scope work left "
-    "on a goal the operator assigned - start that work NOW, in this same "
-    "turn, and drop the item. (B) If a stop condition genuinely holds, "
-    "append its tag to the item and end the turn; that is an equally "
-    "compliant response to this block, not a loophole. Work left on the "
-    "operator's goal is never [stop: goal-done], and a tag naming a "
-    "condition that does not hold is the abdication this guard exists to "
-    "catch."
+    "ABDICATION GUARD: these 'Operator decisions' items were not accepted: "
+    "{faults}. Test each against the stop conditions in "
+    "content/sections/02-delegation.md. (A) If none holds, take your "
+    "recommendation NOW, in this same turn, and report it as a choice made, "
+    "above the heading and never under it. "
+    "(B) If one holds - it cannot be cheaply undone, it spends money, it "
+    "needs legal sign-off, only the operator can supply it, the operator's "
+    "whole goal is done and only they can set what comes next, or a rule "
+    "reserves the approval for them - do NOT act, however small the change: "
+    "keep the item and tag it [stop: <label> - <reason>], label one of "
+    "irreversible, operator-only, goal-done, grant, ratify (naming the "
+    "rule); an operator-only reason opens with credential:, money:, "
+    "physical:, legal: or fact:. Work left on the operator's goal is never "
+    "goal-done. Then end the turn with the whole "
+    "'## Operator decisions' block: every item not named above, unchanged, "
+    "plus the items you kept. Drop the heading only if none remain. An "
+    "untrue reason is the abdication this guard exists to catch."
 )
 
 
@@ -1360,23 +1411,22 @@ def main() -> None:
             sys.exit(0)
 
         # Counter backstop (CC bug #54360 defence): read the current count and
-        # the user-message count at the last block. If a new user message has
-        # arrived since the last block, reset the counter (genuine new turn).
+        # the turn count at the last block.
         transcript_path = data.get("transcript_path", "")
         if not isinstance(transcript_path, str):
             # A non-string value (e.g. a number) would reach open() below,
             # which Python treats as a raw file descriptor - guard it here,
             # mirroring the existing last_assistant_message type check.
             transcript_path = ""
-        current_user_msg_count = 0
+        current_turn_count = 0
         if transcript_path:
-            current_user_msg_count = lg.count_user_messages(transcript_path)
+            current_turn_count = lg.count_turn_starts(transcript_path)
 
-        state = lg.read_counter(cwd, COUNTER_FILENAME)
-        # If the user has sent a new message since the last block, reset.
-        if current_user_msg_count > state["last_user_msg_count"]:
-            lg.reset_counter(cwd, COUNTER_FILENAME, current_user_msg_count)
-            state = {"count": 0, "last_user_msg_count": current_user_msg_count}
+        counter_filename = _counter_filename(data.get("session_id"))
+        state = lg.read_counter(cwd, counter_filename)
+        # A turn started since the last block: its blocks count from zero.
+        if current_turn_count > state["last_user_msg_count"]:
+            state = {"count": 0, "last_user_msg_count": current_turn_count}
 
         if state["count"] >= CONSECUTIVE_BLOCK_CAP:
             # CAP reached - do not block further. Prevents infinite loop when
@@ -1485,14 +1535,14 @@ def main() -> None:
                 "c2_stall": is_stall,
                 "c3_ballot": is_ballot,
                 "c4_untagged_decision": is_untagged,
-                "untagged_items": _untagged_decision_count(msg_text),
+                "untagged_items": len(_decision_faults(msg_text)),
             }
         except Exception:
             verdict_detail = {"path": "classified", "detail_error": True}
 
         if not is_stall and not is_classic_abdication and not is_ballot and not is_untagged:
-            # No classifier fired - reset counter (clean turn) and allow.
-            lg.reset_counter(cwd, COUNTER_FILENAME, current_user_msg_count)
+            # No classifier fired - drop the counter (clean turn) and allow.
+            lg.clear_counter(cwd, counter_filename)
             _fire_log(data, "allow", "no classifier fired; clean turn", verdict_detail)
             sys.exit(0)
 
@@ -1503,7 +1553,7 @@ def main() -> None:
         # also fails (CC bug #54360). All four classifiers share this same
         # counter/cap.
         new_count = state["count"] + 1
-        if not lg.write_counter(cwd, COUNTER_FILENAME, new_count, current_user_msg_count):
+        if not lg.write_counter(cwd, counter_filename, new_count, current_turn_count):
             _fire_log(
                 data,
                 "allow",
@@ -1516,7 +1566,7 @@ def main() -> None:
             reason = _BALLOT_REASON
             fired = "ballot"
         elif is_untagged:
-            reason = _UNTAGGED_DECISION_REASON
+            reason = _UNTAGGED_DECISION_REASON.format(faults="; ".join(_decision_faults(msg_text)))
             fired = "untagged_decision"
         elif is_stall:
             reason = _STALL_REASON

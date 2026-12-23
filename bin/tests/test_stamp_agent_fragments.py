@@ -321,7 +321,7 @@ class TestLiveTreeIsStamped(unittest.TestCase):
                          "after successful submission", "separate command", "hidden entries",
                          "Stop on sharing, links, Git metadata, unexpected entries",
                          "`unlink` per regular file", "`rmdir` on empty directories",
-                         "path literally: no variables or loops", "Never use Trash"):
+                         "by literal absolute path: no variables", "Never use Trash"):
                 self.assertIn(rule, text)
             self.assertNotIn("-delete", text)
 

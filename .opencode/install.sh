@@ -430,6 +430,7 @@ PLUGINS_DST="$HOME/.config/opencode/plugins"
 # helper's glob expansion does not handle brace patterns.
 symlink_files "$PLUGINS_SRC" "$PLUGINS_DST" "plugins" "*.js"
 symlink_files "$PLUGINS_SRC" "$PLUGINS_DST" "plugins" "*.ts"
+symlink_files "$REPO_DIR/.opencode" "$PLUGINS_DST" "plugins" "worker-guard.js"
 
 # ---------------------------------------------------------------------------
 # Update ~/.config/opencode/AGENTS.md with skill loading signal

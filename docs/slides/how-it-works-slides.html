@@ -1826,7 +1826,8 @@ Engineer implements                               (only runs if Phase 6 exits cl
 Skeptic reviews ──&gt; sign-off? ──&gt; Phase 6b ──&gt;  QA verifies ──&gt; PASS? ──&gt; Phase 7
     │ Critical/Major found?                           │ failures?
     └── Engineer fix pass ──&gt; loop back              └── Engineer fix pass ──&gt; loop back
-    │ cap_reached / convergence? ──&gt; ESCALATE        │ cap / convergence? ──&gt; ESCALATE
+    │ cap / convergence?                             │ cap / convergence? ──&gt; ESCALATE
+    └── cap blocker? ESCALATE : last fix, ship
 </code></pre>
 <ul>
 <li><strong>3 fix passes in the Skeptic loop, 3 in the QA loop</strong> - caps are independent (Skeptic cap and QA cap are separate budgets)</li>
@@ -1994,7 +1995,7 @@ hr {
 <div class="columns">
 <div class="card">
 <strong>cap_reached</strong><br />
-The loop's fix passes ran out (3 in a Skeptic loop, 3 in a QA loop). An unresolved Critical always escalates - the cap never ships a Critical. Otherwise the conductor ships (accepted debt in the PR body) or escalates.
+The loop's fix passes ran out (3 in a Skeptic loop, 3 in a QA loop). A failed QA loop, an open Critical, or an open Major touching security-sensitive or irreversible work escalates; otherwise one last fix pass, then ship with accepted debt.
 </div>
 <div class="card">
 <strong>convergence_failure</strong><br />
@@ -2005,9 +2006,9 @@ Skeptic re-raised a <strong>Critical</strong> finding after the Engineer claimed
 Engineer returned BLOCKED - hit a design conflict that fix passes cannot resolve. Treated as immediate escalation regardless of iteration count.
 </div>
 </div>
-<p>The conductor surfaces the raw finding history and waits for human direction. It does not synthesize fix suggestions.</p>
+<p>On an escalation, the conductor surfaces the raw finding history and waits for human direction. It does not synthesize fix suggestions.</p>
 <div class="callout">
-The loop terminates cleanly or escalates. It never runs forever.
+The loop ends clean, ships with accepted debt, or escalates. It never runs forever.
 </div>
 </section>
 </foreignObject></svg><svg data-marpit-svg="" viewBox="0 0 1280 720"><foreignObject width="1280" height="720"><section id="13" data-marpit-scope-s009="" data-paginate="true" data-theme="default" data-style="@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;600;700;800;900&amp;family=Nunito+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@300;400;500&amp;display=swap');

@@ -237,14 +237,17 @@ WRAP_COMMAND_REL = os.path.join("content", "commands", "ds-wrap-deferred.md")
 # a subdirectory must not look for .agentic/ relative to its own cwd.
 KICKOFF_PROMPT = (
     "Resume wrapped session {sid}: read {agentic}/context.md first, then "
-    "{agentic}/resume/{sid}.md. Restate its Next step and Pending operator "
-    "decisions verbatim, move the file to {agentic}/resume/consumed/, then "
-    "continue from the Next step."
+    "{agentic}/resume/{sid}.md. Restate its Next step, re-test its Pending "
+    "operator decisions against the dinostack stop conditions (decide and "
+    "report any that none admits; never act on the rest), move the file to "
+    "{agentic}/resume/consumed/, then continue from the Next step."
 )
 FALLBACK_PROMPT = (
     "Resume my last wrapped session: read .agentic/context.md first, then "
     "the newest file in .agentic/resume/ (not consumed/). Restate its Next "
-    "step and Pending operator decisions verbatim, move it to "
+    "step, re-test its Pending operator decisions against the dinostack stop "
+    "conditions (decide and report any that none admits; never act on the "
+    "rest), move it to "
     ".agentic/resume/consumed/, then continue from the Next step."
 )
 
