@@ -246,10 +246,13 @@ non-isolated `Agent` spawn of the three mandated roles outright; other
 adapters rely on the prose rule alone.
 
 A `cross-repo-engineer` works in a worktree of another repository, reserved with
-`ds-worker prepare` after you approve that repository. On Claude Code and Codex
-its file tools are refused everywhere else. Its shell commands are not checked, so treat
+`ds-worker prepare` after you approve that repository. On Claude Code, Codex
+and OpenCode its file tools are refused everywhere else; other harnesses, omp
+and Hermes included, get the instructions without enforcement. Its shell commands are not checked, so treat
 the limit as protection against mistakes, not against a hostile worker. If a
-hook is killed at its time limit, the call goes ahead. Details:
+Claude Code or Codex hook is killed at its time limit, the call goes ahead. On
+OpenCode a plugin that fails to load leaves the session unguarded, and
+`ds-worker prepare` refuses there. Details:
 [subagent-protocol.md](../content/references/subagent-protocol.md), "Worker in
 another repository".
 

@@ -34,7 +34,7 @@ This installs:
 - 13 named agent definitions into `~/.config/opencode/agents/`
 - 9 workflow commands into `~/.config/opencode/commands/`
 - Rule instructions wired into `~/.config/opencode/opencode.json`
-- The `session-context.ts` plugin into `~/.config/opencode/plugins/`
+- The `session-context.ts` and `worker-guard.js` plugins into `~/.config/opencode/plugins/`
 
 It also configures the activation mode (opt-out or opt-in) and installs the pre-commit hook.
 
@@ -55,6 +55,7 @@ bash .opencode/uninstall.sh
 ## Limitations
 
 - **Hooks are a plugin**: the `session-context.ts` plugin writes this session's `.agentic/context.d/` shard and recomposes `.agentic/context.md` on every `session.idle`, runs loop-state and batch-state finalization when you invoke `/ds-wrap` (OpenCode exposes no guaranteed shutdown hook), and emits a skill-load instruction on `session.created` when `skill_auto_load: true` is set. The risk classification reminder that Claude Code delivers via `UserPromptSubmit` is embedded in the skill content instead.
+- **Worker in another repository**: the `worker-guard.js` plugin limits a `cross-repo-engineer`'s file tools to its reserved worktree and keeps other callers' file tools out of it. Shell writes are not checked. If the plugin does not load, nothing is enforced and `ds-worker prepare --harness opencode` refuses; restart OpenCode after installing. `prepare` recognizes OpenCode by a process name that starts with `opencode` or `.opencode`; a build under another name, such as one run under `bun` or `node`, is not supported. `opencode serve` and `opencode attach` are untested. Procedure and all limits: `content/references/subagent-protocol.md`, "Worker in another repository".
 - **No `~/.claude/agentic-engineering.json` activation config**: The activation mode config is stored at `~/.config/opencode/agentic-engineering.json` instead.
 - **Agent tool restrictions differ**: Claude Code restricts tools via `tools:` frontmatter. OpenCode uses the `permission:` system. The adapter maps Write/Edit agents to `edit: allow` and read-only agents to `edit: deny` with restricted bash patterns.
 
@@ -64,4 +65,4 @@ bash .opencode/uninstall.sh
 bash .opencode/build.sh
 ```
 
-This regenerates agents and commands from `content/`. The skill SKILL.md and symlinks are not regenerated (they're either static or point directly to content/).
+This regenerates agents and commands from `content/`. `cross-repo-engineer` also gets the full engineer rules, joined by `scripts/compose-worker-rules.py`. The skill SKILL.md and symlinks are not regenerated (they're either static or point directly to content/).

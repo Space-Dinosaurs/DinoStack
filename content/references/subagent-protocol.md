@@ -423,7 +423,7 @@ A chat in repository A can send one `cross-repo-engineer` to one prepared worktr
 **Before the launch**
 
 1. Get the operator's approval for B's path and note a reference to that message. The tool checks that the path matches the worktree. It cannot check that approval was given.
-2. Read B's `AGENTS.md`. DinoStack must be active in B. Outside a bypass permission mode, ask the operator to run `/add-dir <B>` first; Claude Code may still prompt for each action.
+2. Read B's `AGENTS.md`. DinoStack must be active in B. Outside a bypass permission mode, ask the operator to run `/add-dir <B>` first; Claude Code may still prompt for each action. On OpenCode, ask them to allow B's folder under `permission.external_directory` in `opencode.json` first. In the interactive screen a missing permission becomes a question; in `opencode run` a worker's unanswered question hangs.
 3. Create a clean worktree of B on a new branch at the tip of its base branch: `git -C <B> fetch origin`, then `git -C <B> worktree add <B>/.agentic/worktrees/<task> -b <branch> origin/<base>`.
 4. For Elevated work, have the plan reviewed against that tip and save the approval as JSON outside B's worktree:
 
@@ -456,7 +456,7 @@ ds-worker prepare --checkout <B>/.agentic/worktrees/<task> --role cross-repo-eng
 
    On a harness other than Claude Code and Codex, always add `--harness NAME`; a session variable inherited from another harness would otherwise be used.
 
-**The launch.** Prepare and launch from the same chat. On Claude Code, spawn `cross-repo-engineer` as a background agent with worktree isolation. That isolated folder belongs to A and stays unused. Start the prompt with the printed `message_prefix`, unchanged. On Codex, set `agent_type` to `cross-repo-engineer`. If `spawn_agent` takes `task_name`, set it to the printed `task_name` and put the worktree path at the start of `message`; otherwise start `message` with the `message_prefix`. Then add the usual brief: B's project instructions, its gates, the branch name, and whether to commit or push. Tell the worker to use file tools for every edit and to name the worktree in every shell command. One reservation starts one worker.
+**The launch.** Prepare and launch from the same chat. On Claude Code, spawn `cross-repo-engineer` as a background agent with worktree isolation. That isolated folder belongs to A and stays unused. Start the prompt with the printed `message_prefix`, unchanged. On Codex, set `agent_type` to `cross-repo-engineer`. If `spawn_agent` takes `task_name`, set it to the printed `task_name` and put the worktree path at the start of `message`; otherwise start `message` with the `message_prefix`. On OpenCode, call `task` from the main chat with `subagent_type` `cross-repo-engineer`, start `prompt` with the `message_prefix`, and leave out `task_id`. Then add the usual brief: B's project instructions, its gates, the branch name, and whether to commit or push. Tell the worker to use file tools for every edit and to name the worktree in every shell command. One reservation starts one worker.
 
 **Afterwards.** Stop the worker, then run `ds-worker release <dispatch_id>`. Retire B's worktree as usual (`content/references/worktree-lifecycle.md` §Carrier lifecycle by purpose). For a fix pass, release and send a fresh worker: push the branch, prepare again with `--ticket-branch`, and use a review whose `base_commit` is its tip. If the launch was refused after the reservation was used, no worker started, or a message says the worker could not be linked, stop any worker, release and prepare again. From another session, a used reservation needs `--force`.
 
@@ -466,16 +466,23 @@ ds-worker prepare --checkout <B>/.agentic/worktrees/<task> --role cross-repo-eng
 |---|---|
 | Claude Code | The worker's Write, Edit and MultiEdit anywhere but its worktree, and everywhere before it is linked or after release. The same tools for every other caller inside a reserved worktree. An invalid launch. |
 | Codex | The same limits for `apply_patch`, and for a shell command that Codex itself treats as a patch: one `apply_patch` heredoc, alone or after a single `cd <folder> &&`. The launch chat's project must have DinoStack active, otherwise the worker is never linked and all its patches are refused. |
-| Other harnesses | Nothing. `prepare` still checks and reserves the worktree and prints `enforced: false`; the rules above are instructions only. |
+| OpenCode | The same limits for `write`, `edit` and `apply_patch`, every path of a patch included. The worker may use only those three and `read`, `grep`, `glob`, `bash` and `todowrite`, so no MCP tool. A launch from anywhere but the main chat, or with a `task_id`. `prepare` refuses unless the guard is loaded in this chat. |
+| Other harnesses, including omp and Hermes | Nothing. `prepare` still checks and reserves the worktree and prints `enforced: false`; the rules above are instructions only. |
 
 **Known limitations**
 
 - Other shell commands are not checked on any harness, including `apply_patch` in any other form, such as several patches in one command. A worker's shell can write anywhere, and any shell under the same account can change the reservations.
 - Hooks that are disabled or not installed enforce nothing. `prepare` checks once that they are installed; a switch set afterwards still turns the limits off. On Codex it does not check whether hooks are turned on or trusted, so confirm that in `/hooks`.
+- On OpenCode the limits come from a plugin. One that fails to load, or is turned off with `opencode run --pure` or `OPENCODE_PURE=1`, leaves the session unguarded, and `prepare` refuses there, apart from the exception in the next point. A restart without it after `prepare` is not noticed.
+- On OpenCode, `prepare` looks for the nearest parent process whose name starts with `opencode` or `.opencode`, and that one must have loaded the guard. A build whose process has another name, such as one run under `bun` or `node`, is not recognized: `prepare` refuses in it, except when it is started without the guard from inside a guarded chat. It then passes as the outer chat, and `prepare` wrongly prints `enforced: true`. `opencode serve` and `opencode attach` are untested.
+- OpenCode sets no time limit on a plugin. The check is stopped after 18 seconds: the worker is refused, and any other caller goes ahead. File paths that take more than 8 seconds to check, such as long chains of symlinks, are refused while a worktree is reserved, so they cannot be used to reach that limit. Another plugin that changes a call after the check is not noticed.
+- OpenCode asks for edit permission after the check. A call that waits at that question can still write once approved, even if the worktree was reserved or released in the meantime. Answer or reject open questions before you reserve or release.
+- After OpenCode restarts, a worker session resumed as another agent type is refused every `write`, `edit` and `apply_patch` while its reservation exists, its own worktree included, but it can use other tools again, such as MCP. After a restart and a release it is an ordinary agent with no limits. Send a fresh worker instead.
+- On OpenCode, repeat a live check after each upgrade: if it stops sending the event that starts a child, the worker is treated as an ordinary agent and only the reserved worktree stays protected.
 - An ordinary agent or the conductor can still write anywhere else in B without a reservation. Only the reserved worktree is protected.
 - `prepare` refuses a repository whose checks are too slow to repeat at launch.
 - The target cannot be a submodule, a clone made with `--separate-git-dir`, or a bare repository's worktree. `prepare` refuses all three.
-- If Claude Code or Codex kills a hook at its time limit, that call goes ahead. The hooks stop themselves earlier and refuse the worker. On Claude Code the call also goes ahead if Python cannot start.
+- If Claude Code or Codex kills a hook at its time limit, that call goes ahead. The hooks stop themselves earlier and refuse the worker. On Claude Code the call also goes ahead if Python cannot start; on OpenCode the worker is refused then.
 - If the reservation store cannot be read, the worker is refused, but other callers are no longer kept out of its worktree.
 - On Codex, while DinoStack is off for the folder, a patch from another caller that the hook cannot read is allowed.
 - Codex's own sandbox can ask about patches outside A, or about `prepare`, which writes to the home folder. With full access it does not ask.
@@ -483,7 +490,7 @@ ds-worker prepare --checkout <B>/.agentic/worktrees/<task> --role cross-repo-eng
 - A resumed worker's shell can start in A's main checkout. Its file tools keep the same limit.
 - File tools are refused while B's worktree is mid-rebase, inside its submodules, and for symlinked or hardlinked files.
 - On Claude Code, the target repository cannot be inside the launching repository's folder: Claude Code's own isolation check blocks the worker's edits and Git commands there. `prepare` refuses this layout when it runs from the launching repository.
-- If Claude Code does not know the `cross-repo-engineer` type, open a new chat.
+- If Claude Code or OpenCode does not know the `cross-repo-engineer` type, open a new chat or restart it.
 - If the isolation hook is registered twice with different commands, such as in a profile and a project, the second run refuses the launch. Keep one registration, then release and prepare again.
 - A reservation has no time limit. It holds the worktree until it is released.
 

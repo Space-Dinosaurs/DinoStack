@@ -11,13 +11,14 @@ export REPO_DIR
 remove_symlinks() {
   local dst_dir="$1"
   local label="$2"
+  local pattern="${3:-*.md}"
 
   if [[ ! -d "$dst_dir" ]]; then
     echo "  [skip] $label directory not found: $dst_dir"
     return
   fi
 
-  for dst_file in "$dst_dir"/*.md; do
+  for dst_file in "$dst_dir"/$pattern; do
     [[ -e "$dst_file" || -L "$dst_file" ]] || continue
     local name
     name="$(basename "$dst_file")"
@@ -73,6 +74,13 @@ remove_symlinks "$HOME/.config/opencode/agents" "agents"
 
 echo "Removing command symlinks..."
 remove_symlinks "$HOME/.config/opencode/commands" "commands"
+
+# ---------------------------------------------------------------------------
+# Remove the worker guard plugin symlink
+# ---------------------------------------------------------------------------
+
+echo "Removing worker guard plugin symlink..."
+remove_symlinks "$HOME/.config/opencode/plugins" "plugins" "worker-guard.js"
 
 # ---------------------------------------------------------------------------
 # Remove ~/.local/bin/agentic-* and ds-* symlinks
