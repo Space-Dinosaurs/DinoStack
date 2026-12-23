@@ -127,10 +127,10 @@ def _check_round(data):
         granted = count >= cap._ROUND_CAP and _granted(cap, data, key, count, token)
         allowed, updated, used = cap._decide(state, cap._round_fingerprint(request), granted)
         if not allowed:
-            raise ValueError(cap._DENY_CAP_TEMPLATE.format(
+            raise ValueError(cap._DENY_CAP_TEMPLATE.replace(cap._CLAUDE_ONLY_GRANT_NOTE, "").format(
                 round_count=count, unit_key=key, cap=cap._ROUND_CAP,
                 ceiling=cap._SESSION_GRANT_CEILING, token=token,
-            ).split("; a prompt sent with claude")[0] + ".")
+            ))
         tool_id = data.get("tool_use_id")
         persisted = cap._write_state(path, key, cap._append_tool_use_id(updated, tool_id))
         if used and not persisted:

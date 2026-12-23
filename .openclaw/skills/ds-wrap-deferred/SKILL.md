@@ -96,9 +96,9 @@ The cache-keepalive hook (`hooks/cache-keepalive.py`) triggers this mode inside 
 4. **Delete the cron.** `CronDelete` the keepalive job, in parallel with call B.
 5. **Final line.** End with exactly the one line the hook note gives: `Session wrapped (idle 2h). Run /exit, then resume with: <kickoff>`. With the cron deleted, the session prints nothing further.
 
-The fresh session the kickoff starts reads `.agentic/context.md`, then the resume file, restates its Next step and Pending operator decisions verbatim, moves the file to `.agentic/resume/consumed/`, and continues from the Next step. If the printed line is lost, run `claude` in the repo root and paste:
+The fresh session the kickoff starts reads `.agentic/context.md`, then the resume file, restates its Next step, re-tests its Pending operator decisions against the dinostack stop conditions (decides and reports any that none admits; never acts on the rest), moves the file to `.agentic/resume/consumed/`, and continues from the Next step. If the printed line is lost, run `claude` in the repo root and paste:
 
-`Resume my last wrapped session: read .agentic/context.md first, then the newest file in .agentic/resume/ (not consumed/). Restate its Next step and Pending operator decisions verbatim, move it to .agentic/resume/consumed/, then continue from the Next step.`
+`Resume my last wrapped session: read .agentic/context.md first, then the newest file in .agentic/resume/ (not consumed/). Restate its Next step, re-test its Pending operator decisions against the dinostack stop conditions (decide and report any that none admits; never act on the rest), move it to .agentic/resume/consumed/, then continue from the Next step.`
 
 ## Omitted versus `/ds-wrap` (explicit)
 

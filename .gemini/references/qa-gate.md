@@ -88,7 +88,7 @@ qa_attempts:
 
 **Phase 6b is a per-ticket, in-flow gate. Conductor MUST NOT aggregate Phase 6b across multiple tickets to run as a final batch step.** Each ticket's QA fires inside that ticket's own loop, before Phase 7. If runtime QA cannot run for ticket N at the moment of its Phase 6b - dev server fails to boot, env file missing, preview deploy is blocked, no working URL - that is a blocker for ticket N specifically, not deferred work to triage at batch end.
 
-When QA cannot run for ticket N, set the unit's QA result to `qa_blocked` and surface the blocker to the operator, as one Operator decision tagged `[stop: operator-only]`, with the specific cause and the three options:
+When QA cannot run for ticket N, set the unit's QA result to `qa_blocked` and surface the blocker to the operator, as one Operator decision tagged `[stop: operator-only - <kind>: <what is missing>]`, with the specific cause and the three options:
 
 - **Provide the missing input** (env file, credentials, working preview URL) and re-run Phase 6b.
 - **Accept INCONCLUSIVE** with `qa_unverified=true` recorded on the unit (see classification rules below). The PR can still merge, but the ticket carries a known unverified-runtime flag.
@@ -122,21 +122,13 @@ When the qa-engineer cannot reach a runtime path - preview deploy is blocked AND
 
 **Step 1 - extract.** Parse the `qa-knowledge-json` fenced block from the qa-engineer return text (match by info string, either fence character, backticks or tildes). This block still travels inline in the return text - only the screenshot-evidence JSON moved to a file (`screenshot_evidence_json_path` in the pointer return, per `content/agents/qa-engineer.md` §Report structure); `qa-knowledge-json` was not part of that migration. If the block is absent or the JSON fails to parse, treat it as an empty array and continue without error - this is not a failure condition. Filter the parsed array to entries whose `tag` is one of `server`, `timing`, `port`, `auth`, `noise`, `retry`, `tool` and whose `description` is a non-empty string; drop anything else.
 
-**Step 2 - append.** Issue ONE Bash tool call containing the block below, with the filtered array's literal JSON pasted into the heredoc body in place of `[...the extracted array...]`. Do not split this into two tool calls - shell state does not persist across separate Bash invocations, and the temp file this block creates must be written and consumed within the same shell.
+**Step 2 - append.** Issue ONE Bash tool call containing the block below, with the filtered array's literal JSON pasted into the heredoc body in place of `[...the extracted array...]`.
 
 **Heredoc-transport invariant.** The pasted text must be standard JSON-array serialization, so no line of it can ever be the bare token `EOF` (JSON scalars are `true`/`false`/`null`, numbers, or quoted strings, and a quoted string cannot contain a raw unescaped newline). Do not hand-edit the pasted array into a non-JSON form.
 
 ```bash
 # @harness:qa-knowledge-capture
 REPO="${REPO:-$(git rev-parse --show-toplevel 2>/dev/null)}"
-QA_KNOWLEDGE_TMP=$(mktemp "${TMPDIR:-/tmp}/qa-knowledge-XXXXXX" 2>/dev/null)
-
-if [ -z "$QA_KNOWLEDGE_TMP" ]; then
-  echo "WARNING: qa knowledge capture skipped - could not create a temp file (mktemp failed)"
-else
-cat > "$QA_KNOWLEDGE_TMP" << 'EOF'
-[...the extracted array...]
-EOF
 
 QA_MD=""
 if [ -n "$REPO" ] && [ -f "$REPO/.agentic/qa.md" ]; then
@@ -152,7 +144,9 @@ elif [ -z "$QA_MD" ]; then
 elif ! command -v python3 >/dev/null 2>&1; then
   echo "WARNING: qa knowledge capture skipped - python3 unavailable"
 else
-python3 - "$QA_MD" "$QA_KNOWLEDGE_TMP" <<'PY'
+python3 - "$QA_MD" /dev/fd/3 3<<'EOF' <<'PY'
+[...the extracted array...]
+EOF
 import sys, json, re, datetime
 
 qa_md_path, entries_path = sys.argv[1], sys.argv[2]
@@ -244,12 +238,9 @@ if text is not None:
             print(f"WARNING: qa knowledge capture skipped - could not write {qa_md_path}: {exc}")
 PY
 fi
-
-rm -f "$QA_KNOWLEDGE_TMP" 2>/dev/null || true
-fi
 ```
 
-**Structural properties that MUST hold** (all verified by execution - do not "improve" them): column 0 throughout including both `EOF` and `PY` heredoc terminators; the `# @harness:` marker is the first non-blank line inside the fence; zero shell-level `exit` statements (required by `bin/tests/lib/md_shell_extract.py`'s `COMPLETION_MARKER` precondition); `mktemp` uses trailing `X`s with NO suffix (BSD/macOS does not randomize non-trailing `X`s); every skip path prints a `WARNING:` and falls through; `rm -f` fires on every path where a temp file was created.
+**Structural properties that MUST hold** (all verified by execution - do not "improve" them): column 0 throughout including both `EOF` and `PY` heredoc terminators; the `# @harness:` marker is the first non-blank line inside the fence; zero shell-level `exit` statements (required by `bin/tests/lib/md_shell_extract.py`'s `COMPLETION_MARKER` precondition); the array travels on descriptor 3 (`3<<'EOF'` before `<<'PY'`, so its body comes first), never through a temp file; every skip path prints a `WARNING:` and falls through.
 
 **Call sites.** This procedure runs after every qa-engineer return, regardless of verdict, at these five points: the concurrent UI-visible QA gate flow (above), the `/ds-implement-ticket` Phase 6b loop's "Receive QA output" step (every iteration), the non-UI post-sign-off QA gate flow (below), the multi-PR fan-out (below, before worktree removal), and `release-orchestrator`'s Phase 8 post-deploy QA - the conductor performs that `qa-engineer` spawn directly (see `content/references/agent-team.md` §"On a `QA_NEEDED` return"; `release-orchestrator` cannot spawn subagents itself), so it is a normal conductor-performed qa-engineer return like the other four and this procedure applies to it the same way. It deliberately does NOT run for fully ad-hoc "run QA" spawns - knowledge from that path continues to be dropped.
 

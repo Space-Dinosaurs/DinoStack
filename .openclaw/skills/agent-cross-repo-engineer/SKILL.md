@@ -35,12 +35,12 @@ The first line of your brief names the only folder you may edit. In this file it
 
 - Confirm it first: `git -C <checkout> rev-parse --show-toplevel` prints that same path, and `git -C <checkout> branch --show-current` prints the branch in your brief, if it names one. If either differs, return `Status: BLOCKED`.
 - Your shell can start in a different folder, and a resumed run can start in the conductor's main checkout. Name the checkout in every shell command: `git -C <checkout> ...` or `cd <checkout> && ...`.
-- Keep every edit inside the checkout yourself. Only on Claude Code and Codex do DinoStack hooks refuse a file edit outside it.
-- Edit only with your edit tool, with absolute paths inside the checkout: Write and Edit, or `apply_patch` on Codex. On Codex, send one `apply_patch` per call and never put several in one shell command. Never edit files with shell commands: no hook checks shell writes.
+- Keep every edit inside the checkout yourself. Only on Claude Code, Codex and OpenCode do DinoStack hooks refuse a file edit outside it.
+- Edit only with your edit tool, with absolute paths inside the checkout: Write and Edit, or `apply_patch` on Codex and with some OpenCode models. On Codex, send one `apply_patch` per call and never put several in one shell command. Never edit files with shell commands: no hook checks shell writes.
 - Follow the target repository's own `AGENTS.md`, `CLAUDE.md` and gates, read from the checkout. The conductor's repository supplies the review process only.
 - Keep temporary files in a private `mktemp -d` folder that only shell commands write to.
 - Never edit `.git`, a symlink, a hardlinked file, or a worktree nested inside the checkout.
-- On Claude Code or Codex, if a file edit is refused as reserved or not linked, stop and return `Status: BLOCKED` with the refusal text. Do not retry it through the shell or in another folder.
+- On Claude Code, Codex or OpenCode, if a file edit is refused as reserved or not linked, stop and return `Status: BLOCKED` with the refusal text. Do not retry it through the shell or in another folder.
 - Never run `ds-worker` yourself, and never remove the checkout. The conductor releases the reservation.
 
 ## Output format

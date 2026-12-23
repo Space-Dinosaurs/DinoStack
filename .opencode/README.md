@@ -17,8 +17,8 @@ DinoStack adapter for [OpenCode](https://opencode.ai).
 ## What's adapted
 
 - **Skill**: `dinostack` SKILL.md with opencode-compatible frontmatter. Risk classification reminder embedded directly in the skill body (since opencode lacks a UserPromptSubmit hook equivalent).
-- **Agents**: 13 agent definitions converted to opencode markdown agent format with proper `description`, `mode: subagent`, and `permission` frontmatter. Engineers get `edit: allow, bash: allow`; read-only agents (skeptic, architect, etc.) get `edit: deny` with restricted bash.
-- **Commands**: 9 commands converted to opencode command format with `description` and `agent: build` frontmatter. Prerequisite blockquotes stripped (opencode loads the skill via its own mechanism).
+- **Agents**: every agent definition, converted to opencode markdown agent format with proper `description`, `mode: subagent`, and `permission` frontmatter. Engineers get `edit: allow, bash: allow`; read-only agents (skeptic, architect, etc.) get `edit: deny` with restricted bash.
+- **Commands**: every command, converted to opencode command format with `description` and `agent: build` frontmatter. Prerequisite blockquotes stripped (opencode loads the skill via its own mechanism).
 - **Rules**: Loaded via `instructions` in opencode.json rather than symlinked into a skill directory (opencode's native mechanism for auto-loading rules).
 - **References**: Symlinked from `content/references/` into the skill directory, same as the Claude adapter.
 
@@ -31,8 +31,8 @@ bash ~/DinoStack/.opencode/install.sh
 
 This installs:
 - `dinostack` skill into `~/.config/opencode/skills/`
-- 13 named agent definitions into `~/.config/opencode/agents/`
-- 9 workflow commands into `~/.config/opencode/commands/`
+- The named agent definitions into `~/.config/opencode/agents/`
+- The workflow commands into `~/.config/opencode/commands/`
 - Rule instructions wired into `~/.config/opencode/opencode.json`
 - The `session-context.ts` and `worker-guard.js` plugins into `~/.config/opencode/plugins/`
 
