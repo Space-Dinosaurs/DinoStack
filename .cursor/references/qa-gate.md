@@ -32,12 +32,42 @@ Performance: Standard.
 
 # QA Gate - Full Reference
 
+## QA attempts
+
+For concurrent UI review and every ticket Phase 6b iteration, give `qa-engineer` the reviewed full commit SHA at dispatch. Keep this target separate from the revision the agent observes. Before routing **any** return (including concurrent PASS), replacing loop state or cleaning up artifacts, append one record to the ticket's `loop_state.qa_attempts` array. Start with an empty array if absent. Carry it forward on all subsequent writes, including the transition from Phase 6 to 6b. Store the dispatch SHA as `reviewed_revision` and copy `tested_revision`, `result` and the complete ordered `criteria` from the pointer. Keep duplicates and earlier failures across retries. Other QA callers can still read the existing fields without keeping a ticket log.
+
+Attribute an execution to the reviewed revision only if both full SHAs match and the actual case identity is complete. Missing fields (including older returns), unverifiable revisions and mismatches make attribution inconclusive. Keep unknown values null. This evidence does not change verdicts, retry rules or operator prompts. Retain the original failure even if attribution is inconclusive.
+
+Example with a desktop default and a mobile override for scenario 2. Two desktop passes cannot establish a mobile run. Retrying a failed case on an unknown or different revision leaves attribution inconclusive.
+
+```yaml
+qa_attempts:
+  - reviewed_revision: &target "1234567890abcdef1234567890abcdef12345678"
+    tested_revision: *target
+    result: FAIL
+    criteria:
+      - {id: 1, method: browser, viewport: desktop, theme: null, story_id: null, result: PASS}
+      - {id: 1, method: browser, viewport: desktop, theme: null, story_id: null, result: PASS}
+      - {id: 2, method: accessibility, viewport: mobile, theme: light, story_id: nav--open, result: PASS}
+      - {id: 2, method: accessibility, viewport: mobile, theme: dark, story_id: nav--open, result: FAIL, note: "2 mobile dark contrast"}
+  - reviewed_revision: *target
+    tested_revision: null
+    result: PASS
+    criteria:
+      - {id: 2, method: accessibility, viewport: mobile, theme: dark, story_id: nav--open, result: PASS}
+  - reviewed_revision: *target
+    tested_revision: "abcdef1234567890abcdef1234567890abcdef12"
+    result: PASS
+    criteria:
+      - {id: 2, method: accessibility, viewport: mobile, theme: dark, story_id: nav--open, result: PASS}
+```
+
 ## QA gate flow (UI-visible - concurrent)
 
 **Pre-spawn trigger check:** Before spawning Workers, the conductor inspects the unit's `qa_criteria` (from the Brief or, if no Brief, from the architect plan). If `qa_criteria` is present AND `qa_skip == null` AND `scenarios[]` is non-empty, mark the unit for concurrent QA at review time. The architect's `qa_criteria` is the authoritative trigger - the qa.md trigger patterns are a SUPPLEMENTAL match-set: when both `qa_criteria` and a qa.md trigger match exist, qa-engineer receives both inputs (the scenarios as the test plan, and any matched qa.md project-knowledge entries as supplemental context). qa.md triggers can SUPPLEMENT but CANNOT override `qa_skip != null`. If `qa_criteria` is absent at planning time and the diff is unknown, defer the check to post-Worker (standard flow).
 
 1. Worker returns. Conductor confirms `qa_criteria` indicates QA fires for this unit (`qa_skip == null` and scenarios non-empty).
-2. If yes: spawn Skeptic AND `qa-engineer` in a single message (parallel, background). Both receive the diff and the unit's `qa_criteria`. qa-engineer auto-detects qa.md trigger matches at spawn time and pulls supplemental context from any matched entries.
+2. If yes: spawn Skeptic AND `qa-engineer` in a single message (parallel, background). Follow §QA attempts at dispatch and return. Both receive the diff and the unit's `qa_criteria`. qa-engineer auto-detects qa.md trigger matches at spawn time and pulls supplemental context from any matched entries.
 3. Wait for both to return. After qa-engineer returns, run the QA knowledge capture procedure (see §"QA knowledge capture (canonical procedure)" below) before routing on the verdict.
 4. If both pass: unit is complete.
 5. If Skeptic raises Critical/Major: enter standard Skeptic fix loop. QA re-runs after Skeptic sign-off is achieved.

@@ -6,17 +6,28 @@ agent: build
 
 Read-only inspection of the dinostack activation resolver.
 Dumps the resolved global config, project marker, profile, and
-first-activation sentinel state. Writes nothing. Always exits 0.
+first-activation sentinel state. Writes nothing.
 
 Implementation: `bin/ds-status` (Python 3 stdlib).
 
 ## Usage
 
 ```
-ds-status
+ds-status [--codex] [--json]
 ```
 
-No subcommands, no flags. Reads:
+In Codex, run `ds-status --codex`. Setting `AGENTIC_CONFIG_DIR` or `CODEX_HOME`
+also selects Codex. The dispatcher validates the selected installation and
+activation file in that order of precedence, falling back to the shared Claude
+config only when neither variable is set. The marker comes from the project
+root, even when invoked in a subdirectory. A comment such as
+`<!-- agentic-engineering: opt-out -->` does not match a whole marker line.
+
+`--json` returns the activation decision, including `config_path`, `project_dir`,
+`mode`, `marker`, `active` (boolean), `profile`, source fields and `skill_auto_load`.
+The human report also shows status and guidance.
+
+Default Claude inputs
 
 - `~/.claude/agentic-engineering.json` (global config)
 - `<cwd>/AGENTS.md` (project marker; resolves through `CLAUDE.md` `@AGENTS.md` import if present)
@@ -49,14 +60,11 @@ DEPRECATED example (only shown when a legacy preset key is present at some scope
 
 What this means
   Active here: yes. The methodology governs how work gets done in this project.
-  Profile 'default': single-file behavioral edits are Low (one engineer, no Skeptic);
-    multi-file changes, new files, shared utilities, config, and anything risky
-    spawn a Worker plus an independent Skeptic review.
-  (relaxed: single-file behavioral edits, small pure-UI multi-file changes, AND
-    bounded 2-3-file behavioral edits (connectivity-bound, <=30 changed lines,
-    zero other Elevated signals) are Low - lighter review, faster iteration.)
-  (strict: UI-copy tweaks, file renames, and targeted wording fixes are all treated
-    as Elevated and get Worker + Skeptic - broadest review coverage.)
+  Shippable edits require a worktree-isolated engineer, including Low changes.
+  Elevated work also requires an independent Skeptic review.
+  Profile 'default': Qualifying local single-file edits and small single-concern changes are Low.
+  (relaxed: Low also covers qualifying small UI changes and bounded 2-3 file edits.)
+  (strict: UI copy, renames and targeted wording fixes are Elevated. All Elevated work takes the full route.)
 
 How to adjust
   Change the profile for THIS project:
@@ -74,12 +82,12 @@ To opt out, use /ds-disable.
 The `source` annotation on `mode` and `profile` records where
 the effective value came from:
 
-- `mode` source: `global config` - the mode was read from a valid
-  `~/.claude/agentic-engineering.json`; `global config (default; file missing)`
+- `mode` source: `global config` - the mode was read from the selected
+  activation file; `global config (default; file missing)`
   - the config file is missing or malformed, so `mode` falls back to its
   `opt-out` default.
 - `global` - the profile value comes from a valid `profile:` key in
-  `~/.claude/agentic-engineering.json`.
+  the selected activation file.
 - `project` - the value comes from a valid `agentic-engineering-profile:`
   line in `AGENTS.md`.
 - `global (legacy preset)` - no valid `profile` key at global scope, but a
@@ -110,7 +118,7 @@ the effective value came from:
 The `active` line carries the derivation that produced the active state -
 the `(mode=... + marker=... -> active|inactive: <reason>)` clause - so it is
 self-explanatory why the project is or is not governed. The "What this means"
-block then explains the resolved profile's review behavior (with the other
+block explains the review behavior for active projects (with the other
 two profiles shown as parenthetical contrast), and the "How to adjust" block
 lists the exact edits to change the profile or turn the skill off. A
 DEPRECATED line appears whenever a legacy `preset` key is present at either
@@ -126,6 +134,6 @@ or the project marker. To actually opt the project out, use
 
 ## Exit code
 
-- `0` - always. The command is read-only and never raises on missing or
-  malformed input. Missing config, missing AGENTS.md, and parse errors
-  all render as `missing` / `none` / defaults.
+- `0` on success. Claude uses defaults for missing or malformed config.
+- `2` on invalid arguments, invalid Codex bindings or unreadable or malformed
+  Codex config. No activation decision is printed in this case.

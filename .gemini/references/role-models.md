@@ -11,7 +11,6 @@ Upstream deps: content/sections/04-risk-classification.md (Tier declaration);
                content/references/role-models-example.yml (example library).
 
 Downstream consumers: content/sections/04-risk-classification.md (inline pointer);
-                      content/agents/skeptic.md;
                       content/agents/security-auditor.md;
                       content/commands/ds-init-project.md;
                       bin/ds-status.

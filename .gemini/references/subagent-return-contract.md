@@ -47,7 +47,7 @@ repo's `AGENTS.md` entries on the Elevated-signal table and on plan/brief
 duplication). The rule below - which field in a subagent's return is
 always present versus optional - is exactly that kind of rule. It does not
 yet exist as a widespread per-agent restatement: verified against the
-live tree, of the 18 files under `content/agents/*.md`, 4 carry some
+live tree, of the 19 files under `content/agents/*.md`, 4 carry some
 form of a "don't omit" instruction - `architect.md` carries a
 section-scoped "Do not omit the block" for its `qa_criteria` section,
 `skeptic.md` carries a narrower, LINE-scoped instance ("Never omit the
@@ -383,7 +383,7 @@ summary:
   and a `.agentic/`-scoped write would be sealed inside the throwaway
   worktree and never seen again; `/tmp/` is host-level and shared across
   worktree checkouts) via a Bash heredoc and returns only a small, fully
-  enum/cap-tagged pointer JSON object (`result`, `criteria[]`,
+  enum/cap-tagged pointer JSON object (`result`, `tested_revision`, `criteria[]`,
   `blocking_count`, `blocking_issues[]`, `server_status`, `auth`,
   `screenshot_evidence_json_path`, `report_path`, `notes`,
   `provenance_check`, `provenance_check_note`).
