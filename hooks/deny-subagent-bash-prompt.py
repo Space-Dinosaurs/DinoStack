@@ -2,8 +2,9 @@
 """
 Purpose: PermissionRequest hook that refuses a subagent's Bash command when
          Claude Code is about to ask the operator about it in bypass
-         permissions mode, and tells the agent how to rewrite it. Without
-         this hook the prompt waits for the operator with no time limit.
+         permissions mode, and tells the agent whether it may rewrite it.
+         Without this hook the prompt waits for the operator with no time
+         limit.
          It never returns "allow", so Claude Code's safety check stays on.
 
 Catch: 2026-12-23, Claude Code 2.1.354. A read-only loop over a zsh-only
@@ -20,7 +21,8 @@ Trigger: PermissionRequest, matcher "Bash". A live probe on 2.1.354 found
          that it fires for a background subagent in bypass mode, that the
          agent receives the message, that `agent_id` is present for a
          subagent and absent for the main session, and that
-         `permission_mode` reads "bypassPermissions".
+         `permission_mode` reads "bypassPermissions". A subagent's Monitor
+         shell command also reaches this matcher, as a "Bash" call.
 
 Wiring: registered by .claude/install.sh in the guarded form
         `test -f <path> && python3 <path> || exit 0`. Claude Code only.
@@ -33,6 +35,8 @@ Public API:
 
 Limits: the payload does not say why Claude Code is asking, so a command
         matched by the operator's own "ask" rule is refused for subagents too.
+        The message may therefore allow only a syntax fix, since a reworded
+        command could slip past that rule.
 
 Upstream deps: Python 3 stdlib only. Soft dependency on
                hooks/lib/enforcement_log.py, loaded only on a deny.
@@ -62,18 +66,15 @@ HOOK_NAME = "deny-subagent-bash-prompt"
 KILL_SWITCH = "AE_SUBAGENT_PROMPT_GUARD_DISABLE"
 
 MESSAGE = (
-    "Blocked (deny-subagent-bash-prompt): nothing ran. Claude Code's safety "
-    "check could not clear this command and would have stopped to ask the "
-    "operator. If it writes a file, create files with the Write tool, or "
-    "without that tool use plain printf into your own scratch folder. If it "
-    "deletes nothing, resend it in plain syntax that bash and zsh both read, "
-    "without zsh-only forms such as ${(f)x}. Delete only disposable files "
-    "that you created for this task: list them first, then give each full "
-    "literal path, with no variables, loops or globs. For any other deletion, "
-    "including the project, a parent folder or a system folder, do not retry: "
-    "return blocked and name the command. Do the same if your rewrite is "
-    "refused. Never hide a command in a script or look for another way to "
-    "delete."
+    "Blocked (deny-subagent-bash-prompt): nothing ran. A safety check or the "
+    "operator's own rule stopped this command. Resend it once, and only if it "
+    "used zsh-only syntax, a heredoc, or variables, loops or globs in a "
+    "deletion. Change only that syntax, never what the command does or how it "
+    "names it: use forms bash and zsh both read, write a heredoc's file with "
+    "the Write tool or plain printf, and delete by full literal path, only "
+    "what your task names or you created. If it was already plain, or is "
+    "refused again, do not try another spelling, a script or another tool: "
+    "return blocked and name the command."
 )
 
 

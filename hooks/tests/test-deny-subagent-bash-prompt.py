@@ -76,11 +76,11 @@ def test_subagent_bypass_bash_is_denied_and_logged_without_the_command():
     assert r.returncode == 0, r
     decision = _decision(r.stdout)
     assert decision["behavior"] == "deny", decision
-    assert "bash and zsh both read" in decision["message"], decision
-    assert "literal path" in decision["message"], decision
-    assert "only disposable files that you created" in decision["message"], decision
-    assert "any other deletion" in decision["message"], decision
-    assert "return blocked" in decision["message"], decision
+    for rule in ("operator's own rule", "Resend it once, and only if",
+                 "never what the command does", "bash and zsh both read",
+                 "literal path, only what your task names or you created",
+                 "already plain, or is refused again", "return blocked"):
+        assert rule in decision["message"], (rule, decision)
     log = _fire_log(repo)
     rows = [json.loads(line) for line in log.splitlines()]
     assert len(rows) == 1, rows
