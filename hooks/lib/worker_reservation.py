@@ -10,14 +10,14 @@ Public API: prepare, claim, bind, release, worker_checkout,
             check_worker_targets and reserved_by_other. Refusals raise Refused;
             a store that cannot be trusted or read raises Unreadable, and a
             reservation that does not exist raises Unknown.
-            Supporting: launcher, claude_caller and codex_caller build
-            identities, check_message matches a launch message to its
+            Supporting: launcher, claude_caller, codex_caller and guard_caller
+            build identities, check_message matches a launch message to its
             reservation, check_claimed matches a launch result to its claim,
             conductor_hint names the release command, set_deadline bounds one
             hook run. resolve_project and resolve_base_branch also serve
             bin/ds-codex-dispatch.
 
-Upstream deps: Python 3.9+ stdlib, git, and the DinoStack checkout's
+Upstream deps: Python 3.9+ stdlib, git, ps on OpenCode, and the DinoStack checkout's
                bin/ds-status. A hooks snapshot finds that checkout through
                .snapshot-meta.json.
                ~/.agentic/workers/reservations.sqlite3 (directory 0700, file 0600).
@@ -26,6 +26,7 @@ Downstream consumers: bin/ds-worker, bin/ds-codex-dispatch,
                       hooks/enforce-worktree-isolation-spawn.py,
                       hooks/enforce-worktree-write.py,
                       hooks/enforce-worktree-read.py,
+                      hooks/worker-guard.py,
                       .codex/hooks/write_guard.py.
 
 Failure modes: messages never carry a dispatch ID, except prepare's
@@ -53,13 +54,16 @@ from typing import NamedTuple, Optional
 
 SCHEMA = 1
 GUARDED = {"claude", "codex"}
+# These harnesses have no installed-hook check: prepare asks for proof that this chat loaded its guard.
+LIVE_GUARDED = {"opencode"}
 CROSS_REPO_ROLE = "cross-repo-engineer"
 HARNESSES = ("claude", "codex", "gemini", "cursor", "kimi", "opencode", "copilot", "pi", "omp", "hermes", "openclaw")
-SESSION_VARIABLES = {"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID"}
+SESSION_VARIABLES = {"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID",
+                     "opencode": "DINOSTACK_OPENCODE_SESSION"}
 GIT_OVERRIDES = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 TIME_LIMIT = "the worker check reached its time limit"
-# Leaves a margin inside the deadline of one hook run: 3 seconds on Claude Code, 15 on Codex.
-CLAIM_RECHECK_SECONDS = {"claude": 2, "codex": 10}
+# Leaves a margin inside the deadline of one hook run: 3 seconds on Claude Code, 15 on Codex and OpenCode.
+CLAIM_RECHECK_SECONDS = {"claude": 2, "codex": 10, "opencode": 10}
 
 _deadline: Optional[float] = None
 
@@ -481,6 +485,8 @@ def _covering(targets) -> list:
 def profile_dir(harness: str) -> str:
     if harness == "claude":
         chosen = os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude"
+    elif harness == "opencode":
+        chosen = os.path.join(os.environ.get("XDG_CONFIG_HOME") or "~/.config", "opencode")
     else:
         chosen = os.environ.get("AGENTIC_CONFIG_DIR") or os.environ.get("CODEX_HOME") or "~/.codex"
     return os.path.realpath(os.path.expanduser(chosen))
@@ -488,7 +494,8 @@ def profile_dir(harness: str) -> str:
 
 def launcher(harness: Optional[str]) -> dict:
     if harness is None:
-        present = [name for name, variable in SESSION_VARIABLES.items() if os.environ.get(variable)]
+        present = [name for name, variable in SESSION_VARIABLES.items()
+                   if name in GUARDED and os.environ.get(variable)]
         if len(present) != 1:
             raise Refused("cannot tell which harness is launching; pass --harness NAME")
         harness = present[0]
@@ -498,6 +505,8 @@ def launcher(harness: Optional[str]) -> dict:
         return dict(harness=harness)
     session = os.environ.get(SESSION_VARIABLES[harness])
     if not session:
+        if harness in LIVE_GUARDED:
+            raise Refused(_not_live(harness))
         raise Refused(f"{SESSION_VARIABLES[harness]} is not set; prepare from the {harness} chat that will launch")
     return dict(harness=harness, session=session, profile=profile_dir(harness))
 
@@ -513,6 +522,12 @@ def claude_caller(event: dict, role: Optional[str] = None) -> Caller:
 
 def codex_caller(event: dict, role: Optional[str] = None) -> Caller:
     return _caller("codex", event, role)
+
+
+def guard_caller(harness: str, event: dict) -> Caller:
+    """Build the caller of one hooks/worker-guard.py event. A link event is judged as its launching chat."""
+    return Caller(harness, event["session"], profile_dir(harness), None if event["phase"] == "link" else event["agent"],
+                  CROSS_REPO_ROLE if event["worker"] else None, event["cwd"])
 
 
 def _match(record: dict, caller: Caller) -> None:
@@ -593,6 +608,36 @@ def _check_codex_install(profile: Path) -> None:
                       f"run {_source_root() / '.codex/install.sh'} for {profile}")
 
 
+def _not_live(harness: str) -> str:
+    return ("the DinoStack worker guard is not loaded in this chat; "
+            f"run {_source_root() / f'.{harness}/install.sh'}, then restart {harness}")
+
+
+def _process(pid: int) -> tuple:
+    """Return the parent process ID and the executable name."""
+    result = subprocess.run(["ps", "-o", "ppid=", "-o", "comm=", "-p", str(pid)], env={**os.environ, "LC_ALL": "C"},
+                            capture_output=True, text=True, timeout=5)
+    parent, name = result.stdout.split(None, 1)
+    return int(parent), os.path.basename(name.strip())
+
+
+def _check_live_guard(harness: str, session: str, lookup=_process) -> None:
+    """Accept only a marker written by the nearest harness process, because a nested one inherits the outer marker."""
+    pid = os.getppid()
+    try:
+        while pid:
+            parent, name = lookup(pid)
+            if name == harness:
+                break
+            pid = parent
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise Refused(f"cannot find this chat's {harness} process ({type(exc).__name__})") from None
+    if not pid:
+        raise Refused(f"no process named {harness} is running this command; prepare from the chat that will launch")
+    if os.environ.get("DINOSTACK_OPENCODE_GUARD") != f"{SCHEMA}:{session}:{pid}":
+        raise Refused(_not_live(harness))
+
+
 def _check_claude_layout(project: Path) -> None:
     """Claude Code's own isolation check blocks a worker's edits anywhere else inside the launching repository."""
     for folder in filter(None, (os.getcwd(), os.environ.get("CLAUDE_PROJECT_DIR"))):
@@ -663,6 +708,8 @@ def prepare(args: dict, launcher: dict) -> dict:
         if harness in GUARDED:
             install_check = {"claude": _check_claude_install, "codex": _check_codex_install}[harness]
             install_check(Path(launcher["profile"]))
+        elif harness in LIVE_GUARDED:
+            _check_live_guard(harness, launcher["session"])
     project = (_main_worktree if cross_repo else _own_project)(args["checkout"])
     if cross_repo:
         if Path(args["target_repo"]).resolve() != project:
@@ -673,7 +720,8 @@ def prepare(args: dict, launcher: dict) -> dict:
             raise Refused(f"DinoStack is not active in {project}")
     record = dict(args, launcher=launcher, target_repo=str(project))
     record.update(verify_worker(project, record, harness, fetch=True))
-    if harness in GUARDED:
+    enforced = harness in GUARDED | LIVE_GUARDED
+    if enforced:
         _check_claim_speed(project, record, harness)
     if _codex_reserved(_common_dir(project), record["checkout"]):
         raise Refused("an earlier Codex worker reservation holds this checkout; release it with "
@@ -691,7 +739,7 @@ def prepare(args: dict, launcher: dict) -> dict:
         except sqlite3.IntegrityError:
             raise Refused("this worktree is already reserved under another path") from None
     return dict(dispatch_id=token, checkout=record["checkout"], message_prefix=prefix(record, token),
-                task_name="ds_" + token, enforced=harness in GUARDED)
+                task_name="ds_" + token, enforced=enforced)
 
 
 # Claim, bind and release

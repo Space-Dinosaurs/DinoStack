@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""
+Purpose: Apply the worker reservation rules to one event from a harness whose
+         guard is a plugin. Retire it with hooks/lib/worker_reservation.py.
+
+Public API: one JSON object on stdin:
+              {harness, phase: "launch"|"link"|"write", session, agent, worker,
+               message, targets, cwd}
+            one JSON line on stdout: {"allow": true}, or
+              {"allow": false, "reason": ..., "conductor_reason": ...}.
+            The exit code carries no verdict.
+
+Upstream deps: hooks/lib/worker_reservation.py of the same checkout.
+
+Downstream consumers: .opencode/worker-guard-core.mjs.
+
+Failure modes: when a check cannot complete, a launch, a link and a worker's
+               write are refused, and any other caller's write is allowed.
+               conductor_reason holds the dispatch ID; show it only to the
+               conductor.
+
+Performance: one SQLite read per write, plus five Git calls for a worker's own.
+             Internal deadline of 15 seconds.
+"""
+
+import importlib.util
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+DEADLINE = time.monotonic() + 15
+PREFIX = re.compile(r"Work only in the pre-created worktree [^\n]+\nDinoStack dispatch (\S+) task ")
+
+
+def load():
+    path = Path(__file__).resolve().parent / "lib/worker_reservation.py"
+    spec = importlib.util.spec_from_file_location("worker_reservation", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.set_deadline(DEADLINE)
+    return module
+
+
+def check_strict(event):
+    shared = load()
+    caller = shared.guard_caller(event["harness"], event)
+    if event["phase"] == "write":
+        checkout = shared.worker_checkout(caller)
+        names = event["targets"]
+        if not names or any(re.search(r"[\x00-\x1f\x7f]", name) for name in names):
+            raise ValueError("the call names no file, or its path has control characters")
+        shared.check_worker_targets(checkout, names)
+        return
+    match = PREFIX.match(event["message"])
+    if not match:
+        raise ValueError("the prompt does not start with the message_prefix from ds-worker prepare")
+    shared.check_message(match[1], event["message"])
+    if event["phase"] == "launch":
+        shared.claim(match[1], caller, match[1])
+    else:
+        shared.bind(match[1], caller, match[1], event["agent"])
+
+
+def refuse(reason, hint=""):
+    return dict(allow=False, reason=reason + ". Report to the conductor.", conductor_reason=f"{reason}.{hint}")
+
+
+def check_other(event):
+    shared = load()
+    caller = shared.guard_caller(event["harness"], event)
+    try:
+        shared.worker_checkout(caller)
+    except (shared.Unknown, shared.Unreadable):
+        pass
+    except shared.Refused as exc:
+        return refuse(f"This session holds a worker reservation, so its file writes are refused: {exc}")
+    joined = [os.path.join(event["cwd"], name) for name in event["targets"]]
+    # The harness may collapse ".." before following links, so check both readings.
+    paths = joined + [os.path.normpath(path) for path in joined]
+    if not shared.reserved_by_other(caller, paths):
+        return dict(allow=True)
+    try:
+        hint = "\n" + shared.conductor_hint(paths)
+    except Exception:
+        hint = ""
+    return refuse("This checkout is reserved for another worker", hint)
+
+
+def main():
+    event = json.load(sys.stdin)
+    if event["phase"] == "write" and not event["worker"]:
+        try:
+            return check_other(event)
+        except Exception:
+            return dict(allow=True)
+    try:
+        check_strict(event)
+        return dict(allow=True)
+    except Exception as exc:
+        detail = str(exc) if isinstance(exc, ValueError) else f"the reservation check failed ({type(exc).__name__})"
+        return refuse(detail)
+
+
+if __name__ == "__main__":
+    print(json.dumps(main()), flush=True)
