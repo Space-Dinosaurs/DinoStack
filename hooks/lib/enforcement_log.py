@@ -302,7 +302,8 @@ def log_fire(data, hook_name, decision, reason, *, detail=None,
         # worktree's root, _resolve_primary_root follows its gitdir
         # pointer to the primary checkout so the row lands in the one
         # shared fire log rather than a discarded worktree-local copy.
-        agentic_dir = os.path.join(resolve_primary_agentic_root(cwd), ".agentic")
+        root = resolve_primary_agentic_root(cwd)
+        agentic_dir = os.path.join(root, ".agentic")
         if not create_dir and not os.path.isdir(agentic_dir):
             agentic_dir = os.path.expanduser("~/.agentic")
         os.makedirs(agentic_dir, exist_ok=True)
