@@ -2,7 +2,8 @@
 """
 Purpose: Shared fire-logging helper for AE's Python enforce-*.py
          PreToolUse/Stop hooks. Appends one line to
-         [cwd]/.agentic/.enforcement-fires.jsonl. This exists because the
+         [cwd]/.agentic/.enforcement-fires.jsonl, or to the home log when
+         create_dir=False and [cwd] has no .agentic/. This exists because the
          enforce-*.py hooks otherwise leave no trace of whether they have
          ever fired, making an inert rule indistinguishable from a
          load-bearing one.
@@ -90,12 +91,13 @@ Upstream deps: Python 3 stdlib only (json, os, datetime). Imports the
                across every worktree that ever existed and silently
                undercounting every consumer of the primary copy (e.g.
                bin/ds-hook-fire-report). Writes ONLY
-               [resolved root]/.agentic/.enforcement-fires.jsonl (creates
-               that .agentic/ dir with os.makedirs(exist_ok=True) if
-               absent). Never reads any file other than the two `.git`
-               entries this resolution may probe (repo_root's existence-
-               only walk, and git_worktree's read of a single `.git` file
-               at the walk's resolved root).
+               [resolved root]/.agentic/.enforcement-fires.jsonl, creating
+               that .agentic/ dir if absent, or, when create_dir=False and
+               that dir is absent, ~/.agentic/.enforcement-fires.jsonl.
+               Never reads any file other than the two `.git` entries
+               this resolution may probe (repo_root's existence-only
+               walk, and git_worktree's read of a single `.git` file at the walk's
+               resolved root).
 
 Downstream consumers: all sixteen enforce-*.py PreToolUse/Stop hooks that
                        call log_fire() at their action-emission point:

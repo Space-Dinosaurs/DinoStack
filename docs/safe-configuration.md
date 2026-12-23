@@ -185,7 +185,7 @@ installed separately:
       by your own `ask` rules.
     - Main session: only a command that uses a zsh-only expansion, such as
       `${(f)x}`, or deletes through a variable, loop or glob, such as
-      `rmdir "$A/$b"`. The dialog may flash for a moment (12 to 37 ms when
+      `rmdir "$A/$b"`. The dialog may flash for a moment (12 to 79 ms when
       measured) before the hook removes it; it needs no answer. You can no
       longer approve these forms by hand, even after asking for that exact
       command. A plain dangerous deletion still
@@ -193,14 +193,16 @@ installed separately:
       your shell `ask` rules. The hook reads those rules from the user,
       project and managed settings files. It cannot see rules from
       `--settings`, from server-managed or MDM settings, or added for one
-      session only. A command matched only by such a rule may be refused. The
+      session only, or another hook that answers `ask`. A command that only
+      one of these would stop may be refused. The
       agent is told to keep its programs, so the fixed command should still
       ask you, but the hook cannot enforce that.
     - Every other prompt still reaches you and adds one row, without the
       command, to `.agentic/.enforcement-fires.jsonl` with `decision` set to
-      `prompt`. A folder without `.agentic/` gets none; its rows go to
-      `~/.agentic/.enforcement-fires.jsonl`. A row holds time, session, agent
-      if any, tool, permission mode and the likely cause. Claude Code does not
+      `prompt`. A folder without `.agentic/` gets none; its rows, refusals
+      included, go to `~/.agentic/.enforcement-fires.jsonl`. A `prompt` row
+      holds time, session, agent if any, tool, permission mode and the likely
+      cause. Claude Code does not
       send a cause, so it is inferred for shell commands in
       `bypassPermissions` mode and otherwise reads
       `not stated by Claude Code`.
