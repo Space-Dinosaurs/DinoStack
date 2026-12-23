@@ -489,8 +489,14 @@ def test_round_4_denied_without_grant():
         assert _unit_key(unit) in reason
         assert "Do not spawn another Skeptic" in reason
         assert "accepted debt" in reason
+        assert "unreviewed work never ships" in reason
         assert "item 6" in reason
         assert 'decision:"' not in reason
+        assert _read_state(tmp, unit)["round_count"] == 3
+
+        rc, parsed = _run_hook(_skeptic_payload(tmp, unit, what_to_review="worker output round 3"))
+        assert rc == 0
+        assert not _is_denied(parsed), "the resend the deny text offers must be allowed"
         assert _read_state(tmp, unit)["round_count"] == 3
 
 

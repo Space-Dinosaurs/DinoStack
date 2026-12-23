@@ -39,6 +39,7 @@ one at a time in a scratch copy and confirming this suite fails on each
 by the confirming repo-wide grep for the two literal phrasings returning
 zero hits at the time this test was written.
 """
+import html
 import os
 import re
 import sys
@@ -267,11 +268,11 @@ STOP_TAG_DOCS = [
 
 def test_docs_name_stop_tag() -> int:
     """Assertions 17-22: each doc that lists the guard's shapes names the
-    untagged-decision shape by its `[stop:` tag."""
+    untagged-decision shape by its full `[stop: <label> - <reason>]` tag."""
     print("\n  [MUST STATE: untagged-decision shape in each shape list]")
     failed = 0
     for n, rel_path in enumerate(STOP_TAG_DOCS, start=17):
-        ok = "[stop:" in read_file(rel_path)
+        ok = "[stop: <label> - <reason>]" in html.unescape(read_file(rel_path))
         print(f"  [{'PASS' if ok else 'FAIL'}] {n}. {rel_path} names the [stop: <label> - <reason>] tag")
         if not ok:
             failed += 1

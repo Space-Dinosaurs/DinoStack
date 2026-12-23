@@ -166,4 +166,4 @@ Catalog (behavioral).
 - `content/sections/07-cross-session-loop-resume.md` - loop-state persistence
   and resume semantics the open-goal loop inherits
 - `content/references/skeptic-protocol.md` - re-route limits and
-  convergence-failure escalation rules
+  convergence-failure exit rules

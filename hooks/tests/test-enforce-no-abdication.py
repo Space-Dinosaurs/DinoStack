@@ -1773,6 +1773,9 @@ def test_untagged_decision(tmp_dir: str) -> int:
     check("(l) a bare [stop: ratify] -> BLOCK",
           "## Operator decisions\n\n1. Approve the new wording (Recommended) [stop: ratify]\n", no_tag)
 
+    check("(m) a lone '- None.' item asks nothing -> ALLOW",
+          "## Operator decisions\n\n- None.\n", None)
+
     # (i) Precedence: a turn tripping both the ballot and the untagged
     # check gets the ballot reason.
     d = os.path.join(tmp_dir, "untagged_precedence")
@@ -1897,7 +1900,7 @@ def main() -> None:
         + 4   # reason-precedence pin
         + 5   # abdication-reason two-exit wording pin
         + 6   # six-source enumeration pin (2 constants x 3 assertions)
-        + 16  # untagged-decision classifier
+        + 17  # untagged-decision classifier
         + 2   # transcript fallback
         + 2   # cache-keepalive ping turns
         + 3   # smoke checks

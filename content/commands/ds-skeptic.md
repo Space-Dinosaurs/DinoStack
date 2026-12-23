@@ -123,8 +123,6 @@ After the same finding is contested for 2 or more re-routes without resolution: 
 - The contested findings
 - Worker positions and Skeptic positions on each unresolved finding
 
-Do not attempt further re-routes without human direction.
-
 ---
 
 ## Adversarial brief selection

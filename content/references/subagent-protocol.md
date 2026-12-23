@@ -167,7 +167,7 @@ Format: `[phase: label]` — one line, no surrounding prose required. Add parent
 | `security-auditing` | Security-auditor is reviewing for vulnerabilities |
 | `skeptic-review` | Skeptic is reviewing implementation; include round and pending findings, e.g., `skeptic-review (round 2, 1 Major pending)` |
 | `sign-off-achieved` | Skeptic granted sign-off |
-| `escalating` | Finding contested beyond re-route limit, escalating to human |
+| `escalating` | Cap blocker or other stop condition going to the human |
 | `applying-minors` | Minor findings being applied post-sign-off |
 | `cleanup` | /simplify pass running (Elevated + Cleanup path only) |
 | `cleanup-review` | Narrow Skeptic reviewing /simplify diff |
@@ -569,7 +569,7 @@ When a Worker returns to the main agent under this protocol, the main agent expe
 
 **Sign-off is the main agent's responsibility.** The main agent spawns Skeptics and accumulates the exchange log. A Worker does not return a sign-off statement — the Skeptic provides sign-off to the main agent directly.
 
-**Re-route limit:** After the same finding is contested for 2 or more re-routes without resolution, the main agent stops re-routing it and takes the cap exit (`content/sections/05-qa-gate.md` §Re-route limits). A cap blocker goes to the human with: the exchange log, the contested finding, and the Worker and Skeptic positions on it. Do not attempt further re-routes without human direction.
+**Re-route limit:** After the same finding is contested for 2 or more re-routes without resolution, the main agent stops re-routing it and takes the cap exit (`content/sections/05-qa-gate.md` §Re-route limits). A cap blocker goes to the human with: the exchange log, the contested finding, and the Worker and Skeptic positions on it.
 
 **Side effects:** Workers must not apply irreversible changes (file overwrites, database mutations, published state) without informing the main agent that sign-off is required before those changes are safe. Workers that must stage irreversible changes as part of their implementation must include a revert procedure in their return output.
 
@@ -614,7 +614,7 @@ This document is the canonical source for The Subagent Protocol. **When this doc
 
 **Document hierarchy:**
 - **This document** - canonical specification for the outer delegation frame; governs all conflicts within that scope
-- **`~/.claude/CLAUDE.md`** - carries only the Skill Loading table that triggers the `/dinostack` skill; it does not itself contain risk classification rules or a delegation decision table on a session where the skill symlink resolves. The canonical risk signal list and delegation decision table live in `content/sections/02-delegation.md` and `content/sections/04-risk-classification.md`, which are assembled into the `/dinostack` skill embed and load when that skill is invoked
+- **`~/.claude/CLAUDE.md`** - carries only the Skill Loading table that triggers the `/dinostack` skill and a short ask-or-act rule; it does not itself contain risk classification rules or a delegation decision table on a session where the skill symlink resolves. The canonical risk signal list and delegation decision table live in `content/sections/02-delegation.md` and `content/sections/04-risk-classification.md`, which are assembled into the `/dinostack` skill embed and load when that skill is invoked
 - **`~/DinoStack/.claude/skills/dinostack/references/skeptic-protocol.md`** - canonical specification for the inner Skeptic loop
 
 When this document changes:

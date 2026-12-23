@@ -404,7 +404,8 @@ Engineer implements                               (only runs if Phase 6 exits cl
 Skeptic reviews ──> sign-off? ──> Phase 6b ──>  QA verifies ──> PASS? ──> Phase 7
     │ Critical/Major found?                           │ failures?
     └── Engineer fix pass ──> loop back              └── Engineer fix pass ──> loop back
-    │ cap_reached / convergence? ──> ESCALATE        │ cap / convergence? ──> ESCALATE
+    │ cap / convergence?                             │ cap / convergence? ──> ESCALATE
+    └── cap blocker? ESCALATE : last fix, ship
 ```
 
 - **3 fix passes in the Skeptic loop, 3 in the QA loop** - caps are independent (Skeptic cap and QA cap are separate budgets)
@@ -447,10 +448,10 @@ Engineer returned BLOCKED - hit a design conflict that fix passes cannot resolve
 </div>
 </div>
 
-The conductor surfaces the raw finding history and waits for human direction. It does not synthesize fix suggestions.
+On an escalation, the conductor surfaces the raw finding history and waits for human direction. It does not synthesize fix suggestions.
 
 <div class="callout">
-The loop terminates cleanly or escalates. It never runs forever.
+The loop ends clean, ships with accepted debt, or escalates. It never runs forever.
 </div>
 
 ---

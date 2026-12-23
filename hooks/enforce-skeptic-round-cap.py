@@ -157,8 +157,9 @@ Purpose: PreToolUse hook that mechanically enforces the ad-hoc Skeptic
              write fails is DENIED (with an unpersisted suffix), or the same
              grant would re-allow on every retry. Otherwise DENY with
              `_DENY_CAP_TEMPLATE`, which names the unit, the round count,
-             the two permitted actions (ship with accepted debt, or stop and
-             report to the operator and ask for "grant").
+             and the permitted actions (resend a spawn that returned no
+             review, ship with accepted debt, or stop and report to the
+             operator and ask for "grant").
          Legacy `decision` and unresolved-Critical keys a state file may
          still carry are ignored (preserved verbatim via the `_extra`
          passthrough, never read): a conductor could write them with a plain
@@ -1408,7 +1409,12 @@ def _tuid_index_lock(agentic_dir: Path):
 
 _DENY_CAP_TEMPLATE = (
     "Skeptic round cap reached: {round_count} rounds already spent on unit "
-    "{unit_key} (max {cap}). Do not spawn another Skeptic on this unit. "
+    "{unit_key} (max {cap}). If the latest spawn returned no completed "
+    "review (blocked or crashed), this is not a cap exit: unreviewed work "
+    "never ships. Resend that spawn once with its What to review section "
+    "byte-identical, which this hook allows and does not charge; if it is "
+    "denied or fails again, take (a). Otherwise: Do not spawn another "
+    "Skeptic on this unit. "
     "What is still open decides the exit. (a) An open Critical, or an open "
     "Major touching security, auth, crypto, payments, secrets or an "
     "irreversible operation: stop and report to the operator, stating "

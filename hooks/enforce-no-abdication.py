@@ -888,6 +888,7 @@ _STOP_TAG_RE = re.compile(
 _OPERATOR_ONLY_REASON_RE = re.compile(
     r"(?:" + "|".join(_OPERATOR_ONLY_KINDS) + r"):\s*\S", re.IGNORECASE
 )
+_NONE_ITEM_RE = re.compile(r"(?:[-*+]|\d+[.)])\s+none\.?\s*", re.IGNORECASE)
 _NUMBERED_ITEM_RE = re.compile(r"^(?:\d+[.)]|\*\*\s*\d+[.)])")
 
 
@@ -912,12 +913,15 @@ def _top_level_decision_items(items: list) -> list:
 def _decision_faults(text: str) -> list:
     """Return one string per faulty Operator decisions item. Checks the
     block's only item, marked or not, and every marked item in a larger
-    block. An unmarked item beside others is left to _is_prose_ballot."""
+    block. An unmarked item beside others is left to _is_prose_ballot. A
+    lone "- None." asks nothing and passes."""
     masked = _mask_fenced_code_blocks(text)
     block = _extract_operator_decisions_block(masked)
     if not block:
         return []
     items = _top_level_decision_items(_split_decision_items(block))
+    if len(items) == 1 and _NONE_ITEM_RE.fullmatch(items[0][1]):
+        return []
     faults = []
     for n, (own, full) in enumerate(items, 1):
         if len(items) > 1 and not _RECOMMENDATION_RE.search(full):
@@ -1330,12 +1334,14 @@ _UNTAGGED_DECISION_REASON = (
     "content/sections/02-delegation.md. (A) If none holds, take your "
     "recommendation NOW, in this same turn, and report it as a choice made. "
     "(B) If one holds - it cannot be cheaply undone, it spends money, it "
-    "needs legal sign-off, only the operator can supply it, or a rule "
+    "needs legal sign-off, only the operator can supply it, the operator's "
+    "whole goal is done and only they can set what comes next, or a rule "
     "reserves the approval for them - do NOT act, however small the change: "
     "keep the item and tag it [stop: <label> - <reason>], label one of "
     "irreversible, operator-only, goal-done, grant, ratify (naming the "
     "rule); an operator-only reason opens with credential:, money:, "
-    "physical:, legal: or fact:. Then end the turn with the whole "
+    "physical:, legal: or fact:. Work left on the operator's goal is never "
+    "goal-done. Then end the turn with the whole "
     "'## Operator decisions' block: every item not named above, unchanged, "
     "plus the items you kept. Drop the heading only if none remain. An "
     "untrue reason is the abdication this guard exists to catch."
