@@ -1773,8 +1773,15 @@ def test_untagged_decision(tmp_dir: str) -> int:
     check("(l) a bare [stop: ratify] -> BLOCK",
           "## Operator decisions\n\n1. Approve the new wording (Recommended) [stop: ratify]\n", no_tag)
 
-    check("(m) a lone '- None.' item asks nothing -> ALLOW",
-          "## Operator decisions\n\n- None.\n", None)
+    for empty in ("- None.", "- **None**", "- None right now.", "- Nothing.",
+                  "1. No open decisions.", "- (none)", "- N/A"):
+        check(f"(m) a lone {empty!r} item asks nothing -> ALLOW",
+              f"## Operator decisions\n\n{empty}\n", None)
+    for real in ("- None of the tests cover this; add one (Recommended)",
+                 "- None. Merge the branch now (Recommended)",
+                 "- Nothing pending but the rename to `beta.csv` (Recommended)"):
+        check(f"(n) a real item opening like an empty one ({real!r}) -> BLOCK",
+              f"## Operator decisions\n\n{real}\n", no_tag)
 
     # (i) Precedence: a turn tripping both the ballot and the untagged
     # check gets the ballot reason.
@@ -1900,7 +1907,7 @@ def main() -> None:
         + 4   # reason-precedence pin
         + 5   # abdication-reason two-exit wording pin
         + 6   # six-source enumeration pin (2 constants x 3 assertions)
-        + 17  # untagged-decision classifier
+        + 26  # untagged-decision classifier
         + 2   # transcript fallback
         + 2   # cache-keepalive ping turns
         + 3   # smoke checks

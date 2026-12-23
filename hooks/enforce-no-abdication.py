@@ -888,7 +888,14 @@ _STOP_TAG_RE = re.compile(
 _OPERATOR_ONLY_REASON_RE = re.compile(
     r"(?:" + "|".join(_OPERATOR_ONLY_KINDS) + r"):\s*\S", re.IGNORECASE
 )
-_NONE_ITEM_RE = re.compile(r"(?:[-*+]|\d+[.)])\s+none\.?\s*", re.IGNORECASE)
+_NONE_ITEM_RE = re.compile(
+    r"(?:[-*+]|\d+[.)])\s+[*_`(]*"
+    r"(?:none|nothing|n/a|no\s+(?:open\s+|pending\s+|operator\s+)*(?:decisions?|items?))"
+    r"(?:\s+(?:right\s+now|at\s+(?:this|the)\s+(?:time|moment)|for\s+now|currently|today|this\s+turn"
+    r"|pending|open|outstanding|needed|required|to\s+decide|(?:for|from)\s+you))*"
+    r"[*_`).!\s]*",
+    re.IGNORECASE,
+)
 _NUMBERED_ITEM_RE = re.compile(r"^(?:\d+[.)]|\*\*\s*\d+[.)])")
 
 
@@ -914,7 +921,8 @@ def _decision_faults(text: str) -> list:
     """Return one string per faulty Operator decisions item. Checks the
     block's only item, marked or not, and every marked item in a larger
     block. An unmarked item beside others is left to _is_prose_ballot. A
-    lone "- None." asks nothing and passes."""
+    lone "- None." or "- Nothing right now." asks nothing and passes; any
+    other words after it make it an item again."""
     masked = _mask_fenced_code_blocks(text)
     block = _extract_operator_decisions_block(masked)
     if not block:
@@ -1332,7 +1340,8 @@ _UNTAGGED_DECISION_REASON = (
     "ABDICATION GUARD: these 'Operator decisions' items were not accepted: "
     "{faults}. Test each against the stop conditions in "
     "content/sections/02-delegation.md. (A) If none holds, take your "
-    "recommendation NOW, in this same turn, and report it as a choice made. "
+    "recommendation NOW, in this same turn, and report it as a choice made, "
+    "above the heading and never under it. "
     "(B) If one holds - it cannot be cheaply undone, it spends money, it "
     "needs legal sign-off, only the operator can supply it, the operator's "
     "whole goal is done and only they can set what comes next, or a rule "

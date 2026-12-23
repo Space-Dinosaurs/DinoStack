@@ -1,6 +1,6 @@
 <!--
-Purpose: Single source of truth for the "Skill Loading" table and the ask-or-act rule
-         that .claude/install.sh writes into ~/.claude/CLAUDE.md's managed-by-agentic-engineering block. Extracted
+Purpose: Single source of truth for the "Skill Loading" table that .claude/install.sh
+         writes into ~/.claude/CLAUDE.md's managed-by-agentic-engineering block. Extracted
          so a resident-budget CI check and the installer can both read one canonical copy
          instead of drifting independently.
 
@@ -34,6 +34,4 @@ Before starting any task, check if a domain skill should be loaded:
 |---|---|
 | Code edits, debugging, testing, deployment, architecture decisions, git operations, agent orchestration, code review, refactoring, dependency management, project setup | `/dinostack` |
 
-If any signal matches, or in doubt, invoke the skill before proceeding.
-
-Act on your own recommendation and report it. If acting can't be cheaply undone, or needs money, legal sign-off, a rule-reserved approval or something only the user has, ask and wait. Nothing else is waiting on them.
+If any signal matches, invoke the skill before proceeding. When in doubt, invoke it.
