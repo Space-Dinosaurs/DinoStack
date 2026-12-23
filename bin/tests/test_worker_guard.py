@@ -141,6 +141,16 @@ def test_everyone_else_is_kept_out_of_the_checkout_only(world):
         assert world.other(target) == "", target
 
 
+def test_one_path_that_cannot_be_checked_does_not_free_the_others(world):
+    world.reserve()
+    reserved = world.checkout / "x"
+    for bad in ("junk\ud800", "junk\udc80", "junk\0", "a/" * 20000, None):
+        for targets in ([bad, str(reserved)], [str(reserved), bad]):
+            assert world.guard("write", agent="e", worker=False, session=None, targets=targets), (bad, targets)
+        assert "cannot be checked" in world.guard("write", agent="e", worker=False, session=None, targets=[bad])
+    assert world.other(world.a / "caf\u00e9\ufffd") == ""
+
+
 def test_a_linked_session_resumed_as_another_agent_type_stays_limited(linked):
     world, _ = linked
     for target in (world.checkout / "x", world.a / "x"):
@@ -215,9 +225,13 @@ process.stdout.write(result.stdout)
 @pytest.mark.parametrize("names, marker, reason", [
     ({10: (20, "sh"), 20: (1, "opencode"), 1: (0, "init")}, 20, None),
     ({10: (20, "sh"), 20: (30, "opencode"), 30: (1, "opencode"), 1: (0, "init")}, 30, "is not loaded"),
-    ({10: (20, "sh"), 20: (1, "opencode-dev"), 1: (0, "init")}, 20, "no process named opencode"),
+    *(({10: (20, "sh"), 20: (30, name), 30: (1, "opencode"), 1: (0, "init")}, 30, "is not loaded")
+      for name in ("opencode.exe", ".opencode", "OpenCode-dev")),
+    ({10: (20, "sh"), 20: (1, "opencode.exe"), 1: (0, "init")}, 20, None),
+    ({10: (20, "sh"), 20: (1, "my-opencode"), 1: (0, "init")}, 20, "no process named opencode"),
     ({10: (20, "sh")}, 20, "cannot find"),
-], ids=["match", "nearer unguarded opencode", "no such process", "lookup fails"])
+], ids=["match", "nearer unguarded opencode", "nearer opencode.exe", "nearer .opencode", "nearer OpenCode-dev",
+        "guarded opencode.exe", "no such process", "lookup fails"])
 def test_marker_must_come_from_the_nearest_opencode_process(library, monkeypatch, names, marker, reason):
     monkeypatch.setattr(os, "getppid", lambda: 10)
     monkeypatch.setenv("DINOSTACK_OPENCODE_GUARD", f"1:chat:{marker}")

@@ -121,6 +121,9 @@ async function main() {
       assert.deepEqual(targets('apply_patch', { patchText: patch }), ['/w/new', '/w/from', '/outside/to', '/w/gone', '/w/a\x01b']);
       assert.deepEqual(targets('apply_patch', { patchText: '*** Begin Patch\n*** End Patch' }), []);
       assert.deepEqual(targets('apply_patch', {}), []);
+      assert.deepEqual(targets('write', { filePath: '/w/a\ud800b' }), ['/w/a\ufffdb']);
+      const malformed = '*** Add File: /junk\ud800\n+x\n*** Update File: /w/a\n*** Move to: /w/\udc80\n*** Delete File: /w/b';
+      assert.deepEqual(targets('apply_patch', { patchText: malformed }), ['/junk\ufffd', '/w/a', '/w/\ufffd', '/w/b']);
     },
 
     async 'the skip decision: no file, no row, a row, unreadable'() {
@@ -198,10 +201,10 @@ async function main() {
       const { world, child } = await worker({ readRow: () => null });
       answer(DENY);
       sent();
-      for (const tool of ['mcp_put', 'task', 'webfetch', 'skill', 'multiedit', 'patch']) {
+      for (const tool of ['mcp_put', 'list', 'task', 'webfetch', 'skill', 'multiedit', 'patch']) {
         assert.match(await world.call(child, tool, { filePath: '/b/one/x' }), /may use only read, grep/);
       }
-      for (const tool of ['read', 'grep', 'glob', 'list', 'bash', 'todowrite']) {
+      for (const tool of ['read', 'grep', 'glob', 'bash', 'todowrite']) {
         assert.equal(await world.call(child, tool, {}), '');
       }
       assert.deepEqual(sent(), []);
@@ -263,6 +266,24 @@ async function main() {
       assert.match(await world.after({ subagent_type: ROLE }, failed), /not linked to its reservation/);
       assert.equal(await world.after({ subagent_type: ROLE }, child), 'done');
       assert.equal(await world.after({ subagent_type: 'general' }, 'x'), 'done');
+    },
+
+    async 'a background launch is reported unlinked only when its link failed'() {
+      const world = chat({ limit: 3000 });
+      const launch = { subagent_type: ROLE, prompt: PROMPT, background: true };
+      for (const [line, expected] of [[ALLOW, /^done$/], [DENY, /not linked to its reservation/]]) {
+        for (const returnsFirst of [true, false]) {
+          const child = id();
+          world.parents[child] = 'main';
+          stub(`time.sleep(0.3)\nprint(${JSON.stringify(line)}, flush=True)`);
+          const prompt = () => world.message(child, ROLE, PROMPT);
+          const started = returnsFirst ? null : prompt();
+          const result = world.after(launch, child);
+          await (started ?? prompt());
+          assert.match(await result, expected);
+        }
+      }
+      assert.match(await chat({ limit: 100 }).after(launch, id()), /not linked to its reservation/);
     },
 
     async 'the marker names this session and process'() {

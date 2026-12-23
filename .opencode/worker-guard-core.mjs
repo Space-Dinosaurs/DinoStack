@@ -32,23 +32,37 @@ const SCHEMA = 1
 const ROLE = "cross-repo-engineer"
 const PREFIX = /^Work only in the pre-created worktree [^\n]+\nDinoStack dispatch \S+ task /
 const WRITES = ["write", "edit", "apply_patch"]
-const WORKER_TOOLS = ["read", "grep", "glob", "list", "bash", "todowrite", ...WRITES]
+const WORKER_TOOLS = ["read", "grep", "glob", "bash", "todowrite", ...WRITES]
 const SCRIPT = fileURLToPath(new URL("../hooks/worker-guard.py", import.meta.url))
 
 // Worker session ID to its launching session ID. It outlives a plugin reload, so a worker stays a worker.
 const workers = new Map()
-const linked = new Set()
+const links = new Map()
+
+/** The outcome of one worker's first link attempt. A background launch returns before the attempt ends. */
+function linkOf(id) {
+  if (!links.has(id)) {
+    let settle
+    const linked = new Promise((resolve) => (settle = resolve))
+    links.set(id, { linked, settle })
+  }
+  return links.get(id)
+}
 
 const isRole = (value) =>
   typeof value === "string" && value.replace(/[\W_]/g, "").toLowerCase() === ROLE.replaceAll("-", "")
 
+// OpenCode writes a lone surrogate as U+FFFD, so check that name.
+const written = (name) => (typeof name === "string" ? name.toWellFormed() : name)
+
 export function targets(tool, args) {
-  if (tool !== "apply_patch") return [args.filePath]
+  if (tool !== "apply_patch") return [written(args.filePath)]
   if (typeof args.patchText !== "string") return []
   return args.patchText
     .split("\n")
     .map((line) => line.match(/^\*\*\* (?:Add File|Delete File|Update File|Move to):(.*)$/s)?.[1].trim())
     .filter((name) => name !== undefined)
+    .map(written)
 }
 
 async function readStoreRow(path) {
@@ -111,6 +125,14 @@ export function createGuard({ client, directory, readRow, script = SCRIPT, limit
     return data.parentID ?? null
   }
 
+  async function wasLinked(id) {
+    let timer
+    const late = new Promise((resolve) => (timer = setTimeout(resolve, 2 * limit, false)))
+    const result = await Promise.race([linkOf(id).linked, late])
+    clearTimeout(timer)
+    return result
+  }
+
   const isMainChat = (id) => parentOf(id).then((parent) => parent === null, () => false)
 
   async function launch(session, args) {
@@ -145,15 +167,18 @@ export function createGuard({ client, directory, readRow, script = SCRIPT, limit
     "chat.message": async ({ sessionID }, output) => {
       if (!isRole(output.message.agent)) return
       if (!workers.has(sessionID)) workers.set(sessionID, null)
+      let linked = false
       try {
         const session = await parentOf(sessionID)
         workers.set(sessionID, session)
         const message = output.parts.find((part) => part.type === "text")?.text
         if (!PREFIX.test(message ?? "")) return
         const verdict = await ask({ phase: "link", session, agent: sessionID, worker: true, message })
-        if (verdict?.allow) linked.add(sessionID)
+        linked = verdict?.allow === true
       } catch {
         // The session is already marked, so its writes are refused.
+      } finally {
+        linkOf(sessionID).settle(linked)
       }
     },
 
@@ -172,10 +197,12 @@ export function createGuard({ client, directory, readRow, script = SCRIPT, limit
     },
 
     "tool.execute.after": async ({ tool, args }, output) => {
-      if (tool !== "task" || !isRole(args?.subagent_type) || !output || linked.has(output.metadata?.sessionId)) return
+      if (tool !== "task" || !isRole(args?.subagent_type) || !output) return
+      const child = output.metadata?.sessionId
+      if (child && (await wasLinked(child))) return
       output.output +=
         `\nThis ${ROLE} was not linked to its reservation, so its file tools stayed refused. ` +
-        "Run ds-worker release with its dispatch ID, then prepare and launch again."
+        "Stop it if it is still running, run ds-worker release with its dispatch ID, then prepare and launch again."
     },
   }
 }

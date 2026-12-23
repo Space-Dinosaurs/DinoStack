@@ -622,12 +622,14 @@ def _process(pid: int) -> tuple:
 
 
 def _check_live_guard(harness: str, session: str, lookup=_process) -> None:
-    """Accept only a marker written by the nearest harness process, because a nested one inherits the outer marker."""
+    """Accept only a marker written by the nearest harness process, because a nested one inherits the outer marker.
+
+    A build can run as opencode.exe or .opencode. Skipping it would accept the outer marker inside it."""
     pid = os.getppid()
     try:
         while pid:
             parent, name = lookup(pid)
-            if name == harness:
+            if name.lstrip(".").casefold().startswith(harness):
                 break
             pid = parent
     except (OSError, ValueError, subprocess.SubprocessError) as exc:

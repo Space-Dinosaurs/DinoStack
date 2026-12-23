@@ -15,7 +15,8 @@ Upstream deps: hooks/lib/worker_reservation.py of the same checkout.
 Downstream consumers: .opencode/worker-guard-core.mjs.
 
 Failure modes: when a check cannot complete, a launch, a link and a worker's
-               write are refused, and any other caller's write is allowed.
+               write are refused, and any other caller's write is allowed
+               unless one of its own paths is what cannot be checked.
                conductor_reason holds the dispatch ID; show it only to the
                conductor.
 
@@ -77,11 +78,19 @@ def check_other(event):
         pass
     except shared.Refused as exc:
         return refuse(f"This session holds a worker reservation, so its file writes are refused: {exc}")
-    joined = [os.path.join(event["cwd"], name) for name in event["targets"]]
-    # The harness may collapse ".." before following links, so check both readings.
-    paths = joined + [os.path.normpath(path) for path in joined]
-    if not shared.reserved_by_other(caller, paths):
+    try:
+        joined = [os.path.join(event["cwd"], name) for name in event["targets"]]
+        # Checking a very long path can outlast the deadline.
+        if any(len(path.encode()) > 4096 for path in joined):
+            raise ValueError("path too long")
+        # The harness may collapse ".." before following links, so check both readings.
+        paths = joined + [os.path.normpath(path) for path in joined]
+        if not shared.reserved_by_other(caller, paths):
+            return dict(allow=True)
+    except shared.Refused:
         return dict(allow=True)
+    except Exception:
+        return refuse("A file path in this call cannot be checked while a worktree is reserved")
     try:
         hint = "\n" + shared.conductor_hint(paths)
     except Exception:
