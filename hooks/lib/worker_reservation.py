@@ -174,21 +174,19 @@ def valid_branch(project: Path, branch: str) -> str:
     return branch
 
 
-# Reads the same value forms as bin/_lib.py's _BASE_BRANCH_DECL_RE. A hooks snapshot does not carry that file.
-_DECLARED = (r"""`?BASE_BRANCH:\s*(?P<quote>[`"']?)(?:refs/heads/|origin/)?(?P<value>[^\s`"']+?)(?P=quote)`?"""
-             r"""\s*\.?(?:\s+(?:#|//).*)?\s*$""")
-DECLARATION = re.compile(r"^\s*(?:[-*+]\s+)?(?:.*\bDeclaration:[\s*_]*)?" + _DECLARED)
-# A line that starts with the setting, or puts it after another label. A code span holding only the
-# setting's name, followed by several words, is a sentence about it.
-UNREAD_DECLARATION = re.compile(
-    r"""^(?!\s*<!--)(?:[^:]*:[\s*_]*""" + _DECLARED + r"""|[\s>#*+_`"'|\d.)\[\]-]*(?:Declaration:[\s*_`"']*)?"""
-    r"""BASE_BRANCH(?!(?:`[*_]*:|:[*_]*`)[*_]*\s+\S+\s+[^\s#/])[\s*_`"']*:)"""
+SETTING = re.compile(
+    r"""(?<![A-Za-z0-9$])(?<![A-Za-z0-9]_)(?P<open>_?)BASE_BRANCH(?P<label>[\s*_`"']*:[\s*_`"']*)(?P<name>[^\s`*]*)"""
 )
+LINE_START = re.compile(r"(?:.*\bDeclaration:)?(?:\W|_|[xX]\]|\d+[.)])*")
+# "`BASE_BRANCH:` names the branch" is a sentence about the setting, although the line starts with it.
+CODE_LABEL = re.compile(r"[*_]*(?:`[*_]*:|:[*_]*`)[*_]*\s+")
 DECLARATION_HELP = "write it on its own line as BASE_BRANCH: <branch>"
+# Pruning first matters: set-head fails while the new default branch has never been fetched.
+REFRESH_ORIGIN = "run `git fetch --prune origin`, then `git remote set-head origin --auto`"
 
 
-def base_branch_declarations(text: str) -> tuple:
-    """Return the declared branches, and the lines that look like a declaration but cannot be read."""
+def base_branch_declarations(text: str, on_origin: Callable[[str], bool]) -> tuple:
+    """Return the distinct declared branches, and the declaration lines whose branch cannot be read."""
     declarations: list = []
     unread: list = []
     fence_character: Optional[str] = None
@@ -197,13 +195,9 @@ def base_branch_declarations(text: str) -> tuple:
     for line in text.splitlines():
         if fence_character is None:
             fence_match = opening_fence.match(line)
-            if fence_match:
-                marker = fence_match.group(1)
-                trailing = fence_match.group(2)
-                if marker[0] == "`" and "`" in trailing:
-                    continue
-                fence_character = marker[0]
-                fence_length = len(marker)
+            if fence_match and not (fence_match.group(1)[0] == "`" and "`" in fence_match.group(2)):
+                fence_character = fence_match.group(1)[0]
+                fence_length = len(fence_match.group(1))
                 continue
         else:
             closing_fence = re.compile(
@@ -213,45 +207,59 @@ def base_branch_declarations(text: str) -> tuple:
                 fence_character = None
                 fence_length = 0
             continue
-        declaration_match = DECLARATION.fullmatch(line)
-        if declaration_match:
-            declarations.append(declaration_match.group("value"))
-        elif UNREAD_DECLARATION.match(line):
-            unread.append(line.strip())
+        line = re.sub(r"<!--.*?(?:-->|$)", "", line)
+        for match in SETTING.finditer(line):
+            name = match["name"].strip("\"'").rstrip(".,;:!?)|\"'")
+            if match["open"] or match["label"].endswith("_"):
+                name = name.rstrip("_")
+            name = re.sub(r"^(?:refs/heads/|(?:refs/remotes/)?origin/)", "", name)
+            readable = re.fullmatch(r"\w[\w./@+#=%-]*", name)
+            if not (readable and on_origin(name)):
+                about = CODE_LABEL.fullmatch(match["label"]) and re.match(r"\s+\w", line[match.end():])
+                if about or not LINE_START.fullmatch(line[:match.start()]):
+                    continue
+            if not readable:
+                unread.append(line.strip())
+            elif name not in declarations:
+                declarations.append(name)
     return declarations, unread
 
 
 def resolve_base_branch(project: Path) -> str:
-    agents = project / "AGENTS.md"
-    if os.path.lexists(agents):
-        if agents.is_symlink() or not agents.is_file():
-            raise Refused("project AGENTS.md is a symlink or not a regular file, so its base branch cannot be read; "
-                          f"replace it with a regular file, and to declare a base branch {DECLARATION_HELP}")
-        try:
-            text = agents.read_text(encoding="utf-8-sig")
-        except (OSError, UnicodeError) as exc:
-            raise Refused(f"cannot read project AGENTS.md: {exc}; make it readable UTF-8 text, "
-                          f"and to declare a base branch {DECLARATION_HELP}") from None
-        declarations, unread = base_branch_declarations(text)
-        if len(declarations) > 1:
-            raise Refused("multiple BASE_BRANCH declarations in project AGENTS.md")
-        if declarations:
-            return valid_branch(project, declarations[0])
-        if unread:
-            raise Refused(f"cannot read the BASE_BRANCH declaration {unread[0]!r} in project AGENTS.md; "
-                          f"{DECLARATION_HELP}")
+    remote = "refs/remotes/origin/"
 
     def exists(ref: str) -> bool:
         return git_output(project, "show-ref", "--verify", "--quiet", ref).returncode == 0
 
-    remote = "refs/remotes/origin/"
+    agents = project / "AGENTS.md"
+    if os.path.lexists(agents):
+        try:
+            target = agents.resolve(strict=True)
+            if not target.is_file() or not target.is_relative_to(project.resolve()):
+                raise Refused("project AGENTS.md is not a regular file inside the project, so its base branch cannot "
+                              f"be read; replace it with one, and to declare a base branch {DECLARATION_HELP}")
+            text = target.read_text(encoding="utf-8-sig")
+        # Python before 3.13 reports a symlink loop as RuntimeError.
+        except (OSError, RuntimeError, UnicodeError) as exc:
+            raise Refused(f"cannot read project AGENTS.md: {exc}; make it readable UTF-8 text, "
+                          f"and to declare a base branch {DECLARATION_HELP}") from None
+        declarations, unread = base_branch_declarations(text, lambda name: exists(remote + name))
+        if unread:
+            raise Refused(f"cannot read the BASE_BRANCH declaration {unread[0]!r} in project AGENTS.md; "
+                          f"{DECLARATION_HELP}")
+        if len(declarations) > 1:
+            raise Refused("multiple BASE_BRANCH declarations in project AGENTS.md name different branches: "
+                          f"{', '.join(declarations)}; keep one")
+        if declarations:
+            return valid_branch(project, declarations[0])
+
     default = git_output(project, "symbolic-ref", "--quiet", f"{remote}HEAD").stdout.strip()
     candidates = [default[len(remote):]] if default.startswith(remote) else []
     candidates += [name for name in ("develop", "development") if exists(f"refs/heads/{name}")]
     for branch in [*candidates, "main", "master"]:
         if exists(f"{remote}{branch}"):
             return branch
-    raise Refused("no base branch found on origin; run git fetch origin, "
+    raise Refused(f"no base branch found on origin; {REFRESH_ORIGIN}, "
                   "or add a line BASE_BRANCH: <branch> to the project's AGENTS.md")
 
 
@@ -355,9 +363,8 @@ def verify_worker(project: Path, args: dict, harness: str, fetch: bool) -> dict:
         for ref in refs:
             if ref not in advertised:
                 if ref == refs[0]:
-                    raise Refused(f"missing remote base origin/{base}; correct a BASE_BRANCH line that names it, or run "
-                                  "`git remote set-head origin --auto`, then `git fetch --prune origin`, "
-                                  "and resolve the base again")
+                    raise Refused(f"missing remote base origin/{base}; correct a BASE_BRANCH line that names it, or "
+                                  f"{REFRESH_ORIGIN}, and resolve the base again")
                 raise Refused(f"missing remote ticket branch origin/{ticket}; verify the ticket's branch name")
         expected = advertised[refs[-1]]
         if approval is not None and approval["base_commit"] != expected:
