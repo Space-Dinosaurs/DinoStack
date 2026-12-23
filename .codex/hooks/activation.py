@@ -136,6 +136,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"DinoStack {sys.argv[1]} check failed: {exc}", file=sys.stderr)
         sys.exit(2 if sys.argv[1] == "tool" else 0)

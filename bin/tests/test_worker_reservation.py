@@ -23,6 +23,14 @@ def git(cwd, *args):
     return subprocess.check_output(["git", *args], cwd=cwd, text=True, stderr=subprocess.STDOUT).strip()
 
 
+def overlong_link(folder, end):
+    """Return a short path that opens end, although the real folder of its last link has a path over the system limit."""
+    folder.mkdir()
+    script = 'for i in 1 2 3 4 5 6 7; do mkdir -p "$1"; ln -s "$1" e; cd e; done; ln -s "$2" out'
+    subprocess.run(["sh", "-ec", script, "sh", "/".join(["n" * 250] * 3), str(end)], cwd=folder, check=True)
+    return folder / "e/e/e/e/e/e/e/out"
+
+
 class World:
     def __init__(self, home, b):
         self.home, self.a, self.b, self.hooks = home, home / "a", b, REPO / "hooks"

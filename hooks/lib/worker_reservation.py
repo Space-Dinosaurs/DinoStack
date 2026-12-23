@@ -13,9 +13,11 @@ Public API: prepare, claim, bind, release, worker_checkout,
             Supporting: launcher, claude_caller, codex_caller and guard_caller
             build identities, check_message matches a launch message to its
             reservation, check_claimed matches a launch result to its claim,
-            conductor_hint names the release command, set_deadline bounds one
-            hook run and set_path_limit its path checks. resolve_project and
-            resolve_base_branch also serve bin/ds-codex-dispatch.
+            conductor_hint names the release command, any_reserved tells
+            whether there is anything to protect, set_deadline bounds one hook
+            run, and time_limit refuses a call whose check outlasts it.
+            resolve_project and resolve_base_branch also serve
+            bin/ds-codex-dispatch.
 
 Upstream deps: Python 3.9+ stdlib, git, ps on OpenCode, and the DinoStack checkout's
                bin/ds-status. A hooks snapshot finds that checkout through
@@ -39,6 +41,7 @@ Performance: one SQLite read per lookup; a worker's own write adds five Git call
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -63,13 +66,12 @@ SESSION_VARIABLES = {"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_
                      "opencode": "DINOSTACK_OPENCODE_SESSION"}
 GIT_OVERRIDES = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 TIME_LIMIT = "the worker check reached its time limit"
+UNCHECKABLE = "A file path in this call cannot be checked while a worktree is reserved"
+MAX_LINKS = 40  # Linux follows 40 links in one path, macOS 32
 # Leaves a margin inside the deadline of one hook run: 3 seconds on Claude Code, 15 on Codex and OpenCode.
 CLAIM_RECHECK_SECONDS = {"claude": 2, "codex": 10, "opencode": 10}
-PATH_SECONDS = 8
-UNCHECKABLE = "A file path in this call cannot be checked while a worktree is reserved"
 
 _deadline: Optional[float] = None
-_refuse_slow_paths: Optional[Callable[[], None]] = None
 
 
 class Refused(ValueError):
@@ -99,22 +101,17 @@ def set_deadline(at: float) -> None:
     _deadline = at
 
 
-def set_path_limit(refuse: Callable[[], None]) -> None:
-    """Have refuse print the refusal and end the process if comparing paths with the reservations takes too long.
-
-    For harnesses that let the call go ahead once they kill the hook."""
-    global _refuse_slow_paths
-    _refuse_slow_paths = refuse
-
-
 @contextmanager
-def _path_limit():
-    """A thread also covers a file call that blocks, where a signal handler would never run."""
-    if _refuse_slow_paths is None:
+def time_limit(refuse: Callable[[], None], seconds: float = float("inf")):
+    """Call refuse if the block outlasts seconds or the deadline, because a harness may allow a call once it kills its hook.
+
+    refuse must print the refusal and end the process. It runs in a thread, which also covers a file call that
+    blocks, where a signal handler would never run."""
+    if _deadline is None:
         yield
         return
-    left = PATH_SECONDS if _deadline is None else min(PATH_SECONDS, _deadline + 1 - time.monotonic())
-    timer = threading.Timer(left, _refuse_slow_paths)
+    # The extra second lets a lock wait or Git call that ends at the deadline report its own result.
+    timer = threading.Timer(min(seconds, _deadline + 1 - time.monotonic()), refuse)
     timer.daemon = True
     timer.start()
     try:
@@ -478,8 +475,37 @@ def _by_token(db: Optional[sqlite3.Connection], token: str) -> tuple:
                                    (token,)).fetchone())
 
 
+def _resolve(target: str) -> Path:
+    """Follow links like the kernel, but raise where os.path.realpath guesses: on any error except a missing file."""
+    rest = (target if os.path.isabs(target) else f"{os.getcwd()}/{target}").split("/")[::-1]
+    path, links = "", 0
+    while rest:
+        name = rest.pop()
+        if name in ("", "."):
+            continue
+        if name == "..":
+            path = path.rpartition("/")[0]
+            continue
+        step = f"{path}/{name}"
+        try:
+            is_link = stat.S_ISLNK(os.lstat(step).st_mode)
+        except (FileNotFoundError, NotADirectoryError):
+            is_link = False
+        if not is_link:
+            path = step
+            continue
+        links += 1
+        if links > MAX_LINKS:
+            raise OSError(errno.ELOOP, os.strerror(errno.ELOOP), target)
+        link = os.readlink(step)
+        if link.startswith("/"):
+            path = ""
+        rest += link.split("/")[::-1]
+    return Path(path or "/")
+
+
 def _ancestors(target: str) -> list:
-    path = Path(os.path.realpath(target))
+    path = _resolve(target)
     return [path, *path.parents]
 
 
@@ -490,13 +516,13 @@ def _inside(target: str, root: str) -> bool:
         return True
     try:
         identity = os.stat(root)
-    except OSError:
+    except (FileNotFoundError, NotADirectoryError):
         return False
     for path in ancestors:
         try:
             if os.path.samestat(os.stat(path), identity):
                 return True
-        except OSError:
+        except (FileNotFoundError, NotADirectoryError):
             continue
     return False
 
@@ -504,8 +530,7 @@ def _inside(target: str, root: str) -> bool:
 def _covering(targets) -> list:
     with _open() as db:
         rows = db.execute("SELECT token, checkout, agent FROM reservations").fetchall() if db else []
-    with _path_limit():
-        return [(token, agent) for token, checkout, agent in rows if any(_inside(t, checkout) for t in targets)]
+    return [(token, agent) for token, checkout, agent in rows if any(_inside(t, checkout) for t in targets)]
 
 
 # Identity
@@ -883,6 +908,11 @@ def check_worker_targets(checkout: Path, targets) -> None:
             raise Refused("Git metadata is not writable")
         if any(checkout in parent.parents and os.path.lexists(parent / ".git") for parent in path.parents):
             raise Refused("the path is inside another repository or worktree")
+
+
+def any_reserved() -> bool:
+    with _open() as db:
+        return bool(db and db.execute("SELECT 1 FROM reservations LIMIT 1").fetchone())
 
 
 def reserved_by_other(caller: Caller, targets) -> bool:

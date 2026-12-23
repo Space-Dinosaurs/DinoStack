@@ -4,6 +4,7 @@ import importlib.util
 import os
 import re
 import runpy
+from contextlib import nullcontext
 from pathlib import Path
 
 # A literal, so this worker stays refused when the shared library cannot load.
@@ -65,32 +66,40 @@ def load_reservations(deadline):
     spec.loader.exec_module(module)
     if deadline is not None:
         module.set_deadline(deadline)
-
-    def refuse_slow_paths():
-        os.write(2, f"DinoStack tool check failed: {module.UNCHECKABLE}\n".encode())
-        os._exit(2)
-
-    module.set_path_limit(refuse_slow_paths)
     return module
+
+
+def refuse_late():
+    os.write(2, b"DinoStack tool check failed: checking this patch took too long. Use fewer files or shorter paths.\n")
+    os._exit(2)
 
 
 def check_cross_repo(event, deadline=None):
     try:
         shared = load_reservations(deadline)
-        checkout = shared.worker_checkout(shared.codex_caller(event, CROSS_REPO_ROLE))
-        shared.check_worker_targets(checkout, map(str, targets(event)))
+        with shared.time_limit(refuse_late):
+            checkout = shared.worker_checkout(shared.codex_caller(event, CROSS_REPO_ROLE))
+            shared.check_worker_targets(checkout, map(str, targets(event)))
     except Exception as exc:
         detail = str(exc) if isinstance(exc, ValueError) else f"the reservation check failed ({type(exc).__name__})"
         raise ValueError(f"{CROSS_REPO_ROLE} patch refused: {detail}. Report to the conductor.") from None
 
 
-def check_reservations(event, child, deadline):
-    """Return whether the patch stays in this child's own checkout. Raise if a reservation forbids it."""
+def load_if_reserved(deadline):
+    """Return the shared library while any worktree is reserved. An unusable library or store counts as none."""
     try:
         shared = load_reservations(deadline)
-        caller = shared.codex_caller(event)
     except Exception:
-        return False
+        return None
+    try:
+        return shared if shared.any_reserved() else None
+    except shared.Unreadable:
+        return None
+
+
+def check_reservations(shared, event, child):
+    """Return whether the patch stays in this child's own checkout. Raise if a reservation forbids it."""
+    caller = shared.codex_caller(event)
     if child:
         try:
             checkout = shared.worker_checkout(caller)
@@ -99,18 +108,20 @@ def check_reservations(event, child, deadline):
         else:
             shared.check_worker_targets(checkout, map(str, targets(event)))
             return True
+    if event.get("tool_target_is_remote"):  # It cannot reach a worktree on this machine.
+        return False
     try:
         joined = [os.path.join(event["cwd"], name.strip()) for name in patch_names(event)]
         # Codex may collapse ".." before following links, so check both readings.
         paths = joined + [os.path.normpath(path) for path in joined]
         if not shared.reserved_by_other(caller, paths):
             return False
-        reason = "this checkout is reserved for another worker"
-        if child:
-            reason += "; report to the conductor"
     except Exception:
-        return False
-    if not child:
+        raise ValueError(shared.UNCHECKABLE) from None
+    reason = "this checkout is reserved for another worker"
+    if child:
+        reason += "; report to the conductor"
+    else:
         try:
             reason += "\n" + shared.conductor_hint(paths)
         except Exception:
@@ -143,11 +154,16 @@ def decision_path(project, relative):
 
 
 def check(event, status, read_only, project_capture, deadline=None):
-    role = event.get("agent_type")
     child = "agent_id" in event or "agent_type" in event
-    linked = check_reservations(event, child, deadline)
-    if not status["active"]:
-        return
+    shared = load_if_reserved(deadline)
+    with shared.time_limit(refuse_late) if shared else nullcontext():
+        linked = bool(shared) and check_reservations(shared, event, child)
+        if status["active"]:
+            check_project(event, status, read_only, project_capture, child, linked)
+
+
+def check_project(event, status, read_only, project_capture, child, linked):
+    role = event.get("agent_type")
     paths = targets(event)
     project = Path(status["project_dir"]).resolve(strict=True)
     if child:

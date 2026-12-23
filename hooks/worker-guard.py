@@ -77,15 +77,15 @@ def check_other(event):
         os.write(1, (json.dumps(refuse(shared.UNCHECKABLE)) + "\n").encode())
         os._exit(0)
 
-    shared.set_path_limit(refuse_slow_paths)
     caller = shared.guard_caller(event["harness"], event)
     try:
         shared.worker_checkout(caller)
     except (shared.Unknown, shared.Unreadable):
         pass
-    except shared.Refused as exc:
+    except Exception as exc:
         return refuse(f"This session holds a worker reservation, so its file writes are refused: {exc}")
-    return check_paths(shared, caller, event)
+    with shared.time_limit(refuse_slow_paths, 8):
+        return check_paths(shared, caller, event)
 
 
 def check_paths(shared, caller, event):
