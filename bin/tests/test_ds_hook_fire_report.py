@@ -485,6 +485,25 @@ def test_dense_recent_log_is_confidence_eligible(tmp_path):
     assert report["meta"]["log_confidence_eligible"] is True
 
 
+def test_prompt_rows_do_not_count_toward_confidence(tmp_path):
+    repo = _make_repo(tmp_path)
+    now = datetime.now(timezone.utc)
+    lines = [
+        json.dumps({
+            "ts": (now - timedelta(days=i)).isoformat().replace("+00:00", "Z"),
+            "hook": "deny-subagent-bash-prompt",
+            "decision": "prompt",
+            "reason": "operator ask rule",
+        })
+        for i in range(35)
+    ]
+    _write(repo / ".agentic" / ".enforcement-fires.jsonl", "\n".join(lines) + "\n")
+    meta = _run_json(repo, "--days", "90")["meta"]
+    assert meta["log_parsed_lines"] == 35
+    assert meta["log_coverage_days"] is None
+    assert meta["log_confidence_eligible"] is False
+
+
 # ---------------------------------------------------------------------------
 # (f.2) DS-179 round 3 Major 2 - a majority-malformed log must not be
 #     treated as a clean measurement even though log_effectively_empty is
