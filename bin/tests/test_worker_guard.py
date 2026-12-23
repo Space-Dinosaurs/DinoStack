@@ -151,6 +151,25 @@ def test_one_path_that_cannot_be_checked_does_not_free_the_others(world):
     assert world.other(world.a / "caf\u00e9\ufffd") == ""
 
 
+def test_symlink_chains_cannot_outlast_the_check(world):
+    """The adapter lets an ordinary caller go ahead when it has to kill the check after 18 seconds."""
+    world.reserve()
+    links = world.a / "e"
+    (links / "d").mkdir(parents=True)
+    for i in range(300):
+        (links / f"l{i}").symlink_to("d/../" * 180 + f"l{i + 1}")
+    slow = ["./" * i + "e/l0" for i in range(1500)]
+    start = time.monotonic()
+    assert "cannot be checked" in world.guard("write", agent="e", worker=False, session=None,
+                                              targets=[*slow, str(world.checkout / "x")])
+    assert time.monotonic() - start < 14
+
+
+def test_empty_input_gives_no_verdict_and_no_traceback(world):
+    result = subprocess.run([sys.executable, GUARD], input="", env=world.env, capture_output=True, text=True)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+
+
 def test_a_linked_session_resumed_as_another_agent_type_stays_limited(linked):
     world, _ = linked
     for target in (world.checkout / "x", world.a / "x"):

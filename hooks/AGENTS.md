@@ -323,7 +323,7 @@ Hooks here fail open. The one exception is the agent type `cross-repo-engineer`:
 
 Codex applies the same exception in `.codex/hooks/write_guard.py`, before it looks at the project's on/off setting. Its hooks refuse with exit 2, and a failed Python start also refuses. A Codex hook killed at its time limit lets the call through.
 
-OpenCode applies it in `.opencode/worker-guard-core.mjs`, which refuses by throwing. No verdict from `worker-guard.py` within 18 seconds refuses the worker and lets everyone else through. A plugin that does not load enforces nothing, so `ds-worker prepare` asks for a marker that only the loaded plugin can put in that chat's shell.
+OpenCode applies it in `.opencode/worker-guard-core.mjs`, which refuses by throwing. No verdict from `worker-guard.py` within 18 seconds refuses the worker and lets everyone else through; to keep crafted paths from causing that, the command itself refuses another caller's write whose paths take more than 8 seconds. A plugin that does not load enforces nothing, so `ds-worker prepare` asks for a marker that only the loaded plugin can put in that chat's shell.
 
 Do not extend this to another type without the same two properties: the refused agent has no other permitted place to write, and the operator approved the limit.
 

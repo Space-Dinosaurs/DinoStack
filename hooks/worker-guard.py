@@ -8,7 +8,7 @@ Public API: one JSON object on stdin:
                message, targets, cwd}
             one JSON line on stdout: {"allow": true}, or
               {"allow": false, "reason": ..., "conductor_reason": ...}.
-            The exit code carries no verdict.
+            The exit code carries no verdict. Empty stdin gives no output.
 
 Upstream deps: hooks/lib/worker_reservation.py of the same checkout.
 
@@ -21,7 +21,8 @@ Failure modes: when a check cannot complete, a launch, a link and a worker's
                conductor.
 
 Performance: one SQLite read per write, plus five Git calls for a worker's own.
-             Internal deadline of 15 seconds.
+             Internal deadline of 15 seconds, and 8 for the paths of any other
+             caller's write.
 """
 
 import importlib.util
@@ -29,7 +30,9 @@ import json
 import os
 import re
 import sys
+import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 DEADLINE = time.monotonic() + 15
@@ -69,6 +72,27 @@ def refuse(reason, hint=""):
     return dict(allow=False, reason=reason + ". Report to the conductor.", conductor_reason=f"{reason}.{hint}")
 
 
+UNCHECKABLE = refuse("A file path in this call cannot be checked while a worktree is reserved")
+
+
+@contextmanager
+def path_limit():
+    """Refuse the call if its paths take too long to check, because the adapter allows it once it kills this process.
+
+    A thread also covers a file call that blocks, where a signal handler would never run."""
+    def expire():
+        os.write(1, (json.dumps(UNCHECKABLE) + "\n").encode())
+        os._exit(0)
+
+    timer = threading.Timer(min(8, DEADLINE + 1 - time.monotonic()), expire)
+    timer.daemon = True
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
+
+
 def check_other(event):
     shared = load()
     caller = shared.guard_caller(event["harness"], event)
@@ -78,19 +102,24 @@ def check_other(event):
         pass
     except shared.Refused as exc:
         return refuse(f"This session holds a worker reservation, so its file writes are refused: {exc}")
+    with path_limit():
+        return check_paths(shared, caller, event)
+
+
+def check_paths(shared, caller, event):
     try:
         joined = [os.path.join(event["cwd"], name) for name in event["targets"]]
         # Checking a very long path can outlast the deadline.
         if any(len(path.encode()) > 4096 for path in joined):
             raise ValueError("path too long")
         # The harness may collapse ".." before following links, so check both readings.
-        paths = joined + [os.path.normpath(path) for path in joined]
+        paths = list(dict.fromkeys(joined + [os.path.normpath(path) for path in joined]))
         if not shared.reserved_by_other(caller, paths):
             return dict(allow=True)
     except shared.Refused:
         return dict(allow=True)
     except Exception:
-        return refuse("A file path in this call cannot be checked while a worktree is reserved")
+        return UNCHECKABLE
     try:
         hint = "\n" + shared.conductor_hint(paths)
     except Exception:
@@ -98,8 +127,7 @@ def check_other(event):
     return refuse("This checkout is reserved for another worker", hint)
 
 
-def main():
-    event = json.load(sys.stdin)
+def main(event):
     if event["phase"] == "write" and not event["worker"]:
         try:
             return check_other(event)
@@ -114,4 +142,6 @@ def main():
 
 
 if __name__ == "__main__":
-    print(json.dumps(main()), flush=True)
+    text = sys.stdin.read()
+    if text:
+        print(json.dumps(main(json.loads(text))), flush=True)
