@@ -99,6 +99,10 @@ Extract the North Star pillar list from the DinoStack checkout's `docs/overview/
 - the compact verdict contract below
 - every section of that brief that the conductor composes is a slot per `content/references/subagent-protocol.md` §11 Output Expectations, "**Brief section form**"
 
+Append the following instruction only to the operator attention brief.
+
+> Compare DinoStack on Claude Code with vanilla Claude Code and DinoStack on Codex with vanilla Codex. For each pair, cite matched observations from the report for operator attention, accuracy and cost. At equal accuracy, the setting requiring more attention loses. For each missing or unmatched pair, record "insufficient comparative data" in **gaps**. Neither pooled figures nor windows without pings establish vanilla performance. Keep independently supported findings and scores.
+
 Prefer a non-dominant model for at least one lens (self-report bias mitigation, mirroring `/ds-failure-audit` Step 2). If the operator has only one model, run all lenses under it and note the bias in the report.
 
 Keep the brief contract compact - this command's output is a report, not a PR. Each lens returns a structured verdict:

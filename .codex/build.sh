@@ -286,6 +286,9 @@ python3 "$REPO_DIR/scripts/codex-skills.py" build --repo "$REPO_DIR" --output "$
 # following blockquote continuation lines ("> ...") are removed, along with
 # one trailing blank line if present.
 #
+# The line that defines `<refs>` names a Claude Code folder, so it is replaced
+# with the Codex location.
+#
 # This keeps content/agents/*.md as the single source of truth - editing
 # there regenerates the TOML on the next build.
 # ---------------------------------------------------------------------------
@@ -295,6 +298,8 @@ mkdir -p "$AGENTS_TOML_DST"
 
 # Track which TOML files we generated so we can remove stale ones below.
 declare -a generated_tomls=()
+
+CODEX_REFS_DEFINITION='**`<refs>`:** read `content/references/<f>` if it exists in your working tree, else `<f>` in the folder that `ds-codex-dispatch path references` prints.'
 
 for src in "$CONTENT/agents/"*.md; do
   [ -f "$src" ] || continue
@@ -378,6 +383,12 @@ PYEOF
   skip_next_blockquotes=0
   skip_one_blank=0
   for bline in "${body_lines[@]}"; do
+    if [[ "$bline" == *'<refs>'*'/skills/dinostack/references/<f>'* ]]; then
+      skip_next_blockquotes=0
+      skip_one_blank=0
+      filtered_body_lines+=("$CODEX_REFS_DEFINITION")
+      continue
+    fi
     if [[ $skip_next_blockquotes -eq 1 ]]; then
       # Still inside the blockquote block - skip continuation lines
       if [[ "$bline" == ">"* ]]; then

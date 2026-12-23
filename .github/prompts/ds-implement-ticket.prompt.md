@@ -426,7 +426,7 @@ One planner unit falls through to the path above. **Mandatory:** Read `$REPO_DIR
 
 **Loop init:** write `.agentic/loop-state-$LOOP_KEY.json` atomically (via `.agentic/loop-state-$LOOP_KEY.json.tmp`) with `last_phase=skeptic`, `last_phase_action=spawned`, `loop_state.tier`, `max_iterations` 3 (single-review 2). `[loop: skeptic | iteration 1/3 | open findings: -]`. Overwrite `.agentic/loop-state-$LOOP_KEY.json` at every transition: `skeptic|returned`, `engineer|spawned`, `engineer|returned`, each `findings_log` update, `status=complete` on clean exit, `status=stalled` on cap/convergence/blocked.
 
-**Step 1.** Spawn the Skeptic; for a UI-visible diff that Phase 6b would QA, spawn `qa-engineer` in the same message (both background; `qa-gate.md` §"QA gate flow (UI-visible - concurrent)"), and a concurrent PASS satisfies Phase 6b. When `findings_log` has open or addressed entries, put this before the brief:
+**Step 1.** Spawn the Skeptic. For UI diffs requiring Phase 6b, spawn `qa-engineer` in the same message (both background, `qa-gate.md` §QA attempts and §QA gate flow (UI-visible - concurrent)). Concurrent PASS satisfies Phase 6b. Before the brief, if `findings_log` has open or addressed entries:
 
 ```
 ## Prior iteration findings
@@ -487,11 +487,11 @@ Skipped when open-goal `dry_run` is true (go to Phase 12). **Full route:** fires
 
 **Skipped:** record the rationale in the status update and set `QA_STATUS="skipped:<rationale>"`.
 
-**Per-ticket, in-flow** (`qa-gate.md`): never defer QA to a batch-end sweep. A missing dev-server env file: print the §"Conductor preflight before any qa-engineer spawn" message and wait. QA that cannot run is `qa_blocked`: provide the input, accept INCONCLUSIVE (`qa_unverified=true`), or abandon. A UI-visible diff's QA already started with the Skeptic (Phase 6 Step 1): its PASS skips to Phase 7, else this loop continues. Parallel PRs get one per worktree on `PORT=$((3000 + N))`.
+**Per-ticket, in-flow** (`qa-gate.md`): never defer QA to a batch-end sweep. A missing dev-server env file: print the §"Conductor preflight before any qa-engineer spawn" message and wait. QA that cannot run is `qa_blocked`: provide the input, accept INCONCLUSIVE (`qa_unverified=true`), or abandon. Concurrent PASS (Phase 6 Step 1) skips to Phase 7. Otherwise continue here. Parallel PRs get one per worktree on `PORT=$((3000 + N))`.
 
 **Loop:** write `.agentic/loop-state-$LOOP_KEY.json`, overwriting the Phase 6 state (`last_phase=qa|spawned`, `loop_state.phase: qa`, `iteration: 1`, `max_iterations: 3`, `qa_failures_log: []`), and at each transition; `[loop: qa | iteration 1/3 | open failures: -]`. **W3** (first QA spawn): Helper with `target_state: $TRACKER_STATE_QA`, `[phase: tracker-writeback | site: W3 | target: $TRACKER_STATE_QA | iter: 1]`.
 
-1. Spawn `qa-engineer` (`isolation: "worktree"`) with the ticket, the diff, the `qa_criteria` block (the test plan), `ticket_id` and the qa.md config (`.agentic/qa.md`, else legacy `.claude/qa.md`); from iteration 2 prepend `## Prior QA failures` (mark fixed criteria CLOSED, re-raise with `[PREV: <id>]`) listing the open/addressed `qa_failures_log` entries.
+1. Follow `qa-gate.md` §QA attempts on dispatch and return. Spawn `qa-engineer` (`isolation: "worktree"`) with ticket, diff, `qa_criteria`, `ticket_id` and `.agentic/qa.md` (fallback `.claude/qa.md`). From iteration 2 prepend `## Prior QA failures` listing open/addressed `qa_failures_log` entries (mark fixed criteria CLOSED, re-raise with `[PREV: <id>]`).
 2. Log each failure (`id`, `description`, `first_raised`, `status: open`, `re_raised`), overwrite `.agentic/loop-state-$LOOP_KEY.json`, and run the QA knowledge capture (`qa-gate.md` §"QA knowledge capture (canonical procedure)").
 3. **PASS:** close all, `termination_reason: clean`, `QA_RAN_AND_PASSED="true"`, `QA_STATUS="PASS"`. Assign `SCREENSHOT_JSON_PATH` from the pointer's `screenshot_evidence_json_path` (never inline it) and load `QA_SCREENSHOT_PATHS` from that file, keeping `result == "PASS"` entries (missing or malformed: empty), in-context only. Any other terminal verdict sets `QA_STATUS` to it (`FAIL`/`PARTIAL`/`BLOCKED`/`INCONCLUSIVE`); an accepted INCONCLUSIVE sets `QA_STATUS="INCONCLUSIVE"`, never null. **Cap:** `cap_reached`, batch routing, escalate with the log; no Phase 7. **Re-raised failure:** `convergence_failure`, batch routing, escalate.
 4. **Fix pass** ("on origin" form; Low route: the Low engineer, Phase 5 §Low route): the failures, the prior summary, fix only the failing criteria, cite `content/references/qa-regression-obligation.md` (a regression test, or a `.agentic/qa-regressions.md` exception), and from iteration 2 the surgical-edit directive (tied to a QA failure id). `BLOCKED`: `blocked`, batch routing, **W5** (`target_state: $TRACKER_STATE_BLOCKED`; `[phase: tracker-writeback | site: W5 | target: $TRACKER_STATE_BLOCKED]`), escalate. `NEEDS_CONTEXT` as Phase 6.
@@ -559,21 +559,22 @@ ENGINEER_MODEL=$(jq -sr --arg t "$TICKET_ID" '
     and .author_model != null and (.status == "in_progress" or .status == "done"))
     | .author_model]
   | unique | join(", ")' .agentic/tasks.jsonl 2>/dev/null || true)
-EVIDENCE_FILE="/tmp/pr-evidence-$$"
-if [ "${#QA_EVIDENCE_URLS[@]}" -gt 0 ]; then
-  printf "## QA Evidence\n\n" > "$EVIDENCE_FILE"
-  for entry in "${QA_EVIDENCE_URLS[@]}"; do
-    printf -- "- **%s** %s - [screenshot](%s)\n" "$(echo "$entry" | jq -r '.criterion_id')" "$(echo "$entry" | jq -r '.result')" "$(echo "$entry" | jq -r '.url')" >> "$EVIDENCE_FILE"
-  done
-elif [ "${QA_RAN_AND_PASSED:-}" = "true" ]; then
-  printf "> QA ran (PASS) but no screenshot evidence is available (push failed or no screenshots were captured).\n" > "$EVIDENCE_FILE"
-else
-  printf "> QA skipped or not configured for this ticket (see qa_criteria in architect plan).\n" > "$EVIDENCE_FILE"
-fi
-PR_BODY_FILE="/tmp/pr-body-$$"
-: > "$PR_BODY_FILE"
-[ "$UNIT_IS_BEHAVIOR_VISIBLE" = "true" ] && { cat "$EVIDENCE_FILE"; echo; } >> "$PR_BODY_FILE"
-cat >> "$PR_BODY_FILE" <<PRBODY
+evidence=$(
+  if [ "${#QA_EVIDENCE_URLS[@]}" -gt 0 ]; then
+    printf "## QA Evidence\n\n"
+    printf '%s\n' "${QA_EVIDENCE_URLS[@]}" | jq -r '"- **\(.criterion_id)** \(.result) - [screenshot](\(.url))"'
+  elif [ "${QA_RAN_AND_PASSED:-}" = true ]; then
+    printf "> QA ran (PASS) but no screenshot evidence is available (push failed or no screenshots were captured).\n"
+  else
+    printf "> QA skipped or not configured for this ticket (see qa_criteria in architect plan).\n"
+  fi
+) || exit 1
+d=$(mktemp -d "${TMPDIR:-/tmp}/pr.XXXXXX") && [ -n "$d" ] && d=$(cd -P -- "$d" >/dev/null && pwd -P) || exit 1
+body="$d/body.md"
+printf 'PR draft: %s\n' "$body" >&2
+{
+  if [ "$UNIT_IS_BEHAVIOR_VISIBLE" = true ]; then printf '%s\n\n' "$evidence" || exit 1; fi
+  if ! cat <<PRBODY
 ## Summary
 - [bullet 1]
 - [bullet 2]
@@ -602,20 +603,21 @@ Procedure: content/references/delivery-record.md
 - [ ] [step 1]
 - [ ] [step 2]
 PRBODY
-[ "$UNIT_IS_BEHAVIOR_VISIBLE" = "true" ] || { echo; cat "$EVIDENCE_FILE"; } >> "$PR_BODY_FILE"
-[ -n "$DEVELOPER" ] && printf "\nDeveloper: %s\n" "$DEVELOPER" >> "$PR_BODY_FILE"
-[ -n "$ENGINEER_MODEL" ] && printf "\nModel: %s\n" "$ENGINEER_MODEL" >> "$PR_BODY_FILE"
+  then exit 1; fi
+  [ "$UNIT_IS_BEHAVIOR_VISIBLE" = true ] || printf '\n%s\n' "$evidence" || exit 1
+  [ -z "$DEVELOPER" ] || printf "\nDeveloper: %s\n" "$DEVELOPER" || exit 1
+  [ -z "$ENGINEER_MODEL" ] || printf "\nModel: %s\n" "$ENGINEER_MODEL" || exit 1
+} > "$body" || exit 1
 gh pr create \
   --repo [GH_REPO] \
   --base [BASE_BRANCH] \
   --head [BRANCH_NAME] \
   --draft \
   --title "[TICKET_PREFIX]-NNN: [ticket title]" \
-  --body-file "$PR_BODY_FILE"
-rm -f "$PR_BODY_FILE" "$EVIDENCE_FILE"
+  --body-file "$body"
 ```
 
-Capture `PR_NUMBER` from the printed URL, then collect and publish the provisional remote-SHA record per `content/references/delivery-record.md`; keep pending checks owned.
+Track draft identity. Keep on failure. On success apply `conventions.md` §Temp-file ownership after last use. Capture `PR_NUMBER` from the printed URL, then collect and publish the provisional remote-SHA record per `content/references/delivery-record.md`; keep pending checks owned.
 
 ### Ticket-rework ledger write
 
@@ -634,7 +636,7 @@ Exit 2 or 127 means it did not run: stop and report. The ledger is append-only.
 
 ## Phase 10: Wait for CI checks
 
-Run in the background (default budget 30 minutes) and read its output on exit. It passes only when every required check of the base branch is registered and green and the count holds across two polls; it never merges or marks ready. `preview_blocked: true` in qa.md suppresses preview-URL polling only (Phase 11 Test URL: "Preview deploy blocked - verify with local QA.").
+Run in the background (default 30 min). Read results. Confirm required checks and matching names, states and buckets on two green polls. Listed skips satisfy CI but show no execution. Never merges or marks ready. `preview_blocked: true` in qa.md suppresses preview-URL polling only (Phase 11 Test URL: "Preview deploy blocked - verify with local QA.").
 
 ```bash
 TIMEOUT_POLLS=60
@@ -778,6 +780,6 @@ Every conductor write to `.agentic/batch-state.json` or `.agentic/loop-state-$LO
 
 The Claude Code Stop hook (`--cadence=turn`) only refreshes `last_updated`/`updated_at` on `active` files whose `session_id` positively matches. The SessionEnd hook's `markInterrupted` sets `status=interrupted`, `interrupted_at`, `interrupt_reason="unknown"` (plus `updated_at` on batch-state only; never `last_updated`, which Resume reads). Neither derives a key: `candidatePaths(cwd)` takes every `.agentic/loop-state-*.json` plus batch-state and the legacy file.
 
-**`loop-state-$LOOP_KEY.json` fields:** `schema_version: 1`, `session_id` (`$CLAUDE_CODE_SESSION_ID`, or null on a harness that cannot match the hook namespace), `ticket_id`, `loop_key` (required; the file's own key), `risk_class` and `elevated_route` (Phase 2's post-floor `RISK_CLASS` and `ELEVATED_ROUTE`, on every write), `resume_count`, `last_phase_iteration` (Phase 10a cycle), `branch`, `repo`, `base_branch`, `status` (`active|interrupted|complete|stalled`), `last_updated`, `interrupted_at`, `interrupt_reason`, `last_phase` (the authoritative resume key), `last_phase_action`, `auto_merge_queued` (written only by Phase 10's timeout), `loop_state {phase, iteration, max_iterations, tier, findings_log, qa_failures_log, last_engineer_summary, termination_reason}`. Overwritten at each transition, kept after clean exit; a stable contract for resume readers.
+**`loop-state-$LOOP_KEY.json` fields:** `schema_version: 1`, `session_id` (`$CLAUDE_CODE_SESSION_ID`, or null on a harness that cannot match the hook namespace), `ticket_id`, `loop_key` (required; the file's own key), `risk_class` and `elevated_route` (Phase 2's post-floor `RISK_CLASS` and `ELEVATED_ROUTE`, on every write), `resume_count`, `last_phase_iteration` (Phase 10a cycle), `branch`, `repo`, `base_branch`, `status` (`active|interrupted|complete|stalled`), `last_updated`, `interrupted_at`, `interrupt_reason`, `last_phase` (the authoritative resume key), `last_phase_action`, `auto_merge_queued` (written only by Phase 10's timeout), `loop_state {phase, iteration, max_iterations, tier, findings_log, qa_failures_log, qa_attempts, last_engineer_summary, termination_reason}`. Overwritten at each transition, kept after clean exit; a stable contract for resume readers. Preserve `qa_attempts` across all overwrites.
 
 **`batch-state.json`** (skeleton in `batch-mode.md`): `status` `active|paused|interrupted|complete|stalled`; `mode` `batch|open_goal|single_ticket_capped` (absent = `batch`); `pause_reason` `stale_pace|operator_pause|wallclock_cap|open_goal_iteration_cap|null`; `wallclock_cap_min` 90 (env `AGENTIC_BATCH_MAX_WALLCLOCK_MIN`), per batch lifetime; `tickets[].status` `pending|in_progress|complete|blocked|skipped_already_merged`; `replan_log[]` (Contract B); `open_goal {active, goal_condition, iteration, max_iterations, risk_declared, termination_reason, dry_run}`.

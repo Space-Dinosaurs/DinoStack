@@ -134,7 +134,8 @@ The conductor MUST evaluate capture at each of these 7 events and emit a
    encode this?) then write KNW or LRN as appropriate.
 
 2. **A Critical or Major Skeptic finding is resolved, or a human reviewer requests
-   changes.** After sign-off, evaluate whether the fix pattern is generalizable. LRN
+   changes, or the operator corrects a standing project rule.** For the latter, use
+   §Durable corrections immediately. For review findings, after sign-off, evaluate whether the fix pattern is generalizable. LRN
    if the bug recurs, KNW if it is env/tooling knowledge. On CHANGES_REQUESTED, capture
    is MUST: one `user-pattern` event, `domain_tag: reviewer-bar`, recording the reviewer's stated
    standards, which later briefs in that repo carry.
@@ -189,6 +190,28 @@ The conductor MUST evaluate capture at each of these 7 events and emit a
    but were not yet evaluated. Declare `Capture: SKIP` or `Capture: MUST` for
    each outstanding event. This is the last-resort catch before the Stop-hook
    backstop fires.
+
+### Durable corrections
+
+Treat an explicit standing project correction as a `user-pattern` under trigger 2.
+Separate lasting instructions from examples, questions and one-off edits. Apply the
+correction now, including to active Workers. Pause conflicting work. Never copy chat
+text, secrets or private context into records. Honor no-storage instructions by applying
+the rule in context only and disclosing the persistence limit.
+
+Before the next dependent brief or final response, check project instructions, memory
+and any pending capture for the decision and rationale. Reuse an equivalent record.
+For a new or changed standing rule, capture the residual decision and rationale
+that tests cannot express. Declare `Capture: MUST` and send the rule and why
+to `learnings-agent` with `domain_tag: standing-correction`, naming any superseded rule.
+Read back the effective rule in `MEMORY.md` or
+the compiled project's `.agentic/memory-capture-inbox.md`, following a learning pointer
+to its entry. Verify the correction supersedes conflicting guidance. An inbox entry
+is queued, not compiled. Give dependent Workers the current rule and a reachable reference.
+
+On persistence or verification failure, report the gap and retain the correction in
+context. Retry safely before dependent work requiring verified capture. Continue
+independent work. Never attest a write based on a spawn or a writer's claim alone.
 
 ### Per-trigger declaration format
 

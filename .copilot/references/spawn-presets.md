@@ -11,7 +11,7 @@ Upstream deps: content/sections/04-risk-classification.md (parent section;
                content/references/spawn-presets-example.yml (example library).
 
 Downstream consumers: content/sections/04-risk-classification.md (inline pointer),
-                      content/agents/architect.md (architect:grill variant reference),
+                      content/references/architect-conditional.md (architect:grill variant reference),
                       content/commands/ds-init-project.md (presets.yml seeding).
 
 Failure modes: Prose + YAML schema; not auto-executed. Resolution rule 4
@@ -59,4 +59,4 @@ The preset schema deliberately excludes `tool_scope` - on Claude, tool scoping i
 
 See `content/references/spawn-presets-example.yml` for an example library to copy as a starting point.
 
-**Canonical variant for wide-design-gap work:** `architect:grill` is the opt-in deep-questioning Architect variant. Concrete trigger: the task description is under 200 words and asks an open "how should we..." question, OR the standard `architect:default` first-pass plan returns with 5+ Open Questions. Subjective trigger also valid: novel architecture, high blast-radius decisions, or vague problem framing where Open Questions feels insufficient. Grill mode is a two-phase orchestration (question-dump spawn, then plan-synthesis spawn with accumulated Q&A as input) - see `content/agents/architect.md` Variants for the full flow and the preset entry for the brief.
+**Canonical variant for wide-design-gap work:** `architect:grill` is the opt-in deep-questioning Architect variant. Concrete trigger: the task description is under 200 words and asks an open "how should we..." question, OR the standard `architect:default` first-pass plan returns with 5+ Open Questions. Subjective trigger also valid: novel architecture, high blast-radius decisions, or vague problem framing where Open Questions feels insufficient. Grill mode is a two-phase orchestration (question-dump spawn, then plan-synthesis spawn with accumulated Q&A as input) - see `content/references/architect-conditional.md` §Variants for the full flow and the preset entry for the brief.

@@ -141,3 +141,13 @@ def test_cross_repo_engineer_instructions_contain_the_engineer_rules():
                      "all mean the folder that `ds-codex-dispatch path references` prints."):
         assert sentence in worker_text
     assert "<agents>" not in worker_text and "ds-codex-dispatch agent" not in worker_text
+
+
+@non_claude
+def test_roles_that_use_refs_define_it_for_codex():
+    users = [path for path in (worker.REPO / "content/agents").glob("*.md") if "<refs>" in path.read_text()]
+    assert {"architect", "engineer", "skeptic"} <= {path.stem for path in users}
+    for path in users:
+        text = tomllib.loads((worker.REPO / f".codex/agents/{path.stem}.toml").read_text())["developer_instructions"]
+        assert text.count("else `<f>` in the folder that `ds-codex-dispatch path references` prints.") == 1, path.stem
+        assert "/skills/dinostack/references/<f>" not in text, path.stem

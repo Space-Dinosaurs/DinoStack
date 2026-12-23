@@ -416,6 +416,79 @@ git -C $REPO worktree add ${REPO}/.agentic/worktrees/${FEATURE_BRANCH}-${unit_sl
 
 The `unit_slug` comes from the orchestration-planner's JSONL block. The conductor controls merge ordering (via `merge_order` from the planner) and retires each unit checkout at its own completion and deletes a sub-branch once `$FEATURE_BRANCH` contains its tip (merge `--no-ff` keeps it attributable in the graph); see `content/references/worktree-lifecycle.md` §Carrier lifecycle by purpose. This model preserves attributable merge history in the git graph - each unit's sub-branch is visible in `git log --graph`, making conflict locality traceable.
 
+### Worker in another repository
+
+A chat in repository A can send one `cross-repo-engineer` to one prepared worktree of repository B. Use it only when the operator approved work in B, in chat. Work inside A keeps using `engineer`.
+
+**Before the launch**
+
+1. Get the operator's approval for B's path and note a reference to that message. The tool checks that the path matches the worktree. It cannot check that approval was given.
+2. Read B's `AGENTS.md`. DinoStack must be active in B. Outside a bypass permission mode, ask the operator to run `/add-dir <B>` first; Claude Code may still prompt for each action.
+3. Create a clean worktree of B on a new branch at the tip of its base branch: `git -C <B> fetch origin`, then `git -C <B> worktree add <B>/.agentic/worktrees/<task> -b <branch> origin/<base>`.
+4. For Elevated work, have the plan reviewed against that tip and save the approval as JSON outside B's worktree:
+
+```json
+{
+  "task": "example-42",
+  "reviewer": "skeptic",
+  "verdict": "approved",
+  "open_questions": [],
+  "base_commit": "<full commit ID of B's origin/<base>>",
+  "plan_sha256": "<SHA-256 of the plan file>",
+  "scope": {
+    "source_ref": "operator:msg-17",
+    "outcome": "Users can export the current selection",
+    "acceptance": ["The export contains only the selected rows"],
+    "architecture": "preserved",
+    "correction_check": "none-applicable"
+  }
+}
+```
+
+   `source_ref` starts with `operator:`, `ticket:` or `decision:`. For an approved architecture change, set `architecture` to `approved-change` and add `approval_ref: "operator:<ref>"`. `correction_check` is `none-applicable`, `memory-verified` or `inbox-verified`. Low and Trivial work omits both files. Work on the single-review route passes `--single-review` instead of them. For an existing remote ticket branch, add `--ticket-branch NAME` and use that branch's tip as `base_commit`.
+5. Reserve the worktree:
+
+```bash
+ds-worker prepare --checkout <B>/.agentic/worktrees/<task> --role cross-repo-engineer \
+  --task <task> --risk Elevated --plan <plan> --review <review.json> \
+  --target-repo <B> --target-approval operator:<ref>
+```
+
+   On a harness other than Claude Code and Codex, always add `--harness NAME`; a session variable inherited from another harness would otherwise be used.
+
+**The launch.** Prepare and launch from the same chat. On Claude Code, spawn `cross-repo-engineer` as a background agent with worktree isolation. That isolated folder belongs to A and stays unused. Start the prompt with the printed `message_prefix`, unchanged. On Codex, set `agent_type` to `cross-repo-engineer`. If `spawn_agent` takes `task_name`, set it to the printed `task_name` and put the worktree path at the start of `message`; otherwise start `message` with the `message_prefix`. Then add the usual brief: B's project instructions, its gates, the branch name, and whether to commit or push. Tell the worker to use file tools for every edit and to name the worktree in every shell command. One reservation starts one worker.
+
+**Afterwards.** Stop the worker, then run `ds-worker release <dispatch_id>`. Retire B's worktree as usual (`content/references/worktree-lifecycle.md` §Carrier lifecycle by purpose). For a fix pass, release and send a fresh worker: push the branch, prepare again with `--ticket-branch`, and use a review whose `base_commit` is its tip. If the launch was refused after the reservation was used, no worker started, or a message says the worker could not be linked, stop any worker, release and prepare again. From another session, a used reservation needs `--force`.
+
+**What is enforced**
+
+| Harness | Refused by hooks |
+|---|---|
+| Claude Code | The worker's Write, Edit and MultiEdit anywhere but its worktree, and everywhere before it is linked or after release. The same tools for every other caller inside a reserved worktree. An invalid launch. |
+| Codex | The same limits for `apply_patch`, and for a shell command that Codex itself treats as a patch: one `apply_patch` heredoc, alone or after a single `cd <folder> &&`. The launch chat's project must have DinoStack active, otherwise the worker is never linked and all its patches are refused. |
+| Other harnesses | Nothing. `prepare` still checks and reserves the worktree and prints `enforced: false`; the rules above are instructions only. |
+
+**Known limitations**
+
+- Other shell commands are not checked on any harness, including `apply_patch` in any other form, such as several patches in one command. A worker's shell can write anywhere, and any shell under the same account can change the reservations.
+- Hooks that are disabled or not installed enforce nothing. `prepare` checks once that they are installed; a switch set afterwards still turns the limits off. On Codex it does not check whether hooks are turned on or trusted, so confirm that in `/hooks`.
+- An ordinary agent or the conductor can still write anywhere else in B without a reservation. Only the reserved worktree is protected.
+- `prepare` refuses a repository whose checks are too slow to repeat at launch.
+- The target cannot be a submodule, a clone made with `--separate-git-dir`, or a bare repository's worktree. `prepare` refuses all three.
+- If Claude Code or Codex kills a hook at its time limit, that call goes ahead. The hooks stop themselves earlier and refuse the worker. On Claude Code the call also goes ahead if Python cannot start.
+- If the reservation store cannot be read, the worker is refused, but other callers are no longer kept out of its worktree.
+- On Codex, while DinoStack is off for the folder, a patch from another caller that the hook cannot read is allowed.
+- Codex's own sandbox can ask about patches outside A, or about `prepare`, which writes to the home folder. With full access it does not ask.
+- NotebookEdit and MCP tools used by other callers are not checked. A project that defines its own `cross-repo-engineer` agent can give it tools that are not checked.
+- A resumed worker's shell can start in A's main checkout. Its file tools keep the same limit.
+- File tools are refused while B's worktree is mid-rebase, inside its submodules, and for symlinked or hardlinked files.
+- On Claude Code, the target repository cannot be inside the launching repository's folder: Claude Code's own isolation check blocks the worker's edits and Git commands there. `prepare` refuses this layout when it runs from the launching repository.
+- If Claude Code does not know the `cross-repo-engineer` type, open a new chat.
+- If the isolation hook is registered twice with different commands, such as in a profile and a project, the second run refuses the launch. Keep one registration, then release and prepare again.
+- A reservation has no time limit. It holds the worktree until it is released.
+
+**Retirement condition:** remove this section, `ds-worker`, the agent and the library once the harnesses offer isolated launches into another repository with write limits.
+
 ### When NOT needed
 
 - A single agent working alone — no parallel agent to collide with
@@ -501,6 +574,8 @@ When a Worker returns to the main agent under this protocol, the main agent expe
 **Side effects:** Workers must not apply irreversible changes (file overwrites, database mutations, published state) without informing the main agent that sign-off is required before those changes are safe. Workers that must stage irreversible changes as part of their implementation must include a revert procedure in their return output.
 
 **Spawning Workers:** The main agent must include the project context file content (`.agentic/context.md`) in each Worker's spawn prompt. Workers must not be expected to self-direct context reads - they may not have reliable access to the path or the protocol, and a worktree-isolated Worker cannot reach `.agentic/context.md` at all (`.agentic/` is gitignored, so it is absent from a fresh worktree checkout). The main agent is responsible for providing session context at spawn time.
+
+**Project rules at handoff.** At spawn, resume, compaction or project switch, recheck the target, applicable rules and current scope. Preserve exclusions, approvals and pauses within that scope. Never transfer permissions across projects. The conductor supplies applicable worker-shareable corrections from the project's enabled `.agentic/corrections.md` and identifies unresolved mandatory sources in the brief. Keep private memory out of the brief. Each worker checks the instructions for its actual target, including nested overrides, and reads missing mandatory guidance before dependent work. A lookup pointer, skill reminder or active status alone cannot establish a read. Report unavailable required guidance and hold only affected actions.
 
 **`SESSION_KEY` at spawn time:** The main agent must also include a `SESSION_KEY` line in **every** Worker's spawn prompt. This is the same shape of obligation as the context file above and holds for the same reason: `SESSION_KEY` is conductor-supplied session state, not something a Worker can derive. `content/references/learnings-capture-instruction.md` §Session identity makes the spawn brief the *only* source an agent may read it from, and an agent whose brief omits it skips shard capture **silently**. A missing line therefore raises no error anywhere; it just means the learning was never recorded.
 

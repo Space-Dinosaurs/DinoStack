@@ -17,14 +17,10 @@
 #              body (.kimi/build.sh's embed step silently breaking and no
 #              longer inlining METHODOLOGY.md/the two rules files into
 #              SKILL.md).
-#            - SKILL.md CEILING: an informational safety boundary, NOT a
-#              verified-safe injection size - no swept injection
-#              measurement has been run against the Kimi harness (unlike
-#              Claude's docs/skill-embed-injection-sweep.md procedure,
-#              DS-45). Set at ~10% headroom over the measured size at gate
-#              creation (139,277 B -> 153,205 B). Do not cite this CEILING
-#              as verified-safe; raise it only alongside evidence, and say
-#              so explicitly in the PR that raises it - same discipline as
+#            - SKILL.md CEILING: an informational size boundary. The
+#              evidence behind it is at the SKILL_CEILING constant. Raise
+#              it only alongside evidence, and say so explicitly in the PR
+#              that raises it - same discipline as
 #              check-skill-embed-budget.sh's CEILING.
 #            - AGENTS.md STUB CEILING: catches an accidental re-embed of
 #              the methodology body back into the always-resident
@@ -92,20 +88,10 @@ AGENTS_FILE="$REPO_DIR/.kimi/AGENTS.md"
 # content/SKILL.md, no embedded methodology) would ever measure (~9,000 B).
 SKILL_FLOOR=100000
 
-# SKILL.md ceiling: informational safety boundary, NOT a verified-safe
-# injection size for the Kimi harness - see the header comment above.
-# 153,205 B = ceil(139,277 B measured at gate creation * 1.1).
-# Raised 153205 -> 157000 on 2026-09-03 for the conventions.md
-# length-discipline rule (155,003 B live at the raise, ~1.3% headroom).
-# Still informational and unswept - no injection measurement has been run
-# against the Kimi harness. Raised explicitly, per this gate's own
-# instruction to say so in the PR that raises it, after the growth was
-# triaged (operator-directed, three Skeptic rounds, subsection compressed
-# 4518 -> 3416 B); not routine housekeeping.
-# Raised 157000 -> 160000 on 2026-12-01 by explicit operator decision:
-# content already on main grew the generated .kimi SKILL.md to 158,999 B.
-# NOT a verified-safe injection size - no Kimi injection sweep has been run.
-SKILL_CEILING=160000
+# SKILL.md ceiling: informational size boundary. On 2026-12-22, Kimi 2.5.0
+# with model k3.1-pro loaded a 163,000-byte skill file whole through its
+# Skill tool, in one session per size (161,117, 163,000 and 400,000 bytes).
+SKILL_CEILING=163000
 
 # AGENTS.md stub ceiling: catches an accidental re-embed of the
 # methodology body. 1,462 B measured at gate creation; a re-embedded body
@@ -280,8 +266,8 @@ if [ "$skill_bytes" -gt "$SKILL_CEILING" ]; then
   echo "  $SKILL_FILE measured $skill_bytes B," >&2
   echo "  above the $SKILL_CEILING B ceiling ($overage B over)." >&2
   echo "" >&2
-  echo "  SKILL_CEILING is informational, not a verified-safe injection size -" >&2
-  echo "  no swept injection measurement has been run against the Kimi harness." >&2
+  echo "  SKILL_CEILING is informational; the evidence behind it is at the" >&2
+  echo "  constant in this script." >&2
   echo "  Do not raise it as routine housekeeping; if raising it, say so" >&2
   echo "  explicitly in the PR that raises it. Otherwise, trim content." >&2
   echo "  $skill_burn_line" >&2
