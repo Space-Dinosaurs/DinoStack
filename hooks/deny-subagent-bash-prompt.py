@@ -48,20 +48,25 @@ Classification (main session). Each form raised a prompt in a live probe on
     expands them.
     A shell payload without `permission_suggestions` came from the operator's
     own "ask" rule in every probe, so it is never refused. An empty list came
-    from the safety check, but also from an "ask" rule on a command with
-    variables or several parts. The message therefore allows only a syntax
-    change that keeps every program, so the rewritten command still meets the
-    rule. In one probe with a looser message the agent swapped the program
-    and the operator was never asked.
+    from the safety check, but also from "ask" rules, and in one probe the
+    refused agent swapped the program, so the operator was never asked. The
+    hook therefore reads the "ask" rules itself and leaves the prompt when a
+    shell rule's first word appears anywhere in the command, when the rule is
+    too unusual to compare, or when a settings file cannot be read.
 
 Limits: a subagent's command is refused even when the operator's own "ask"
-        rule matched it. Quotes are matched by a regex, not a shell parser:
+        rule matched it. Not seen by the main-session "ask" check: rules from
+        `--settings`, server-managed or MDM settings, and rules added for one
+        session only. Quotes are matched by a regex, not a shell parser:
         quotes nested in a command substitution, and code held in a string
         for another shell, can be misread. A miss leaves the prompt. A false
-        match costs one refusal of a command that would have prompted anyway.
+        match refuses a command that would have prompted anyway. A command
+        with an unusual heredoc keeps its prompt.
 
 Upstream deps: Python 3 stdlib only. Soft dependency on
-               hooks/lib/enforcement_log.py. Reads CLAUDE_CODE_ENTRYPOINT.
+               hooks/lib/enforcement_log.py. Reads CLAUDE_CODE_ENTRYPOINT,
+               CLAUDE_PROJECT_DIR, CLAUDE_CONFIG_DIR and the user, project
+               and managed Claude Code settings files.
 
 Downstream consumers: Claude Code hook runner. content/commands/ds-wrap.md
                       D.5 signal 3(b) skips the deny rows, as they carry
@@ -86,11 +91,16 @@ import json
 import os
 import re
 import sys
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 HOOK_NAME = "deny-subagent-bash-prompt"
 KILL_SWITCH = "AE_SUBAGENT_PROMPT_GUARD_DISABLE"
 SHELL_TOOLS = ("Bash", "Monitor")
+MANAGED_DIR = Path(
+    "/Library/Application Support/ClaudeCode"
+    if sys.platform == "darwin" else "/etc/claude-code"
+)
 
 MESSAGE = (
     "Blocked (deny-subagent-bash-prompt): nothing ran. A safety check or the "
@@ -116,8 +126,10 @@ MAIN_MESSAGE = (
     "make."
 )
 
+_HEREDOC_START = re.compile(r"(?<!<)<<(?!<)")
 _HEREDOC = re.compile(
-    r"(?<!<)<<-?[ \t]*(['\"\\]?)(\w+)['\"]?([^\n]*)\n(.*?)^[ \t]*\2[ \t]*$",
+    r"(?<!<)<<-?[ \t]*(['\"\\]?)(\w+)['\"]?(?=[\s;|&)])([^\n]*)\n"
+    r"(.*?)^[ \t]*\2[ \t]*$",
     re.S | re.M,
 )
 _QUOTED = re.compile(
@@ -125,7 +137,7 @@ _QUOTED = re.compile(
 )
 _ZSH_ONLY = re.compile(r"\$\{#?(?:\(|\$[{(]|\w+(?:\[\([a-zA-Z]+\)|:#))")
 _DELETE = re.compile(
-    r"(?:^|[;&|({]|\b(?:do|then|else)\s)\s*(?:[\w./-]*/)?rm(?:dir)?(?=\s)"
+    r"(?:^|[;&|({]|\b(?:do|then|else)\s)[ \t]*(?:[\w./-]*/)?rm(?:dir)?(?=\s)"
     r"([^;&|()\n]*)",
     re.M,
 )
@@ -142,7 +154,7 @@ def _one_word(text: str) -> str:
     return re.sub(r"\\.|[\s;|&'\"]", "_", text, flags=re.S)
 
 
-def _live_text(command: str) -> str:
+def _live_text(command: str) -> str | None:
     def heredoc(m):
         body = "" if m.group(1) else _one_word(m.group(4))
         return f"{m.group(3)}\n{body}"
@@ -152,13 +164,18 @@ def _live_text(command: str) -> str:
             return _one_word(m.group(1))
         return " " if m.group(0) == "\\\n" else "_"
 
-    return _QUOTED.sub(quoted, _HEREDOC.sub(heredoc, command))
+    text, heredocs = _HEREDOC.subn(heredoc, command)
+    if heredocs != len(_HEREDOC_START.findall(command)):
+        return None
+    return _QUOTED.sub(quoted, text)
 
 
 def needs_syntax_fix(command: object) -> bool:
     if not isinstance(command, str):
         return False
     text = _live_text(command)
+    if text is None:
+        return False
     return bool(_ZSH_ONLY.search(text)) or any(
         _INDIRECT_PATH.match(word)
         for args in _DELETE.findall(text)
@@ -166,15 +183,58 @@ def needs_syntax_fix(command: object) -> bool:
     )
 
 
+def _rule_may_match(rule: str, command: str) -> bool:
+    tool, _, spec = rule.partition("(")
+    if not any(fnmatchcase(name, tool.strip()) for name in SHELL_TOOLS):
+        return False
+    words = spec.rstrip(") ").split()
+    word = words[0].removesuffix(":*") if words else ""
+    if not re.fullmatch(r"[\w./+-]+", word):
+        return True
+    return bool(re.search(rf"(?<![\w-]){re.escape(word)}(?![\w-])", command))
+
+
+def _ask_rule_may_apply(command: str) -> bool:
+    try:
+        user = Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser()
+        project = Path(os.environ["CLAUDE_PROJECT_DIR"])
+        lib = _load_log_lib()
+        # Claude Code keeps settings.local.json at the main checkout's root.
+        checkout = Path(lib.resolve_primary_agentic_root(str(project)))
+        files = [
+            user / "settings.json",
+            project / ".claude" / "settings.json",
+            project / ".claude" / "settings.local.json",
+            checkout / ".claude" / "settings.local.json",
+            MANAGED_DIR / "managed-settings.json",
+            *(MANAGED_DIR / "managed-settings.d").glob("*.json"),
+        ]
+        for path in files:
+            try:
+                settings = json.loads(path.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                continue
+            rules = (settings.get("permissions") or {}).get("ask") or []
+            if any(_rule_may_match(rule, command) for rule in rules):
+                return True
+        return False
+    except Exception:
+        return True
+
+
+def _load_log_lib():
+    import importlib.util as _ilu
+
+    mod_path = Path(__file__).resolve().parent / "lib" / "enforcement_log.py"
+    spec = _ilu.spec_from_file_location("enforcement_log", str(mod_path))
+    mod = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _load_log_fire():
     try:
-        import importlib.util as _ilu
-
-        mod_path = Path(__file__).resolve().parent / "lib" / "enforcement_log.py"
-        spec = _ilu.spec_from_file_location("enforcement_log", str(mod_path))
-        mod = _ilu.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod.log_fire
+        return _load_log_lib().log_fire
     except Exception:
         return lambda *a, **k: None
 
@@ -189,7 +249,8 @@ def _refusal(data: dict) -> str | None:
     if data.get("permission_suggestions") != []:
         return None
     tool_input = data.get("tool_input")
-    if isinstance(tool_input, dict) and needs_syntax_fix(tool_input.get("command")):
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if needs_syntax_fix(command) and not _ask_rule_may_apply(command):
         return MAIN_MESSAGE
     return None
 
@@ -215,6 +276,7 @@ def _log_prompt(data: dict) -> None:
         data, HOOK_NAME, "prompt", reason,
         detail={"tool": tool[:200], "permission_mode": str(mode)[:40],
                 "permission_suggestions": suggestions},
+        create_dir=False,
     )
 
 

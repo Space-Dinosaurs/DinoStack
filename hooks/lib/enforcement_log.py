@@ -26,7 +26,11 @@ Purpose: Shared fire-logging helper for AE's Python enforce-*.py
              count. Do NOT copy this posture to a PreToolUse hook.
 
 Public API (module-level function, no class):
-    log_fire(data, hook_name, decision, reason, *, detail=None) -> None
+    resolve_primary_agentic_root(cwd) -> str
+        The folder whose .agentic/ holds the log for cwd: the nearest git
+        root, or its primary checkout when that root is a linked worktree.
+    log_fire(data, hook_name, decision, reason, *, detail=None,
+             create_dir=True) -> None
         data: the parsed stdin payload dict for this hook invocation (or
               any object - non-dict is tolerated and treated as {}). cwd
               is read from data["cwd"] when data is a dict and that key is
@@ -59,6 +63,9 @@ Public API (module-level function, no class):
               this file has no PII boundary of its own beyond what callers
               choose to put in it. If `detail` cannot be JSON-serialized the
               line is written without it rather than being lost.
+        create_dir: OPTIONAL keyword-only. False writes the row to
+              ~/.agentic/.enforcement-fires.jsonl when the project has no
+              .agentic/, instead of creating one there.
 
 Upstream deps: Python 3 stdlib only (json, os, datetime). Imports the
                sibling hooks/lib/repo_root.py module via an isolated
@@ -272,7 +279,12 @@ def _now_iso() -> str:
     )
 
 
-def log_fire(data, hook_name, decision, reason, *, detail=None) -> None:
+def resolve_primary_agentic_root(cwd: str) -> str:
+    return _resolve_primary_root(resolve_agentic_cwd(cwd))
+
+
+def log_fire(data, hook_name, decision, reason, *, detail=None,
+             create_dir=True) -> None:
     """Append one fire-log line. Fail-open: never raises, never prints."""
     try:
         cwd = None
@@ -290,8 +302,9 @@ def log_fire(data, hook_name, decision, reason, *, detail=None) -> None:
         # worktree's root, _resolve_primary_root follows its gitdir
         # pointer to the primary checkout so the row lands in the one
         # shared fire log rather than a discarded worktree-local copy.
-        root = _resolve_primary_root(resolve_agentic_cwd(cwd))
-        agentic_dir = os.path.join(root, ".agentic")
+        agentic_dir = os.path.join(resolve_primary_agentic_root(cwd), ".agentic")
+        if not create_dir and not os.path.isdir(agentic_dir):
+            agentic_dir = os.path.expanduser("~/.agentic")
         os.makedirs(agentic_dir, exist_ok=True)
         log_path = os.path.join(agentic_dir, _LOG_BASENAME)
 

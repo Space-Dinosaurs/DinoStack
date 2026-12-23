@@ -185,15 +185,22 @@ installed separately:
       by your own `ask` rules.
     - Main session: only a command that uses a zsh-only expansion, such as
       `${(f)x}`, or deletes through a variable, loop or glob, such as
-      `rmdir "$A/$b"`. A plain dangerous deletion still asks you, and so does
-      a plain command your `ask` rules match. When such a command also needs a
-      syntax fix, you may be asked only after the fix. The agent is told to
-      keep every program the command runs, but the hook cannot enforce that.
+      `rmdir "$A/$b"`. You can no longer approve these forms by hand, even
+      after asking for that exact command. A plain dangerous deletion still
+      asks you, and so does any command that contains the first word of one of
+      your shell `ask` rules. The hook reads those rules from the user,
+      project and managed settings files. It cannot see rules from
+      `--settings`, from server-managed or MDM settings, or added for one
+      session only. A command matched only by such a rule may be refused. The
+      agent is told to keep its programs, so the fixed command should still
+      ask you, but the hook cannot enforce that.
     - Every other prompt still reaches you and adds one row, without the
       command, to `.agentic/.enforcement-fires.jsonl` with `decision` set to
-      `prompt`: time, session, agent if any, tool, permission mode and the
-      likely cause. Claude Code does not send a cause, so it is inferred for
-      shell commands in `bypassPermissions` mode and otherwise reads
+      `prompt`. A folder without `.agentic/` gets none; its rows go to
+      `~/.agentic/.enforcement-fires.jsonl`. A row holds time, session, agent
+      if any, tool, permission mode and the likely cause. Claude Code does not
+      send a cause, so it is inferred for shell commands in
+      `bypassPermissions` mode and otherwise reads
       `not stated by Claude Code`.
     - Disable both parts via `AE_SUBAGENT_PROMPT_GUARD_DISABLE=1`, set before
       the session starts.

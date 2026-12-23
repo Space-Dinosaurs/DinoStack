@@ -125,6 +125,9 @@ def make_primary_and_unparseable_git(content: str):
     return primary, weird
 
 
+_EMPTY_HOME = tempfile.mkdtemp(prefix="test-wtwrite-home-")
+
+
 def run_hook(
     payload: str,
     primary_root: str | None = None,
@@ -133,6 +136,8 @@ def run_hook(
 ) -> tuple[int, str, str]:
     env = os.environ.copy()
     env.pop("AE_WORKTREE_WRITE_GUARD_DISABLE", None)  # clean slate per test
+    # A live worker reservation in the real ~/.agentic changes the verdict.
+    env["HOME"] = _EMPTY_HOME
     if primary_root is not None:
         env["CLAUDE_PROJECT_DIR"] = primary_root
     else:

@@ -11,8 +11,9 @@
 #          D3 - after uninstall.sh the entry is gone
 #          and, from the same runs, the same three facts for
 #          hooks/deny-subagent-bash-prompt.py on PermissionRequest "*",
-#          with D2 starting from the older "Bash" registration next to a
-#          foreign hook, which must survive D2 and D3.
+#          with D2 starting from an older "Bash" entry and a second one in
+#          a later "*" block. A foreign hook in the first "*" block and in the
+#          "Bash" block must survive D2 and D3.
 # Public API: ./bin/tests/test_install_disk_space_warn.sh
 #             Exits 0 on all pass, 1 on any failure.
 # Upstream deps: bash, python3, git, node (transitively, via build.sh), mktemp.
@@ -145,13 +146,19 @@ import json, sys
 path, foreign = sys.argv[1:]
 d = json.load(open(path))
 [block] = d["hooks"]["PermissionRequest"]
-block["matcher"] = "Bash"
-block["hooks"].append({"type": "command", "command": f"python3 /x/{foreign}"})
+[ours] = block["hooks"]
+other = {"type": "command", "command": f"python3 /x/{foreign}"}
+d["hooks"]["PermissionRequest"] = [
+    {"matcher": "*", "hooks": [other]},
+    {"matcher": "Bash", "hooks": [ours, other]},
+    {"matcher": "*", "hooks": [ours]},
+]
 json.dump(d, open(path, "w"))
 PYEOF
 
 check_foreign() {
-  if [[ "$(entries "$FOREIGN" | grep -c '"matcher": "Bash"')" -eq 1 ]]; then
+  if [[ "$(entries "$FOREIGN" | grep -c '"matcher": "Bash"')" -eq 1 && \
+        "$(entries "$FOREIGN" | grep -c '"matcher": "\*"')" -eq 1 ]]; then
     _pass "$1: the foreign PermissionRequest hook is untouched"
   else
     _fail "$1: the foreign PermissionRequest hook changed: $(entries "$FOREIGN")"
@@ -161,7 +168,7 @@ check_foreign() {
 if run_script "$INSTALL_SH"; then
   check_foreign D2
   check_wired "D2: a second install leaves one low-disk entry" "${DISK[@]}"
-  check_wired "D2: a second install moves the older entry to the * matcher" "${PROMPT[@]}"
+  check_wired "D2: a second install replaces both older entries with one" "${PROMPT[@]}"
 else
   _fail "D2: second install failed"
 fi

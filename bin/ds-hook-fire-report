@@ -46,7 +46,8 @@ Public API: ds-hook-fire-report [--repo PATH] [--days N] [--json]
             majority-corrupted (measured: 99 garbage lines + 1 valid record
             -> log_effectively_empty=False, log_malformed_lines=99). True
             only when ALL of: the log is present and not effectively empty,
-            log_parsed_lines >= MIN_PARSED_LINES_FOR_CONFIDENCE (density -
+            at least MIN_PARSED_LINES_FOR_CONFIDENCE parsed rows whose
+            decision is not "prompt" (density -
             enough real records exist to have plausibly observed a fire, not
             just a couple of stray old ones), and the malformed-line ratio
             (log_malformed_lines / log_total_lines) <=
@@ -521,10 +522,12 @@ def build_report(repo_root: Path, days: int, hooks_root: Path | None = None) -> 
         log_malformed_lines / log_total_lines if log_total_lines else 0.0
     )
     log_malformed_ratio = round(log_malformed_ratio_raw, 3)
+    # A "prompt" row records a permission prompt, not a guard being observed.
+    guard_lines = sum(1 for rec in records if rec.get("decision") != "prompt")
     log_confidence_eligible = (
         log_present
         and not log_effectively_empty
-        and log_parsed_lines >= MIN_PARSED_LINES_FOR_CONFIDENCE
+        and guard_lines >= MIN_PARSED_LINES_FOR_CONFIDENCE
         and log_malformed_ratio_raw <= MAX_MALFORMED_RATIO_FOR_CONFIDENCE
     )
 
@@ -555,7 +558,7 @@ def build_report(repo_root: Path, days: int, hooks_root: Path | None = None) -> 
             by_hook_no_session_id.setdefault(bare, []).append(ts)
         elif ts is not None and (first_session_id_ts is None or ts < first_session_id_ts):
             first_session_id_ts = ts
-        if ts is not None:
+        if ts is not None and rec.get("decision") != "prompt":
             all_parsed_timestamps.append(ts)
 
     # log_coverage_days is a property of the LOG ITSELF (how far back real

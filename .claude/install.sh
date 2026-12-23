@@ -1544,20 +1544,6 @@ DENY_SUBAGENT_PROMPT_CMD = (
 
 perm_list = hooks.setdefault("PermissionRequest", [])
 
-# Earlier installs registered it under "Bash"; a second entry would log each
-# prompt twice.
-for block in list(perm_list):
-    if block.get("matcher") == "*":
-        continue
-    handlers = block.get("hooks", [])
-    kept = [h for h in handlers
-            if "hooks/deny-subagent-bash-prompt.py" not in h.get("command", "")]
-    if len(kept) != len(handlers):
-        if kept:
-            block["hooks"] = kept
-        else:
-            perm_list.remove(block)
-
 perm_star_block = None
 for block in perm_list:
     if block.get("matcher") == "*":
@@ -1567,6 +1553,17 @@ for block in perm_list:
 if perm_star_block is None:
     perm_star_block = {"matcher": "*", "hooks": []}
     perm_list.append(perm_star_block)
+
+# Drop every older copy first: a second entry would log each prompt twice.
+for block in list(perm_list):
+    handlers = block.get("hooks", [])
+    kept = [h for h in handlers
+            if "hooks/deny-subagent-bash-prompt.py" not in h.get("command", "")]
+    if len(kept) != len(handlers):
+        if kept or block is perm_star_block:
+            block["hooks"] = kept
+        else:
+            perm_list.remove(block)
 
 perm_star_block.setdefault("hooks", [])
 
