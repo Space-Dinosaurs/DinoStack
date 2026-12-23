@@ -892,7 +892,7 @@ _NONE_ITEM_RE = re.compile(
     r"(?:[-*+]|\d+[.)])\s+[*_`(]*"
     r"(?:none|nothing|n/a|no\s+(?:open\s+|pending\s+|operator\s+)*(?:decisions?|items?))"
     r"(?:\s+(?:right\s+now|at\s+(?:this|the)\s+(?:time|moment)|for\s+now|currently|today|this\s+turn"
-    r"|pending|open|outstanding|needed|required|to\s+decide|(?:for|from)\s+you))*"
+    r"|pending|open|outstanding|needed|required|to\s+decide|yet|is|are|waiting|(?:for|from|on)\s+you))*"
     r"[*_`).!\s]*",
     re.IGNORECASE,
 )

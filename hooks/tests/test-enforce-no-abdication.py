@@ -1774,11 +1774,13 @@ def test_untagged_decision(tmp_dir: str) -> int:
           "## Operator decisions\n\n1. Approve the new wording (Recommended) [stop: ratify]\n", no_tag)
 
     for empty in ("- None.", "- **None**", "- None right now.", "- Nothing.",
-                  "1. No open decisions.", "- (none)", "- N/A"):
+                  "1. No open decisions.", "- (none)", "- N/A", "- None yet.",
+                  "- No decisions are pending.", "- Nothing is waiting on you."):
         check(f"(m) a lone {empty!r} item asks nothing -> ALLOW",
               f"## Operator decisions\n\n{empty}\n", None)
     for real in ("- None of the tests cover this; add one (Recommended)",
                  "- None. Merge the branch now (Recommended)",
+                 "- Nothing is waiting on you except the rename (Recommended)",
                  "- Nothing pending but the rename to `beta.csv` (Recommended)"):
         check(f"(n) a real item opening like an empty one ({real!r}) -> BLOCK",
               f"## Operator decisions\n\n{real}\n", no_tag)
@@ -1907,7 +1909,7 @@ def main() -> None:
         + 4   # reason-precedence pin
         + 5   # abdication-reason two-exit wording pin
         + 6   # six-source enumeration pin (2 constants x 3 assertions)
-        + 26  # untagged-decision classifier
+        + 30  # untagged-decision classifier
         + 2   # transcript fallback
         + 2   # cache-keepalive ping turns
         + 3   # smoke checks
