@@ -461,6 +461,37 @@ sys.stdout.write(s)
 
 done
 
+# Codex workers guessed a path for the engineer rules, or cut the dispatcher's
+# output short, so cross-repo-engineer carries the rules in its instructions.
+python3 - "$AGENTS_TOML_DST" <<'PYEOF'
+import sys
+from pathlib import Path
+
+agents = Path(sys.argv[1])
+rules = (agents / "engineer.toml").read_text(encoding="utf-8").split('developer_instructions = """\n', 1)[1]
+path = agents / "cross-repo-engineer.toml"
+text = path.read_text(encoding="utf-8")
+for old, new in (
+    ("from content/agents/cross-repo-engineer.md\n# Do not edit directly - edit the source markdown file instead.",
+     "from content/agents/cross-repo-engineer.md\n# and content/agents/engineer.md, joined by text in .codex/build.sh.\n"
+     "# Do not edit directly - edit those sources instead."),
+    ("Read `<agents>/engineer.md` (on Codex, the output of `ds-codex-dispatch agent engineer`) in full before any "
+     "other step and follow it, including its scope, quality-gate and comment rules. This file replaces only what "
+     "it states.",
+     "Follow all of the Engineer rules at the end of these instructions. Their full text is included, so do not "
+     "load them from anywhere else. Where they differ from the sections before them, those sections win."),
+    ("the meanings in `<agents>/engineer.md`", "the meanings in the Engineer rules"),
+):
+    if text.count(old) != 1:
+        sys.exit(f"ERROR: {path.name}: expected this text once, update .codex/build.sh: {old}")
+    text = text.replace(old, new)
+text = text.removesuffix('"""\n') + (
+    "\n# Engineer rules\n\nIn these rules, `<refs>`, `content/references` and "
+    "`~/DinoStack/.claude/skills/dinostack/references` all mean the folder that `ds-codex-dispatch path references` "
+    "prints.\n")
+path.write_text(text + rules, encoding="utf-8")
+PYEOF
+
 # Remove stale TOML files (present in agents/ but not generated this run)
 for existing in "$AGENTS_TOML_DST"/*.toml; do
   [ -f "$existing" ] || continue
