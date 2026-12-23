@@ -19,8 +19,8 @@ Catch: 2026-12-23, Claude Code 2.1.354. A read-only loop over a zsh-only
 Retirement: delete this hook, its install.sh and uninstall.sh entries, its
             bin/ds-doctor MANAGED_HOOK_BASENAMES entry and its docs when
             Claude Code times out or refuses these prompts by itself, or when
-            the fire log (hooks/lib/enforcement_log.py) holds no deny row
-            from this hook in the last 90 days.
+            the fire logs (hooks/lib/enforcement_log.py), project and home,
+            hold no deny row from this hook in the last 90 days.
 
 Trigger: PermissionRequest, matcher "*". It fires only when Claude Code is
          about to prompt. Live probes on 2.1.354 found that `agent_id` is
@@ -56,12 +56,13 @@ Classification (main session). Each form raised a prompt in a live probe on
 
 Limits: a subagent's command is refused even when the operator's own "ask"
         rule matched it. Not seen by the main-session "ask" check: rules from
-        `--settings`, server-managed or MDM settings, and rules added for one
-        session only. Quotes are matched by a regex, not a shell parser:
-        quotes nested in a command substitution, and code held in a string
-        for another shell, can be misread. A miss leaves the prompt. A false
-        match refuses a command that would have prompted anyway. A command
-        with an unusual heredoc keeps its prompt.
+        `--settings`, server-managed or MDM settings, rules added for one
+        session only, and another hook that answers "ask". Quotes are
+        matched by a regex, not a shell parser: quotes nested in a
+        command substitution, and code held in a string for
+        another shell, can be misread. A miss leaves the prompt. A false match
+        refuses a command that would have prompted anyway. A command with
+        an unusual heredoc keeps its prompt.
 
 Upstream deps: Python 3 stdlib only. Soft dependency on
                hooks/lib/enforcement_log.py. Reads CLAUDE_CODE_ENTRYPOINT,
@@ -104,14 +105,16 @@ MANAGED_DIR = Path(
 
 MESSAGE = (
     "Blocked (deny-subagent-bash-prompt): nothing ran. A safety check or the "
-    "operator's own rule stopped this command. Resend it once, and only if it "
-    "used zsh-only syntax, a heredoc, or variables, loops or globs in a "
-    "deletion. Change only that syntax, never what the command does or how it "
-    "names it: use forms bash and zsh both read, write a heredoc's file with "
-    "the Write tool or plain printf, and delete by full literal path, only "
-    "what your task names or you created. If it was already plain, or is "
-    "refused again, do not try another spelling, a script or another tool: "
-    "return blocked and name the command."
+    "operator's own rule stopped this command. If it used any of these, "
+    "rewrite that part and resend it once:\n"
+    "- A zsh-only expansion such as ${(f)x}, in any command: use a form bash "
+    "and zsh both read.\n"
+    "- A heredoc: write its file with the Write tool or plain printf.\n"
+    "- A deletion through a variable, loop or glob: delete by full literal "
+    "path, only what your task names or you created.\n"
+    "Change nothing else, neither what the command does nor how it names it. "
+    "If it was already plain, or is refused again, do not try another "
+    "spelling, a script or another tool: return blocked and name the command."
 )
 
 MAIN_MESSAGE = (
@@ -301,6 +304,7 @@ def main() -> None:
         _load_log_fire()(
             data, HOOK_NAME, "deny", message,
             detail={"agent_self_corrects": True},
+            create_dir=False,
         )
     except Exception:
         return

@@ -119,8 +119,8 @@ def test_subagent_bypass_bash_is_denied_and_logged_without_the_command():
     assert r.returncode == 0, r
     decision = _decision(r.stdout)
     assert decision["behavior"] == "deny", decision
-    for rule in ("operator's own rule", "Resend it once, and only if",
-                 "never what the command does", "bash and zsh both read",
+    for rule in ("operator's own rule", "rewrite that part and resend it once",
+                 "neither what the command does", "bash and zsh both read",
                  "literal path, only what your task names or you created",
                  "already plain, or is refused again", "return blocked"):
         assert rule in decision["message"], (rule, decision)
@@ -234,6 +234,17 @@ def test_prompt_row_goes_to_the_home_log_when_the_project_has_none():
     assert not os.path.exists(os.path.join(repo, ".agentic"))
     rows = _fire_log(os.path.join(repo, "home")).splitlines()
     assert [json.loads(row)["decision"] for row in rows] == ["prompt"], rows
+
+
+def test_refusal_row_goes_to_the_home_log_when_the_project_has_none():
+    repo = _repo_dir()
+    os.rmdir(os.path.join(repo, ".agentic"))
+    for payload in (_payload(repo), _main(repo, COMMAND)):
+        r = _run(payload, repo)
+        assert _decision(r.stdout)["behavior"] == "deny", r
+    assert not os.path.exists(os.path.join(repo, ".agentic"))
+    rows = _fire_log(os.path.join(repo, "home")).splitlines()
+    assert [json.loads(row)["decision"] for row in rows] == ["deny"] * 2, rows
 
 
 def test_other_modes_and_tools_prompt_and_leave_one_row():
