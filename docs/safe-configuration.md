@@ -176,15 +176,27 @@ installed separately:
   main session and subagents; fails open on anything it cannot parse;
   disable via `AE_RM_GUARD_DISABLE=1`, set before the session starts.
 - [`deny-subagent-bash-prompt.py`](../hooks/deny-subagent-bash-prompt.py)
-  - PermissionRequest (Bash); when Claude Code is about to ask you about a
-  subagent's command in `bypassPermissions` mode, refuses it and tells the
-  agent to fix only its syntax or return blocked. That covers a subagent's
-  Bash commands and its Monitor shell commands, which Claude Code passes to
-  this hook as Bash calls. Prompts for the main session, other tools and
-  other permission modes still reach you. It never approves a command. You
-  can no longer approve such a subagent command by hand, including one
-  matched by your own `ask` rules; disable via
-  `AE_SUBAGENT_PROMPT_GUARD_DISABLE=1`, set before the session starts.
+  - PermissionRequest (all tools); runs when Claude Code is about to ask you
+  something, and never approves anything. In `bypassPermissions` mode it
+  refuses some Bash and Monitor shell commands and tells the agent to fix only
+  their syntax:
+    - Subagent: every such command. An agent that cannot fix the syntax returns
+      blocked. You can no longer approve these by hand, including ones matched
+      by your own `ask` rules.
+    - Main session: only a command that uses a zsh-only expansion, such as
+      `${(f)x}`, or deletes through a variable, loop or glob, such as
+      `rmdir "$A/$b"`. A plain dangerous deletion still asks you, and so does
+      a plain command your `ask` rules match. When such a command also needs a
+      syntax fix, you may be asked only after the fix. The agent is told to
+      keep every program the command runs, but the hook cannot enforce that.
+    - Every other prompt still reaches you and adds one row, without the
+      command, to `.agentic/.enforcement-fires.jsonl` with `decision` set to
+      `prompt`: time, session, agent if any, tool, permission mode and the
+      likely cause. Claude Code does not send a cause, so it is inferred for
+      shell commands in `bypassPermissions` mode and otherwise reads
+      `not stated by Claude Code`.
+    - Disable both parts via `AE_SUBAGENT_PROMPT_GUARD_DISABLE=1`, set before
+      the session starts.
 - [`reap-agent-browsers.py`](../hooks/reap-agent-browsers.py)
   - SubagentStop and SessionEnd, never Stop; never blocks. Runs
   `agent-browser close --session <name>` only for a session whose live daemon

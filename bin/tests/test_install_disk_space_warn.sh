@@ -10,7 +10,9 @@
 #          D2 - a second install leaves exactly one entry
 #          D3 - after uninstall.sh the entry is gone
 #          and, from the same runs, the same three facts for
-#          hooks/deny-subagent-bash-prompt.py on PermissionRequest "Bash".
+#          hooks/deny-subagent-bash-prompt.py on PermissionRequest "*",
+#          with D2 starting from the older "Bash" registration next to a
+#          foreign hook, which must survive D2 and D3.
 # Public API: ./bin/tests/test_install_disk_space_warn.sh
 #             Exits 0 on all pass, 1 on any failure.
 # Upstream deps: bash, python3, git, node (transitively, via build.sh), mktemp.
@@ -128,23 +130,44 @@ PYEOF
 }
 
 DISK=(disk-space-warn.sh bash PostToolUse "*")
-PROMPT=(deny-subagent-bash-prompt.py python3 PermissionRequest Bash)
+PROMPT=(deny-subagent-bash-prompt.py python3 PermissionRequest "*")
+FOREIGN=foreign-permission-hook.py
 
 if run_script "$INSTALL_SH"; then
   check_wired "D1: one guarded PostToolUse(*) entry, timeout 5, snapshot path" "${DISK[@]}"
-  check_wired "D1: one guarded PermissionRequest(Bash) entry, timeout 5, snapshot path" "${PROMPT[@]}"
+  check_wired "D1: one guarded PermissionRequest(*) entry, timeout 5, snapshot path" "${PROMPT[@]}"
 else
   _fail "D1: install failed"
 fi
 
+python3 - "$SETTINGS" "$FOREIGN" <<'PYEOF'
+import json, sys
+path, foreign = sys.argv[1:]
+d = json.load(open(path))
+[block] = d["hooks"]["PermissionRequest"]
+block["matcher"] = "Bash"
+block["hooks"].append({"type": "command", "command": f"python3 /x/{foreign}"})
+json.dump(d, open(path, "w"))
+PYEOF
+
+check_foreign() {
+  if [[ "$(entries "$FOREIGN" | grep -c '"matcher": "Bash"')" -eq 1 ]]; then
+    _pass "$1: the foreign PermissionRequest hook is untouched"
+  else
+    _fail "$1: the foreign PermissionRequest hook changed: $(entries "$FOREIGN")"
+  fi
+}
+
 if run_script "$INSTALL_SH"; then
+  check_foreign D2
   check_wired "D2: a second install leaves one low-disk entry" "${DISK[@]}"
-  check_wired "D2: a second install leaves one subagent-prompt entry" "${PROMPT[@]}"
+  check_wired "D2: a second install moves the older entry to the * matcher" "${PROMPT[@]}"
 else
   _fail "D2: second install failed"
 fi
 
 if run_script "$UNINSTALL_SH"; then
+  check_foreign D3
   for hook in "${DISK[0]}" "${PROMPT[0]}"; do
     left="$(entries "$hook")"
     if [[ -z "$left" ]]; then

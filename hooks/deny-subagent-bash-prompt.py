@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """
-Purpose: PermissionRequest hook that refuses a subagent's Bash command when
-         Claude Code is about to ask the operator about it in bypass
-         permissions mode, and tells the agent whether it may rewrite it.
-         Without this hook the prompt waits for the operator with no time
-         limit.
+Purpose: PermissionRequest hook with two parts, both run when Claude Code is
+         about to ask the operator for permission.
+         1. In bypass permissions mode it refuses a shell command that the
+            agent can fix by itself, and tells the agent how. For a subagent
+            that is every shell command, because its prompt waits with no
+            time limit. For the main session it is only a command written in
+            one of the forms listed under Classification.
+         2. It logs one row for every prompt it leaves for the operator.
          It never returns "allow", so Claude Code's safety check stays on.
 
 Catch: 2026-12-23, Claude Code 2.1.354. A read-only loop over a zsh-only
        expansion and a `rmdir "$W/$d"` loop, both run by background
-       subagents, waited 33 and 46 minutes for the operator.
+       subagents, waited 33 and 46 minutes for the operator. The same day a
+       main-session loop over a zsh-only expansion stopped the operator, and
+       nothing recorded that prompt.
 
 Retirement: delete this hook, its install.sh and uninstall.sh entries, its
             bin/ds-doctor MANAGED_HOOK_BASENAMES entry and its docs when
@@ -17,40 +22,60 @@ Retirement: delete this hook, its install.sh and uninstall.sh entries, its
             the fire log (hooks/lib/enforcement_log.py) holds no deny row
             from this hook in the last 90 days.
 
-Trigger: PermissionRequest, matcher "Bash". A live probe on 2.1.354 found
-         that it fires for a background subagent in bypass mode, that the
-         agent receives the message, that `agent_id` is present for a
-         subagent and absent for the main session, and that
-         `permission_mode` reads "bypassPermissions". A subagent's Monitor
-         shell command also reaches this matcher, as a "Bash" call.
+Trigger: PermissionRequest, matcher "*". It fires only when Claude Code is
+         about to prompt. Live probes on 2.1.354 found that `agent_id` is
+         present for a subagent and absent for the main session, and that a
+         Monitor shell command arrives as "Monitor" under this matcher and as
+         "Bash" under the matcher "Bash".
 
 Wiring: registered by .claude/install.sh in the guarded form
-        `test -f <path> && python3 <path> || exit 0`. Claude Code only.
+        `test -f <path> && python3 <path> || exit 0`. Claude Code only. The
+        file name predates the main-session part.
 
 Public API:
     main() -> None
-        Reads the hook payload on stdin. Prints a deny decision, then logs one
-        fire row, only when tool_name is "Bash", agent_id is a non-empty
-        string and permission_mode is "bypassPermissions".
+        Reads the hook payload on stdin. Prints a deny decision and logs a
+        "deny" row, or prints nothing and logs a "prompt" row.
+    needs_syntax_fix(command) -> bool
+        True for a command written in one of the forms below.
 
-Limits: the payload does not say why Claude Code is asking, so a command
-        matched by the operator's own "ask" rule is refused for subagents too.
-        The message may therefore allow only a syntax fix, since a reworded
-        command could slip past that rule.
+Classification (main session). Each form raised a prompt in a live probe on
+2.1.354:
+    - zsh-only expansions: flags `${(f)x}`, nesting `${${x}...}` and
+      `${$(cmd)...}`, subscript flags `${x[(r)y]}`, and `${x:#y}`.
+    - rm or rmdir of `$A/$b`, `$A/*`, `$A/{b,c}`, `$A/`, `*` or `dir/*/`.
+    Quoted text, comments and heredoc bodies do not count, unless the shell
+    expands them.
+    A shell payload without `permission_suggestions` came from the operator's
+    own "ask" rule in every probe, so it is never refused. An empty list came
+    from the safety check, but also from an "ask" rule on a command with
+    variables or several parts. The message therefore allows only a syntax
+    change that keeps every program, so the rewritten command still meets the
+    rule. In one probe with a looser message the agent swapped the program
+    and the operator was never asked.
+
+Limits: a subagent's command is refused even when the operator's own "ask"
+        rule matched it. Quotes are matched by a regex, not a shell parser:
+        quotes nested in a command substitution, and code held in a string
+        for another shell, can be misread. A miss leaves the prompt. A false
+        match costs one refusal of a command that would have prompted anyway.
 
 Upstream deps: Python 3 stdlib only. Soft dependency on
-               hooks/lib/enforcement_log.py, loaded only on a deny.
+               hooks/lib/enforcement_log.py. Reads CLAUDE_CODE_ENTRYPOINT.
 
 Downstream consumers: Claude Code hook runner. content/commands/ds-wrap.md
-                      D.5 signal 3(b) skips the rows, as they carry
-                      detail.agent_self_corrects.
+                      D.5 signal 3(b) skips the deny rows, as they carry
+                      detail.agent_self_corrects, and the prompt rows by
+                      their decision.
 
 Failure modes: no output and exit 0, which leaves Claude Code's own prompt in
                place, on malformed input, a missing field, any exception, or
-               the kill-switch AE_SUBAGENT_PROMPT_GUARD_DISABLE=1 (read from
-               the hook's environment, so set it before the session starts).
-               A logging failure cannot undo a printed deny. The command text
-               is never logged.
+               the kill-switch AE_SUBAGENT_PROMPT_GUARD_DISABLE=1, which turns
+               off both parts (read from the hook's environment, so set it
+               before the session starts). A logging failure cannot undo a
+               printed deny. The command text is never logged.
+               A "prompt" row means this hook let the prompt through; another
+               PermissionRequest hook may still have answered it.
 
 Performance: runs only when Claude Code is about to prompt.
 """
@@ -59,11 +84,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
 HOOK_NAME = "deny-subagent-bash-prompt"
 KILL_SWITCH = "AE_SUBAGENT_PROMPT_GUARD_DISABLE"
+SHELL_TOOLS = ("Bash", "Monitor")
 
 MESSAGE = (
     "Blocked (deny-subagent-bash-prompt): nothing ran. A safety check or the "
@@ -76,6 +103,67 @@ MESSAGE = (
     "refused again, do not try another spelling, a script or another tool: "
     "return blocked and name the command."
 )
+
+MAIN_MESSAGE = (
+    "Blocked (deny-subagent-bash-prompt): nothing ran. This command uses "
+    "zsh-only syntax, or deletes through a variable, loop or glob, which "
+    "makes Claude Code stop and ask the operator. Resend the same command "
+    "with only that syntax changed. Keep every program it runs: the operator "
+    "may have a rule about one, so do not swap it for another program, a "
+    "script or another tool. Use forms bash and zsh both read, and delete by "
+    "full literal path, only what your task names or you created. If Claude "
+    "Code asks about the plain form too, that is the operator's decision to "
+    "make."
+)
+
+_HEREDOC = re.compile(
+    r"(?<!<)<<-?[ \t]*(['\"\\]?)(\w+)['\"]?([^\n]*)\n(.*?)^[ \t]*\2[ \t]*$",
+    re.S | re.M,
+)
+_QUOTED = re.compile(
+    r"\\.|\$?'[^']*'|\"((?:\\.|[^\"\\])*)\"|(?<![^\s;|&(])#[^\n]*", re.S
+)
+_ZSH_ONLY = re.compile(r"\$\{#?(?:\(|\$[{(]|\w+(?:\[\([a-zA-Z]+\)|:#))")
+_DELETE = re.compile(
+    r"(?:^|[;&|({]|\b(?:do|then|else)\s)\s*(?:[\w./-]*/)?rm(?:dir)?(?=\s)"
+    r"([^;&|()\n]*)",
+    re.M,
+)
+_INDIRECT_PATH = re.compile(
+    r"\$(?:\w+|\{\w+\})/(?:\$[\w{]|\{|\*(?:/|$)|$)"
+    r"|\*$"
+    r"|(?:[\w.][\w./-]*/)?\*/$"
+)
+
+
+def _one_word(text: str) -> str:
+    """Quoted text the shell still expands: keep its expansions, but let none
+    of it read as a separate word or command."""
+    return re.sub(r"\\.|[\s;|&'\"]", "_", text, flags=re.S)
+
+
+def _live_text(command: str) -> str:
+    def heredoc(m):
+        body = "" if m.group(1) else _one_word(m.group(4))
+        return f"{m.group(3)}\n{body}"
+
+    def quoted(m):
+        if m.group(1) is not None:
+            return _one_word(m.group(1))
+        return " " if m.group(0) == "\\\n" else "_"
+
+    return _QUOTED.sub(quoted, _HEREDOC.sub(heredoc, command))
+
+
+def needs_syntax_fix(command: object) -> bool:
+    if not isinstance(command, str):
+        return False
+    text = _live_text(command)
+    return bool(_ZSH_ONLY.search(text)) or any(
+        _INDIRECT_PATH.match(word)
+        for args in _DELETE.findall(text)
+        for word in args.split()
+    )
 
 
 def _load_log_fire():
@@ -91,15 +179,42 @@ def _load_log_fire():
         return lambda *a, **k: None
 
 
-def _should_deny(data: object) -> bool:
-    if not isinstance(data, dict):
-        return False
-    agent_id = data.get("agent_id")
-    return (
-        data.get("tool_name") == "Bash"
-        and data.get("permission_mode") == "bypassPermissions"
-        and isinstance(agent_id, str)
-        and bool(agent_id)
+def _refusal(data: dict) -> str | None:
+    if (data.get("tool_name") not in SHELL_TOOLS
+            or data.get("permission_mode") != "bypassPermissions"):
+        return None
+    if "agent_id" in data:
+        agent_id = data["agent_id"]
+        return MESSAGE if isinstance(agent_id, str) and agent_id else None
+    if data.get("permission_suggestions") != []:
+        return None
+    tool_input = data.get("tool_input")
+    if isinstance(tool_input, dict) and needs_syntax_fix(tool_input.get("command")):
+        return MAIN_MESSAGE
+    return None
+
+
+def _log_prompt(data: dict) -> None:
+    # `claude -p` fires this event too, but has no operator to ask.
+    if os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli":
+        return
+    tool, mode = data.get("tool_name"), data.get("permission_mode")
+    if not isinstance(tool, str) or not tool:
+        return
+    if "permission_suggestions" not in data:
+        suggestions = "absent"
+    else:
+        suggestions = "offered" if data["permission_suggestions"] else "empty"
+    reason = "not stated by Claude Code"
+    if tool in SHELL_TOOLS and mode == "bypassPermissions":
+        reason = {
+            "absent": "operator ask rule",
+            "empty": "Claude Code safety check or operator ask rule",
+        }.get(suggestions, reason)
+    _load_log_fire()(
+        data, HOOK_NAME, "prompt", reason,
+        detail={"tool": tool[:200], "permission_mode": str(mode)[:40],
+                "permission_suggestions": suggestions},
     )
 
 
@@ -108,17 +223,21 @@ def main() -> None:
         return
     try:
         data = json.load(sys.stdin)
-        if not _should_deny(data):
+        if not isinstance(data, dict):
+            return
+        message = _refusal(data)
+        if message is None:
+            _log_prompt(data)
             return
         print(json.dumps({
             "hookSpecificOutput": {
                 "hookEventName": "PermissionRequest",
-                "decision": {"behavior": "deny", "message": MESSAGE},
+                "decision": {"behavior": "deny", "message": message},
             }
         }))
         sys.stdout.flush()
         _load_log_fire()(
-            data, HOOK_NAME, "deny", MESSAGE,
+            data, HOOK_NAME, "deny", message,
             detail={"agent_self_corrects": True},
         )
     except Exception:

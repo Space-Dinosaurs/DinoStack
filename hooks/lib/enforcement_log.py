@@ -107,7 +107,9 @@ Downstream consumers: all sixteen enforce-*.py PreToolUse/Stop hooks that
                        enforce-worktree-read.py, and enforce-worktree-write.py.
                        The one-shot post-compaction deny is also logged,
                        action-only, by compact-skill-reload.py, as is every
-                       deny by deny-subagent-bash-prompt.py.
+                       deny by deny-subagent-bash-prompt.py, which also logs
+                       a "prompt" row for each permission prompt it leaves
+                       to the operator.
                        enforce-turn-shape.py and enforce-no-abdication.py
                        are the two Stop-event consumers; the other fourteen are
                        PreToolUse.

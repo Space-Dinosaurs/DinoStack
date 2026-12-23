@@ -1533,9 +1533,10 @@ upsert_hook(
     "PreToolUse(Bash) guarded-rm guard hook",
 )
 
-# ---- PermissionRequest subagent-prompt guard (Bash matcher) ----
-# In bypass mode, refuses a subagent's Bash command that Claude Code is about
-# to ask the operator about. Kill-switch: AE_SUBAGENT_PROMPT_GUARD_DISABLE=1.
+# ---- PermissionRequest prompt guard and prompt log (all tools) ----
+# In bypass mode, refuses a shell command the agent can fix by itself, and
+# logs each prompt left for the operator. The event fires only when Claude
+# Code is about to ask. Kill-switch: AE_SUBAGENT_PROMPT_GUARD_DISABLE=1.
 DENY_SUBAGENT_PROMPT_CMD = (
     f"test -f {hooks_root}/hooks/deny-subagent-bash-prompt.py && "
     f"python3 {hooks_root}/hooks/deny-subagent-bash-prompt.py || exit 0"
@@ -1543,23 +1544,37 @@ DENY_SUBAGENT_PROMPT_CMD = (
 
 perm_list = hooks.setdefault("PermissionRequest", [])
 
-perm_bash_block = None
+# Earlier installs registered it under "Bash"; a second entry would log each
+# prompt twice.
+for block in list(perm_list):
+    if block.get("matcher") == "*":
+        continue
+    handlers = block.get("hooks", [])
+    kept = [h for h in handlers
+            if "hooks/deny-subagent-bash-prompt.py" not in h.get("command", "")]
+    if len(kept) != len(handlers):
+        if kept:
+            block["hooks"] = kept
+        else:
+            perm_list.remove(block)
+
+perm_star_block = None
 for block in perm_list:
-    if block.get("matcher") == "Bash":
-        perm_bash_block = block
+    if block.get("matcher") == "*":
+        perm_star_block = block
         break
 
-if perm_bash_block is None:
-    perm_bash_block = {"matcher": "Bash", "hooks": []}
-    perm_list.append(perm_bash_block)
+if perm_star_block is None:
+    perm_star_block = {"matcher": "*", "hooks": []}
+    perm_list.append(perm_star_block)
 
-perm_bash_block.setdefault("hooks", [])
+perm_star_block.setdefault("hooks", [])
 
 upsert_hook(
-    perm_bash_block["hooks"],
+    perm_star_block["hooks"],
     "deny-subagent-bash-prompt.py",
     {"type": "command", "command": DENY_SUBAGENT_PROMPT_CMD, "timeout": 5},
-    "PermissionRequest(Bash) subagent-prompt guard hook",
+    "PermissionRequest(*) prompt guard and log hook",
 )
 
 # ---- PostToolUse capture-nudge hook -----------------------------------------
