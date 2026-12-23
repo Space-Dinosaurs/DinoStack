@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from test_worker_reservation import REPO, ROLE, World
+from test_worker_reservation import REPO, ROLE, World, overlong_link
 
 GUARD = REPO / "hooks/worker-guard.py"
 
@@ -156,13 +156,14 @@ def test_symlink_chains_cannot_outlast_the_check(world):
     world.reserve()
     links = world.a / "e"
     (links / "d").mkdir(parents=True)
-    for i in range(300):
+    for i in range(40):
         (links / f"l{i}").symlink_to("d/../" * 180 + f"l{i + 1}")
     slow = ["./" * i + "e/l0" for i in range(1500)]
     start = time.monotonic()
     assert "cannot be checked" in world.guard("write", agent="e", worker=False, session=None,
                                               targets=[*slow, str(world.checkout / "x")])
     assert time.monotonic() - start < 14
+    assert "cannot be checked" in world.other(overlong_link(world.a / "long", world.checkout) / "x")
 
 
 def test_empty_input_gives_no_verdict_and_no_traceback(world):

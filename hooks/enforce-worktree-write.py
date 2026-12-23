@@ -66,7 +66,8 @@ Purpose: PreToolUse hook that detects a worktree-isolated subagent writing a
          for every caller. A `cross-repo-engineer` may write only in the
          checkout its live reservation names, and is refused when the
          library or store fails. Nobody else may write in a reserved
-         checkout. An allow for that worker is final.
+         checkout. An allow for that worker is final. While a reservation
+         exists, a path that cannot be resolved is refused for everyone.
 
          Accepted limitations (intentional, not oversights):
          - Only fires on Write/Edit/MultiEdit. Bash (e.g. a redirect or
@@ -108,7 +109,8 @@ Downstream consumers: Claude Code hook runner (PreToolUse event for Write,
 Failure modes: FAIL-OPEN IS THE WHOLE POINT. Every failure mode below
                resolves to sys.exit(0) with no deny output, except that a
                `cross-repo-engineer` is denied whenever its reservation
-               check cannot complete:
+               check cannot complete, and every caller while a reservation
+               exists and the path cannot be resolved:
     - Kill-switch (AE_WORKTREE_WRITE_GUARD_DISABLE=1): fail-open
       immediately, before reading stdin.
     - Malformed/empty stdin, JSON that is not an object: fail-open.
@@ -367,9 +369,14 @@ def _check_reservations(data: dict) -> None:
         target = os.path.join(data.get("cwd") or "", os.path.expanduser(name.strip()))
         # A tool may collapse ".." before following links, so check both readings.
         targets = [target, os.path.normpath(target)]
-        if not reservations.reserved_by_other(caller, targets):
-            return
         reason = "This checkout is reserved for another worker."
+        try:
+            if not reservations.reserved_by_other(caller, targets):
+                return
+        except reservations.Refused:
+            return
+        except Exception:
+            reason = reservations.UNCHECKABLE + "."
         if caller.agent:
             reason += " Report to the conductor."
         else:

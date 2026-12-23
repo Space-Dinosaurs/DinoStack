@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import pytest
-from test_worker_reservation import REPO, ROLE, SPELLINGS, World, git
+from test_worker_reservation import REPO, ROLE, SPELLINGS, World, git, hide_reservation, overlong_link
 
 CHAT = "01a29f4b-0000-7943-998d-000000000001"
 CHILD = "01a29f4e-0000-7172-b9f5-000000000002"
@@ -308,6 +308,74 @@ def test_locked_store_is_decided_inside_the_hook_limit(linked):
             start = time.monotonic()
             assert bool(world.patch(world.checkout / "x", child)) is refused
             assert time.monotonic() - start < 5  # SQLite's own default wait
+
+
+def add(names):
+    return "\n".join(f"*** Add File: {name}\n+x" for name in names)
+
+
+def test_slow_paths_cannot_outlast_the_hook(world):
+    """Codex applies the patch when it has to kill the hook."""
+    links = world.off / "e"
+    (links / "d").mkdir(parents=True)
+    for i in range(40):
+        (links / f"l{i}").symlink_to("d/../" * 180 + f"l{i + 1}")
+    slow = add([*(f"e/l0/n{i}" for i in range(1500)), world.checkout / "x"])
+    assert world.patch(None, None, body=slow, cwd=str(world.off)) == ""
+    reservation = world.reserve()
+    assert world.codex_launch(reservation) == "" and world.codex_link(reservation) == ""
+    deep = world.checkout / ("d/" * ((990 - len(str(world.checkout))) // 2))
+    deep.mkdir(parents=True)
+    world.limit_hooks(3)
+    for patch in (lambda: world.patch(None, None, body=slow, cwd=str(world.off)),
+                  lambda: world.patch(None, "other", "engineer", slow, cwd=str(world.off)),
+                  lambda: world.shell_patch(None, cwd=deep, body=add(range(1000)))):
+        start = time.monotonic()
+        assert "took too long" in patch()
+        assert time.monotonic() - start < 8
+
+
+@pytest.mark.parametrize("python", ("python3", "/usr/bin/python3"))
+def test_paths_that_cannot_be_resolved_are_refused_while_a_worktree_is_reserved(world, python):
+    """Python 3.12 and older cannot resolve a long chain of links, and realpath hides most errors."""
+    tools = world.home / "tools"
+    tools.mkdir()
+    (tools / "python3").symlink_to(shutil.which(python) or pytest.skip(f"no {python}"))
+    chain = world.off / "c"
+    chain.mkdir()
+    for i in range(1200):
+        (chain / f"l{i}").symlink_to(f"l{i + 1}")
+    (chain / "l1200").mkdir()
+    bodies = (add(["c/l0/../ok", world.checkout / "x"]), add([overlong_link(world.off / "long", world.checkout) / "x"]),
+              add(["/.vol/1/2/x"]), add([".\t./x"]))
+
+    def patch(body, child):
+        return world.patch(None, child, "engineer", body, cwd=str(world.off), env=dict(PATH=f"{tools}:{world.env['PATH']}"))
+
+    assert [patch(body, None) for body in bodies] == [""] * 4
+    world.reserve()
+    for body in bodies:
+        for child in (None, "other"):
+            assert "cannot be checked" in patch(body, child), body[:80]
+    assert patch(add(["ok"]), None) == ""
+
+
+def test_a_reservation_changes_no_ordinary_patch(world):
+    world.reserve()
+    world.reserve(checkout=world.sibling)
+    hidden = hide_reservation(world)
+    (world.sibling / "out").symlink_to(world.off / "AGENTS.md")
+    (world.off / " led").symlink_to(world.sibling)
+    head = "*** Update File: doc.md\n@@\n"
+    try:
+        for body in (f"{head} # T\n\n ***\n \n-a\n+b", f"{head}  *** Update File: x\n-***\n+---\n*** End of File",
+                     f"{head}-a\n+b".replace("\n", "\r\n"), "*** Add File: how.md\n+*** Begin Patch\n+*** Add File: y"):
+            assert world.patch(None, None, body=body, cwd=str(world.off)) == "", body
+        for body in (f"*** Add File: a\n+x\n  *** Add File: {world.sibling}/x\n+x", f"*** Delete File: {world.sibling}/out",
+                     "*** Add File:  led/x\n+x"):
+            assert "reserved for another worker" in world.patch(None, None, body=body, cwd=str(world.off)), body
+    finally:
+        hidden.chmod(0o700)
 
 
 def test_opted_out_project_keeps_todays_patches(world):

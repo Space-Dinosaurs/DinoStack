@@ -30,9 +30,7 @@ import json
 import os
 import re
 import sys
-import threading
 import time
-from contextlib import contextmanager
 from pathlib import Path
 
 DEADLINE = time.monotonic() + 15
@@ -72,37 +70,21 @@ def refuse(reason, hint=""):
     return dict(allow=False, reason=reason + ". Report to the conductor.", conductor_reason=f"{reason}.{hint}")
 
 
-UNCHECKABLE = refuse("A file path in this call cannot be checked while a worktree is reserved")
-
-
-@contextmanager
-def path_limit():
-    """Refuse the call if its paths take too long to check, because the adapter allows it once it kills this process.
-
-    A thread also covers a file call that blocks, where a signal handler would never run."""
-    def expire():
-        os.write(1, (json.dumps(UNCHECKABLE) + "\n").encode())
-        os._exit(0)
-
-    timer = threading.Timer(min(8, DEADLINE + 1 - time.monotonic()), expire)
-    timer.daemon = True
-    timer.start()
-    try:
-        yield
-    finally:
-        timer.cancel()
-
-
 def check_other(event):
     shared = load()
+
+    def refuse_slow_paths():
+        os.write(1, (json.dumps(refuse(shared.UNCHECKABLE)) + "\n").encode())
+        os._exit(0)
+
     caller = shared.guard_caller(event["harness"], event)
     try:
         shared.worker_checkout(caller)
     except (shared.Unknown, shared.Unreadable):
         pass
-    except shared.Refused as exc:
+    except Exception as exc:
         return refuse(f"This session holds a worker reservation, so its file writes are refused: {exc}")
-    with path_limit():
+    with shared.time_limit(refuse_slow_paths, 8):
         return check_paths(shared, caller, event)
 
 
@@ -119,7 +101,7 @@ def check_paths(shared, caller, event):
     except shared.Refused:
         return dict(allow=True)
     except Exception:
-        return UNCHECKABLE
+        return refuse(shared.UNCHECKABLE)
     try:
         hint = "\n" + shared.conductor_hint(paths)
     except Exception:
