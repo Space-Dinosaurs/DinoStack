@@ -65,6 +65,7 @@ Manual `/ds-wrap` is synchronous: there is no in-session auto-enrichment protoco
    - **CLAUDE.md split** — the pre-AGENTS.md migration requires the user to review and accept the three-way split (AGENTS.md / residual CLAUDE.md / MEMORY.md). /ds-wrap cannot perform this silently; it points at `/ds-init-project`.
    - Linear workspace slug or QA assignee UUID not yet set when `## Linear` is present.
    - Jira `JIRA_BASE_URL`, `TICKET_PREFIX`, or transition name not yet set when `## Tracker` is present.
+   - Fibery `FIBERY_WORKSPACE` or `FIBERY_DATABASES` not yet set when `## Tracker` declares `TRACKER: fibery`.
    - Release command / rollback procedure confirmation when `.agentic/deploy.md` has TODO placeholders.
    - Choice among multiple detected web UIs for `.agentic/qa.md` in a multi-track project.
 
@@ -757,6 +758,8 @@ Also resolve `TRACKER_TRANSITIONS_MODE` (same `.agentic/tracker.yml` `transition
 2. One bounded `git log` call on `BASE_BRANCH` to catch keys in commits whose recorded message differs from what the conductor typed (e.g. a squash-merge commit rewritten by the merge tool): `git log <BASE_BRANCH> -E --grep="<TICKET_PREFIX>-[0-9]+" --oneline -20` - capped at the last 20 commits, one call.
 3. If the session worked on a not-yet-merged feature/fix/chore branch, also scan that branch's own commits: `git log <BASE_BRANCH>..<branch> --oneline` - naturally bounded to the session's own branch work.
 4. Union and dedupe the resulting keys. If none found, skip the rest of Part F silently.
+
+**Fibery.** `TICKET_PREFIX` is not read for Fibery; the Gate above resolves `FIBERY_WORKSPACE` and `FIBERY_DATABASES` in its place. When `TRACKER == fibery`, steps 1 and 2 use each prefix configured in `FIBERY_DATABASES` in place of `<TICKET_PREFIX>`, matched case-sensitively (`content/references/tracker-fibery.md` §Ids): step 1 collects `<Prefix>-<n>` tokens for every configured prefix, and step 2 stays one call, with the prefixes joined as an alternation in place of `<TICKET_PREFIX>` (e.g. `-E --grep="(Task|Bug)-[0-9]+"`). Each detected key is a canonical Fibery TICKET_ID.
 
 **Reconcile each detected key.** For each detected ticket key, run the `/ds-ticket-status-sync` single-ticket "Resolution algorithm (single ticket)" (`content/commands/ds-ticket-status-sync.md`) - do NOT duplicate that algorithm here. On a warranted transition, fire the Tracker Writeback Helper (`content/references/tracker-writeback.md` `## Tracker Writeback Helper`) with `forward_only_guard: true`, `tracker_state_values` (the 6 values resolved in the Gate above), `diagnostic_enabled`, `linear_team_key` (Linear only), `pipeline_order` (`$TRACKER_PIPELINE_ORDER` resolved in the Gate above), and `transitions_mode` (`$TRACKER_TRANSITIONS_MODE` resolved in the Gate above), exactly as `/ds-ticket-status-sync` does. **Gate the comment on the Writeback Helper's return payload having `transitioned: true`.** If the forward-only guard skipped the transition, the transition failed, or `status == "skipped_unconfigured_state"`, do NOT post a comment (a repeatedly non-transitioning attempt would otherwise re-post the same comment on every `/ds-wrap` run). Regardless of comment outcome, print one operator-visible line per transition attempt so failures stay visible:
 

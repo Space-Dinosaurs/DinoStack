@@ -153,7 +153,7 @@ Unset by default. Set to `1` to disable the named guard for a session.
 | `AE_SKEPTIC_NEUTRALITY_GUARD_DISABLE=1` | guard active | Skeptic-brief neutrality hook - enforces two bounded surfaces only, not the full neutrality rule, which is now the general recipient-neutral rule at `content/references/subagent-protocol.md` §11 "Spawn-brief provenance" (`hooks/enforce-skeptic-neutrality.py`) |
 | `AE_SUBAGENT_PROMPT_GUARD_DISABLE=1` | guard and log active | Permission-prompt guard (`hooks/deny-subagent-bash-prompt.py`). In `bypassPermissions` mode it refuses a subagent's shell command that Claude Code would ask you about, and a main-session one that only needs a syntax fix. It also logs each prompt that does reach you. The switch turns off both. Set it before the session starts |
 | `AE_TEAM_ROUTING_DISABLE=1` | guard active | Cross-harness team-routing branch of the background-spawn guard (`hooks/enforce-background-spawn.py`) |
-| `AE_TICKET_BATCH_GUARD_DISABLE=1` | guard active | Ticket-batching guard denying agent-initiated tracker-ticket creation without an operator grant (`hooks/enforce-ticket-batching.py`) |
+| `AE_TICKET_BATCH_GUARD_DISABLE=1` | guard active | Ticket-batching guard denying agent-initiated tracker-ticket creation without an operator grant (`hooks/enforce-ticket-batching.py`) (Jira and Linear create tools and Bash bypasses; Fibery creates are not hooked) |
 | `AE_TIER_GUARD_DISABLE=1` | guard active | Tier-enforcement hook (prevents sub-Tier-3 downgrades on mandated Tier-3 spawns; accepts `opus` or `fable`, DS-226) |
 | `AE_TURN_SHAPE_GUARD_DISABLE=1` | guard active | Turn-shape guard - all three of the hook's checks as of DS-ANSWERFIRST: the blocking structural check (`_execution_prose_flag`, including its `SLOT_LINE_MAX_COUNT` slot-line count and duplicate-label bound), the blocking zero-warrant status-only check (`_status_only_flag`, restored by DS-ANSWERFIRST), and the advisory operator-decisions per-item check (`_decision_item_sprawl_flag`). There is no per-check kill switch (only relevant when `turn_shape_guard_enabled: true`) |
 | `AE_WORKTREE_ISOLATION_GUARD_DISABLE=1` | guard active | Worktree-isolation-spawn enforcement hook (`hooks/enforce-worktree-isolation-spawn.py`), including the launch check for a worker in another repository. While set, `ds-worker prepare` refuses on Claude Code |
@@ -299,10 +299,13 @@ Project-local, gitignored, pure data (never executes). Merged field-by-field, ov
 
 | Key | Required | Maps to | Notes |
 |---|---|---|---|
-| `tracker` | always, except for `transitions` alone | `TRACKER` | `jira` \| `linear`; any other value (including absent) makes every OTHER key unusable - `transitions` is the sole exception, see its own row |
-| `prefix` | when sole source | `TICKET_PREFIX` | |
+| `tracker` | always, except for `transitions` alone | `TRACKER` | `jira` \| `linear` \| `fibery`; any other value (including absent) makes every OTHER key unusable - `transitions` is the sole exception, see its own row |
+| `prefix` | when sole source + jira or linear | `TICKET_PREFIX` | silently ignored for fibery |
 | `base_url` | when sole source + jira | `JIRA_BASE_URL` | |
-| `workspace` | when sole source + linear | `LINEAR_WORKSPACE` | |
+| `workspace` | when sole source + linear or fibery | `LINEAR_WORKSPACE` / `FIBERY_WORKSPACE` | per tracker; for fibery, the workspace subdomain slug (a full URL or a `.fibery.io` host is reduced to the lowercase slug) |
+| `databases` | when sole source + fibery | `FIBERY_DATABASES` | fibery only; comma-separated `[Prefix=]Space/Database` (prefix defaults to the text after the last `/`) |
+| `view` | no | `FIBERY_VIEW` | fibery only |
+| `create_fields` | no | `FIBERY_CREATE_FIELDS` | fibery only; comma-separated `Field=<entity-uuid>` |
 | `qa_assignee` | no | `JIRA_QA_ASSIGNEE_ACCOUNT_ID` / `LINEAR_QA_ASSIGNEE_ID` | |
 | `jira_qa_transition` | no | `JIRA_QA_TRANSITION` | jira only |
 | `state_in_progress` / `state_in_review` / `state_qa` / `state_dev_complete` / `state_blocked` / `state_done` | no | `TRACKER_STATE_*` | defaults match the live step-4 chain, except `state_dev_complete`, which defaults to the RESOLVED `state_done` value rather than a literal; `state_dev_complete` is the automatic merge target, `state_done` is terminal and never written automatically |
@@ -312,6 +315,8 @@ Project-local, gitignored, pure data (never executes). Merged field-by-field, ov
 Any key matching a credential-shaped pattern (`token`, `secret`, `password`, `api_key`, `credential`, `cookie`, `bearer`, `pat`) rejects the **entire file** - this is not a secret scanner, only a key-name guard; a short token pasted under an allowlisted key is still accepted.
 
 Commands: `ds-tracker init --tracker {jira,linear} --prefix P [--base-url U] [--workspace W]`, `ds-tracker show [--scope project|effective]`, `ds-tracker set <key> <value>`, `ds-tracker resolve [--json]`, `ds-tracker path`.
+
+Fibery init is separate: `ds-tracker init --tracker fibery --workspace W --databases D [--view V] [--create-fields F] [--force] [--force-unignored]`. The full `--tracker fibery` (or `--tracker=fibery`) spelling is required, and its help is `ds-tracker init --tracker fibery -h`; `ds-tracker init -h` does not list Fibery.
 
 `ds-tracker init`/`set` refuse to write at a path git would track: an unignored path (fix: add a `.gitignore` line), an already-tracked path (fix: `git rm --cached`, since a `.gitignore` line alone does not untrack an indexed file), or an indeterminate ignore state (fails closed). `--force-unignored` downgrades any of the three refusals to a warning and proceeds. Note: `git check-ignore` also honors `~/.gitignore_global` (`core.excludesFile`) and `.git/info/exclude`, so the guard can pass for one operator on a machine-local exclude while refusing a teammate in the same repo - harmless (git still will not track it for that operator), but worth knowing before filing a support question.
 

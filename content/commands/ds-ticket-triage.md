@@ -25,7 +25,10 @@ Upstream deps: content/commands/ds-implement-ticket.md Phase 0 (input normalizer
                .agentic/tracker.yml local overlay (TRACKER resolution chain,
                same as implement-ticket Setup); Jira MCP
                (mcp__mcp-atlassian__jira_get_issue / jira_search); Linear MCP
-               (mcp__linear__get_issue); content/references/trigger-catalog.md
+               (mcp__linear__get_issue); Fibery connector
+               (mcp__claude_ai_Fibery__*, per content/references/
+               tracker-fibery.md §Fetch and §Sweep and triage queries);
+               content/references/trigger-catalog.md
                (yolo-guard, §d); .agentic/ticket-ledger.jsonl (local,
                gitignored, tracker-independent read - see content/references/
                ticket-rework.md for schema and algorithm); gh CLI (pr list
@@ -103,7 +106,7 @@ Strategic triage for a set of tickets. Produces a lane-distributed game plan wit
 
 Run the activation preflight (see `METHODOLOGY.md`). If inactive, no-op and exit.
 
-Resolve `TRACKER`, `TICKET_PREFIX`, and `JIRA_BASE_URL` using the SAME resolution chain as `/ds-implement-ticket` Setup (AGENTS.md `## Tracker` / `## Linear` sections, plus the `.agentic/tracker.yml` local overlay). Cache results in-context for the session; do not re-resolve mid-command. When `_source` is `overlay` or `merged`, print a `Tracker config source:` line.
+Resolve `TRACKER`, `TICKET_PREFIX`, and `JIRA_BASE_URL` using the SAME resolution chain as `/ds-implement-ticket` Setup (AGENTS.md `## Tracker` / `## Linear` sections, plus the `.agentic/tracker.yml` local overlay). For Fibery, resolve `FIBERY_WORKSPACE`, `FIBERY_DATABASES`, and `FIBERY_VIEW` instead of `TICKET_PREFIX` and `JIRA_BASE_URL` (`content/references/tracker-fibery.md` §Config). Cache results in-context for the session; do not re-resolve mid-command. When `_source` is `overlay` or `merged`, print a `Tracker config source:` line.
 
 Resolve `REWORK_DETECTION` the SAME way as `/ds-implement-ticket` Setup: read `.agentic/config.json` key `rework_detection` (boolean, default `true`; absent key resolves to `true`). This governs the per-entry ledger read below - see `content/references/ticket-rework.md`.
 
@@ -116,6 +119,7 @@ When `/ds-ticket-triage` is invoked with no input, resolve the operator's open a
 - **`TRACKER == none`:** print "No tracker configured - an explicit ticket list or URL is required when no tracker is connected." and exit.
 - **Jira:** query `project = <TICKET_PREFIX> AND assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC` in the configured project using `mcp__mcp-atlassian__jira_search`, where `<TICKET_PREFIX>` is the project key resolved by the Preflight. Use the same pagination cap (50 results) as Phase 0's JQL resolver. Collect entries as `{ticket_id, source: "assigned"}`.
 - **Linear:** query issues where `assignee: me`, team = the resolved team (from `Team`/`TICKET_PREFIX` in the tracker resolution), and state type not in `(completed, canceled)` using `mcp__linear__list_issues`. Collect entries as `{ticket_id, source: "assigned"}`.
+- **Fibery:** query every database in `FIBERY_DATABASES` (narrowed to `FIBERY_VIEW` when set) for entities assigned to the current user whose workflow state is not Finished-type, using the query in `content/references/tracker-fibery.md` §Sweep and triage queries. Use the same pagination cap (50 results) as Phase 0's JQL resolver. Collect entries as `{ticket_id, source: "assigned"}`, where `ticket_id` is the canonical `<Prefix>-<fibery/public-id>` (§Ids).
 - **0 results:** print "No open tickets assigned to you." and exit.
 - **1 result:** fall through to the single-ticket degenerate path (print "Single ticket: run /ds-implement-ticket <id> directly." and exit).
 - **>=2 results:** proceed into Ticket-rework detection, In-flight code detection, and Phase 1+ exactly as for an explicit list input. Print the resolved ticket IDs (one per line) before proceeding so the operator can confirm the scope.
@@ -203,6 +207,7 @@ All combinations of (`entry.IN_PROGRESS_TRACKER`, `entry.IN_FLIGHT`, `entry.IS_R
 Conductor-direct (no subagent). For each entry in `normalized_input.entries[]`, fetch:
 - **Jira:** `mcp__mcp-atlassian__jira_get_issue` - capture `priority`, `status`, `story_points` (or `timeestimate`), `labels`, `components`, `assignee`, and `issuelinks` (blocks / is-blocked-by / relates-to).
 - **Linear:** `mcp__linear__get_issue` - capture `priority`, `state`, `estimate`, `labels`, `assignee`, and relations (blocks / blocked-by / related).
+- **Fibery:** fetch the entity as `content/references/tracker-fibery.md` §Fetch describes - capture its workflow state name and type, `assignee`, and any priority, estimate, label, and relation fields its database has. Its state type gives terminal and in-progress detection below (Finished = terminal, Started = in progress; §States).
 
 The captured estimate (`story_points` / `timeestimate` / Linear `estimate`) populates the display-only "Est" column in the Phase 4a per-ticket summary table; no distribution rule consumes it, and estimate-aware lane sizing is a deferred default. Only `story_points` and Linear `estimate` trigger the story-size preflight below - `timeestimate` is Jira's time-tracking field (denominated in seconds), display-only, and is never compared against the preflight threshold.
 

@@ -200,7 +200,7 @@ re-runnable via `/ds-init-project`. They are intentionally not asked here to kee
 
 **Web UI** — scan `package.json` deps and scripts. Match in order: `next` dep + `dev` script → Next.js (default port 3000); `@remix-run/react` or `@remix-run/node` → Remix (port 3000); `react-scripts` → CRA (port 3000); `vite` dep + `dev` script (check `vite.config.ts`/`vite.config.js` for `server.port`; default 5173) → Vite; `@vue/cli-service` → Vue CLI (port 8080); `svelte` + `vite` → SvelteKit (port 5173); `astro` → Astro (port 4321). Package manager: prefer `pnpm` if `pnpm-lock.yaml` exists, `yarn` if `yarn.lock`, `bun` if `bun.lock`/`bun.lockb`, else `npm`. No match = no signal (omit). Compose dev command as `[package-manager] run dev` (or `[pm] dev` for bun).
 
-**Tracker** — check in order: (1) if `## Tracker` or `## Linear` already exists in `AGENTS.md` → tracker is already configured, stop tracker detection, annotate as "(already configured)"; (2) check `~/.claude.json` `mcpServers` for keys `linear` or `mcp-atlassian`; (3) scan `git log --oneline -50` for ticket patterns `[A-Z][A-Z0-9]{1,9}-\d+` — if a prefix appears 3+ times, flag as a signal; (4) check for `.linear/` directory. Signals: Linear MCP entry or `.linear/` dir = Linear signal; `mcp-atlassian` entry = Jira signal; commit patterns alone = low confidence. No signals = no prompt (leave tracker unconfigured).
+**Tracker** - check in order: (1) if `## Tracker` or `## Linear` already exists in `AGENTS.md` → tracker is already configured, stop tracker detection, annotate as "(already configured)"; (2) check `~/.claude.json` `mcpServers` for keys `linear` or `mcp-atlassian`; (3) scan `git log --oneline -50` for ticket patterns `[A-Z][A-Z0-9]{1,9}-\d+` - if a prefix appears 3+ times, flag as a signal; (4) check for `.linear/` directory; (5) check the loaded and deferred tool lists for a tool name starting `mcp__claude_ai_Fibery__`. Signals: Linear MCP entry or `.linear/` dir = Linear signal; `mcp-atlassian` entry = Jira signal; a tool name starting `mcp__claude_ai_Fibery__` = Fibery signal, and nothing else is a Fibery signal; commit patterns alone = low confidence. No signals = no prompt (leave tracker unconfigured).
 
 **GitHub CLI** — run `which gh`. If present, treat as a high-confidence signal and include the `gh` line in `## Tools` automatically. If absent, omit.
 
@@ -262,7 +262,7 @@ With the structured-question tool, print the block without its final `Reply acce
 
 **Negative answers are sticky.** Whenever the user declines a feature in Step 1 - any "no X" / "skip X" override above, or any `n` / `no` / `neither` / `none` / `skip` answer (or the default option, or an empty reply) to a y/N prompt below - record this as an explicit decline for that feature in the in-memory state. A declined feature must suppress ALL downstream prompts and actions about that feature in Steps 2a, 6, 6a, 7, 10, 11, and the final summary reminders in Step 12. Never re-prompt for something the user already declined. The only permissible follow-up after a decline is a single contradiction-resolution prompt when existing on-disk state conflicts with the decline (see Step 2a, Legacy `## Linear` migration).
 
-Declinable features enumerated (each must be honored in every downstream step): project name (not declinable - required), description, tracks, database CLI, web UI, `gh`, tracker (Linear / Jira / neither), release, benchmarks, dep audit, **auto-memory pin** (new - declined via "no auto-memory" / "skip auto-memory pin"; suppresses Step 2a item 9, Step 7's `autoMemoryDirectory` write, and Step 12 reminder 12), **worktree hooks** (declined via "no worktree hooks"; suppresses Step 5a, Step 2a item 13, and the Step 3 workspace Conventions bullet).
+Declinable features enumerated (each must be honored in every downstream step): project name (not declinable - required), description, tracks, database CLI, web UI, `gh`, tracker (Linear / Jira / Fibery / neither), release, benchmarks, dep audit, **auto-memory pin** (new - declined via "no auto-memory" / "skip auto-memory pin"; suppresses Step 2a item 9, Step 7's `autoMemoryDirectory` write, and Step 12 reminder 12), **worktree hooks** (declined via "no worktree hooks"; suppresses Step 5a, Step 2a item 13, and the Step 3 workspace Conventions bullet).
 
 When adding a new declinable feature to Step 1, extend the override grammar above AND wire the decline signal through every downstream step that prompts about or acts on that feature.
 
@@ -273,6 +273,8 @@ Corrections patch in-memory state; they do not re-run discovery. After correctio
 **If tracker signals were found** but tracker is not already configured, prompt before the confirmation block ends. Accept numeric shortcuts in addition to named answers so the user can answer any tracker prompt with a digit.
 
 With the structured-question tool, ask each prompt below with its default first: single-tracker prompts "No (Recommended)" / "Yes"; the both-detected prompt "Neither (Recommended)" / "Linear" / "Jira". Without it, ask the user to reply with one of the listed answers.
+
+When no Fibery signal was found, use the three prompts below. When a Fibery signal was found, use the Fibery prompts after them instead.
 
 - **Linear only** → "Set up Linear tracker? Reply y or n."
   - Accept as **yes**: `y`, `yes`, `1`, the "Yes" option
@@ -296,7 +298,32 @@ With the structured-question tool, ask each prompt below with its default first:
   - **Jira**: `2`, `jira`
   - **Neither / skip**: `3`, `neither`, `none`, `skip`, `n`, `no`, the "Neither" option, an empty reply
 
-Wait for tracker confirmation before proceeding. A "no" / "neither" / "skip" / empty answer to any of the above prompts records tracker = **declined** in the in-memory state (per the "Negative answers are sticky" principle). Declined tracker suppresses Step 2a Linear migration prompts, Step 11 tracker setup, and the Step 12 Linear QA assignee reminder.
+Fibery prompts:
+
+- **Fibery only** → "Set up Fibery tracker? Reply y or n." It is a single-tracker prompt, so the structured-question form is "No (Recommended)" / "Yes".
+  - Accept as **yes**: `y`, `yes`, `1`, the "Yes" option
+  - Accept as **no**: `n`, `no`, `2`, the "No" option, an empty reply
+- **Two or more trackers detected, including Fibery** → present a numbered list of the detected trackers only, in the order Linear, Jira, Fibery, then a final None entry:
+
+  ```
+  I detected signals for [detected trackers]. Which tracker does this project use?
+    1. [first detected tracker]
+    2. [second detected tracker]
+    ...
+    N. None (skip tracker setup)
+
+  Answer with a number, name, or "none" / "skip".
+  ```
+
+  With the structured-question tool, ask it with "None (Recommended)" first, then each detected tracker in the same order.
+
+  Accept:
+  - **Each detected tracker**: its number as shown in this list, or its name (`linear`, `jira`, `fibery`)
+  - **None**: the None entry's number, `none`, `neither`, `skip`, `n`, `no`, the "None" option, an empty reply
+
+  Read a digit against this list's own numbering only. The digit declines of the prompts above (`2` on a single-tracker prompt, `3` on the both-detected prompt) do not apply here, so choosing Fibery by its number confirms tracker = Fibery and reaches Step 11.
+
+Wait for tracker confirmation before proceeding. A "no" / "neither" / "none" / "skip" / empty answer to any of the above prompts records tracker = **declined** in the in-memory state (per the "Negative answers are sticky" principle). Declined tracker suppresses Step 2a Linear migration prompts, Step 11 tracker setup, and the Step 12 Linear QA assignee reminder.
 
 **Required fields** — project name is required. If it was not discovered and the user does not provide it in the override step, ask once more: "A project name is required. What should I call this project?" If still not provided, stop and ask the user to re-run `/ds-init-project` with a name ready.
 
@@ -427,9 +454,10 @@ This step runs only when Step 2 detects an existing configured `AGENTS.md` (upda
      - Prompt only for values that could not be derived: "What is your Linear workspace slug?" and/or "What is the Linear QA assignee UUID? (optional - reply `skip` to leave it unset)". `skip` or an empty reply leaves it unset.
      - Rewrite `## Linear` in place using the new canonical shape (see Step 11a for shape). Preserve `Projects:` if present. Preserve the old `Default assignee:` name as a comment line if it existed and differs from any new UUID.
 
-2. **Tracker mutual exclusion** — Linear and Jira are mutually exclusive:
+2. **Tracker mutual exclusion** - Linear, Jira, and Fibery are mutually exclusive:
    - If user confirmed Jira during Step 1 and `## Linear` exists: plan to remove `## Linear` and write `## Tracker` (Jira shape).
-   - If user confirmed Linear and `## Tracker` (Jira) exists: plan to remove `## Tracker` and write `## Linear` (Linear shape).
+   - If user confirmed Linear and `## Tracker` (Jira or Fibery) exists: plan to remove `## Tracker` and write `## Linear` (Linear shape).
+   - If user confirmed Fibery and `## Linear` exists: plan to remove `## Linear` and write `## Tracker` (Fibery shape, Step 11c). Jira and Fibery share `## Tracker`: confirming one while the section holds the other plans a rewrite of `## Tracker` in the confirmed tracker's shape.
    - If the user **declined** tracker in Step 1 and either `## Linear` or `## Tracker` exists: handle the same way as the legacy migration in case 1 above — ask ONCE as a contradiction-resolution prompt ("I see `## [Linear|Tracker]` in AGENTS.md but you declined tracker setup in Step 1. Remove the section? [y/N]"). If yes, plan removal. If no, leave the section untouched. Do not prompt for any tracker field.
    - If no tracker change: leave existing section untouched.
 
@@ -910,7 +938,7 @@ The `release-orchestrator` agent reads this file the same way `qa-engineer` read
 
 ### 6b. Create `.agentic/tracking.md`
 
-Always create when a tracker was confirmed in Step 1 (Linear or Jira). Only create if the file does not already exist at either `.agentic/tracking.md` (preferred) or the legacy `.claude/tracking.md` (back-compat). Writers always write to `.agentic/tracking.md`.
+Always create when a tracker was confirmed in Step 1 (Linear, Jira, or Fibery). Only create if the file does not already exist at either `.agentic/tracking.md` (preferred) or the legacy `.claude/tracking.md` (back-compat). Writers always write to `.agentic/tracking.md`.
 
 This is the operational ticket-tracking surface used by the `orchestration-planner` agent and any command that routes work against tickets. It is separate from the tracker metadata in `AGENTS.md` (which declares team/workspace/project). `tracking.md` is where active work, sprint notes, ticket-status conventions, and any project-specific ticket-flow instructions live.
 
@@ -952,6 +980,26 @@ Content template (Jira):
 
 ## Commands
 <!-- Project-specific atlassian-mcp calls or policy overrides. -->
+```
+
+Content template (Fibery):
+
+```markdown
+# Tracking
+
+<!-- Read by orchestration-planner and any command that coordinates work against tickets. -->
+<!-- Declared workspace / databases live in AGENTS.md ## Tracker; this file is for active work flow. -->
+
+## Conventions
+- Branch prefix: `[Prefix]-<id>-<description>` (e.g. `Task-4958-fix-login`), where `[Prefix]` is a `FIBERY_DATABASES` prefix
+- Ticket lifecycle: <state names from your Fibery databases' workflow>
+- State overrides: see `AGENTS.md ## Tracker FIBERY_STATE_*`
+
+## Active work
+<!-- Rolling list of in-flight tickets (optional). -->
+
+## Commands
+<!-- Project-specific Fibery connector (mcp__claude_ai_Fibery__*) calls or policy overrides. -->
 ```
 
 Read by the `orchestration-planner` agent at plan time (step 7 of its brief). A missing `tracking.md` is non-fatal - the planner falls back to AGENTS.md's tracker section for basic metadata.
@@ -1242,9 +1290,9 @@ To draft this intent layer instead of writing it by hand, spawn the `product-dis
 
 ### 11. Set up tracker
 
-Only run if the user confirmed a specific tracker (Linear or Jira) in Step 1. If tracker was "none", "neither", declined (`no tracker` / the default option, an empty reply, or `n`/`no`/`2`/`3` on any tracker prompt), or not confirmed, skip this step entirely - do not prompt for API keys, workspace slug, team key, project key, base URL, or any other tracker field.
+Only run if the user confirmed a specific tracker (Linear, Jira, or Fibery) in Step 1. If tracker was "none", "neither", declined (`no tracker` / the default option, an empty reply, `n`/`no`/`2` on a single-tracker prompt, `n`/`no`/`3` on the both-detected Linear and Jira prompt, or the None entry of the Fibery numbered list), or not confirmed, skip this step entirely - do not prompt for API keys, workspace slug, team key, project key, base URL, or any other tracker field.
 
-Prompt: *Write tracker config to `AGENTS.md` (shared, committed) or `.agentic/tracker.yml` (local, gitignored)? `[A/l]`* - default `A` = exactly today's behavior (write the `## Linear` / `## Tracker` section to `AGENTS.md` as below). On `l`, invoke `ds-tracker init --tracker {jira,linear} --prefix ... [--base-url ... | --workspace ...] [--qa-assignee ...]` with the same values gathered below, and skip the `## Linear` / `## Tracker` `AGENTS.md` write entirely - the two are mutually exclusive per invocation.
+Prompt: *Write tracker config to `AGENTS.md` (shared, committed) or `.agentic/tracker.yml` (local, gitignored)? `[A/l]`* - default `A` = exactly today's behavior (write the `## Linear` / `## Tracker` section to `AGENTS.md` as below). On `l`, invoke `ds-tracker init --tracker {jira,linear} --prefix ... [--base-url ... | --workspace ...] [--qa-assignee ...]` with the same values gathered below, and skip the `## Linear` / `## Tracker` `AGENTS.md` write entirely - the two are mutually exclusive per invocation. For Fibery, the `l` path invokes `ds-tracker init --tracker fibery --workspace W --databases D [--view V] [--create-fields F]` with the values gathered in Step 11c (the full `--tracker fibery` spelling is required; help: `ds-tracker init --tracker fibery -h`).
 
 **Automated tracker writeback kill switch.** The `.agentic/tracker.yml` overlay's `transitions:` key (`auto` | `manual`, default `auto`) is a separate, always-available control that does NOT require answering `l` above - it can be set on any project regardless of which of the two AGENTS.md/overlay tracker-config paths was chosen. Do not prompt for it during this step. Mention it once in the closing summary: *"To stop /ds-implement-ticket and related commands from automatically transitioning this tracker's tickets, run `ds-tracker set transitions manual` at any time. Run `ds-tracker set transitions auto` to re-enable."* See `content/references/tracker-writeback.md` `## Tracker Writeback Helper` for the full kill-switch semantics.
 
@@ -1344,7 +1392,33 @@ JIRA_QA_TRANSITION: [transition name — optional, omit line if not provided]
 
 Place after `## Tools`. Prompt for: TICKET_PREFIX (required), JIRA_BASE_URL (required), JIRA_QA_ASSIGNEE_ACCOUNT_ID (optional), JIRA_QA_TRANSITION (optional). **Do not use a default value for `JIRA_QA_TRANSITION`** — if the user does not provide one, omit the line entirely. `/ds-implement-ticket` Phase 11 will skip the transition step when absent rather than guessing a transition name.
 
-**11c. None**
+**11c. Fibery setup** (run if tracker = Fibery)
+
+Fibery is reached only through the claude.ai Fibery connector (tools named `mcp__claude_ai_Fibery__*`). There is no CLI to install and no credential to store: write no Fibery key to `.claude/settings.local.json` or `~/.claude.json`.
+
+**Add `## Tracker` section to `AGENTS.md`** (canonical shape; it replaces any `## Linear` section, per Step 2a item 2):
+
+```markdown
+## Tracker
+TRACKER: fibery
+FIBERY_WORKSPACE: [workspace subdomain slug, e.g. acme for https://acme.fibery.io]
+FIBERY_DATABASES: [comma-separated [Prefix=]Space/Database, e.g. Engineering/Task, Engineering/Bug]
+FIBERY_VIEW: [view name - optional, omit line if not provided]
+FIBERY_CREATE_FIELDS: [comma-separated Field=<entity-uuid> - optional, omit line if not provided]
+# Optional workflow-state name overrides (uncomment to override):
+# FIBERY_STATE_IN_PROGRESS: In Progress
+# FIBERY_STATE_IN_REVIEW: Code Review
+# FIBERY_STATE_QA: Ready for QA
+# FIBERY_STATE_DEV_COMPLETE: Done
+# FIBERY_STATE_BLOCKED: Blocked
+# FIBERY_STATE_DONE: Done
+# Optional pipeline-order override (default shown; uncomment to override):
+# FIBERY_PIPELINE_ORDER: IN_PROGRESS, IN_REVIEW, QA
+```
+
+Place after `## Tools`. Prompt for: FIBERY_WORKSPACE (required), FIBERY_DATABASES (required), FIBERY_VIEW (optional), FIBERY_CREATE_FIELDS (optional). Write only values the operator confirmed: you may look up candidate databases, views, or entity ids through the Fibery connector to offer them, but never write a workspace, database, view, or entity id the operator did not confirm, and omit each optional line the operator did not provide. Do not write `TICKET_PREFIX`; Fibery does not read it. The state names in the commented overrides are examples, not the defaults; see `content/references/tracker-fibery.md` §Config for the keys and their defaults, and §Create for the fields a database requires on create.
+
+**11d. None**
 
 No tracker setup needed. Skip this step.
 
@@ -1404,3 +1478,4 @@ Then remind the user to (**omit any reminder for a feature the user declined in 
 13. Fill in `docs/overview/vision.md` and `docs/overview/requirements.md` - Architect treats these as authoritative product intent when present; Investigator reads them for framing context; Engineer reads them before implementing.
 14. *(If global mode from Step 0a was `opt-out`)* This project will use dinostack by default. To disable the methodology here without affecting other projects, uncomment the `agentic-engineering: opt-out` marker in the `## Activation` section of `AGENTS.md` (the scaffolding already wrote it there as a comment). *(If global mode was `opt-in` and the user activated)* This project has an active `agentic-engineering: opt-in` line in the `## Activation` section of `AGENTS.md`; remove that line to deactivate here later. To change the risk profile for this project, uncomment and set the `agentic-engineering-profile:` line in the same `## Activation` section (`relaxed`, `default`, or `strict`), then run `/ds-status` to confirm. Project workflow toggles (auto-merge, model profile, debugger-on-failure, and the rest) live in `.agentic/config.json` - edit that file or re-run `/ds-init-project` to change them. Run `/ds-help` for the full command list.
 15. *(If a JS project was detected in Step 0's Web UI pass AND the resolved package manager is not `pnpm`)* Advisory only, no action required: if you adopt a worktree-per-feature workflow, `npm`/`yarn` duplicate the full `node_modules` tree per worktree, while `pnpm` shares one content-addressable store via hard links across worktrees. See `content/references/worktree-lifecycle.md` § Advisory: sharing node_modules across worktrees (pnpm).
+16. *(If Fibery was configured - i.e. user confirmed Fibery in Step 1, not declined)* Fibery is reached only through the claude.ai Fibery connector. If its `mcp__claude_ai_Fibery__*` tools are not available in a session, run `/mcp` and sign in to the Fibery connector.
