@@ -5,13 +5,26 @@
 
 ## 2026-12-23
 
+### Features
+
+- **#1183** [launch one approved worker into another repository](https://github.com/Space-Dinosaurs/DinoStack/pull/1183) - tyson-solara6
+
 ### Fixes
 
+- **#1189** [make refused background agents rewrite their command](https://github.com/Space-Dinosaurs/DinoStack/pull/1189) - tyson-solara6
+- **#1188** [stop main-session commands from asking over fixable syntax](https://github.com/Space-Dinosaurs/DinoStack/pull/1188) - tyson-solara6
+- **#1187** [pick the base branch by the shared rule instead of asking](https://github.com/Space-Dinosaurs/DinoStack/pull/1187) - tyson-solara6
+- **#1186** [refuse writes whose paths cannot be checked](https://github.com/Space-Dinosaurs/DinoStack/pull/1186) - tyson-solara6
+- **#1185** [stop subagent shell commands from waiting on the operator](https://github.com/Space-Dinosaurs/DinoStack/pull/1185) - tyson-solara6
+- **#1184** [ask the operator only when a stop condition really holds](https://github.com/Space-Dinosaurs/DinoStack/pull/1184) - tyson-solara6
+- **#1181** [give QA agents a safe way to clear and replace form fields](https://github.com/Space-Dinosaurs/DinoStack/pull/1181) - tyson-solara6
 - **#1180** [make the cross-repository worker's instructions clear on every harness](https://github.com/Space-Dinosaurs/DinoStack/pull/1180) - tyson-solara6
 - **#1178** [give the cross-repository worker its engineer rules directly](https://github.com/Space-Dinosaurs/DinoStack/pull/1178) - tyson-solara6
 
 ### Maintenance
 
+- **#1190** [catch up non-Claude harnesses and show Codex both review-limit exits](https://github.com/Space-Dinosaurs/DinoStack/pull/1190) - tyson-solara6
+- **#1182** [give the other harnesses the QA field-editing rules](https://github.com/Space-Dinosaurs/DinoStack/pull/1182) - tyson-solara6
 - **#1179** [catch up non-Claude harnesses](https://github.com/Space-Dinosaurs/DinoStack/pull/1179) - tyson-solara6
 
 ## 2026-12-22
@@ -2461,7 +2474,6 @@
 - **#67** [frozen task corpus - 12 SWE-bench-lite tasks](https://github.com/Space-Dinosaurs/DinoStack/pull/67) - tyson-solara6
 - **#66** [add engineer component manifest and scorer](https://github.com/Space-Dinosaurs/DinoStack/pull/66) - tyson-solara6
 - **#65** [aggregator + config_discovery for 8-condition matrix](https://github.com/Space-Dinosaurs/DinoStack/pull/65) - tyson-solara6
-- **#64** [canary unit - ae_rules_payload + assert_canary + real transcript](https://github.com/Space-Dinosaurs/DinoStack/pull/64) - tyson-solara6
 
 ### Fixes
 
@@ -2481,43 +2493,3 @@
 ### Documentation
 
 - **#70** [full README, AGENTS.md, and LEARNINGS append](https://github.com/Space-Dinosaurs/DinoStack/pull/70) - tyson-solara6
-
-## 2026-05-11
-
-### Features
-
-- **#63** [Tier 3 Docker isolator for SWE-bench fix+score phases](https://github.com/Space-Dinosaurs/DinoStack/pull/63) - tyson-solara6
-- **#62** [scaffold evals/skill-comparison/ directory tree](https://github.com/Space-Dinosaurs/DinoStack/pull/62) - tyson-solara6
-
-### Documentation
-
-- **#61** [skill-comparison eval system Plan](https://github.com/Space-Dinosaurs/DinoStack/pull/61) - tyson-solara6
-
-## 2026-05-09
-
-### Fixes
-
-- **#59** [correctness_method aggregation reads dimensions.correctness](https://github.com/Space-Dinosaurs/DinoStack/pull/59) - tyson-solara6
-
-### Uncategorized
-
-- **#60** [Path B: replay corpus expansion v2 (5 -> 9 tickets, 5 with viable test_command)](https://github.com/Space-Dinosaurs/DinoStack/pull/60) - tyson-solara6
-- **#58** [Path C: real pytest execution for ICL-vs-orchestration eval](https://github.com/Space-Dinosaurs/DinoStack/pull/58) - tyson-solara6
-
-## 2026-05-08
-
-### Uncategorized
-
-- **#57** [ICL vs orchestration eval harness: Stage 0 + Stage 1 + replay corpus + Path A tightening](https://github.com/Space-Dinosaurs/DinoStack/pull/57) - tyson-solara6
-
-## 2026-05-07
-
-### Fixes
-
-- **#56** [add missing step-4-to-quality-gate connector arrow](https://github.com/Space-Dinosaurs/DinoStack/pull/56) - tyson-solara6
-
-## 2026-05-03
-
-### Documentation
-
-- **#55** [add Other Adapters appendix](https://github.com/Space-Dinosaurs/DinoStack/pull/55) - tyson-solara6
