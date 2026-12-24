@@ -10,11 +10,11 @@ description: "Drive a ticket from spec to a merged PR through the full risk-clas
 
 > **Context-size preflight (right after Activation).** Check the session against `content/references/subagent-protocol.md` Section 13. **At the hard limit (13.2)** there is no override: print `Context-size hard limit reached (Subagent Protocol 13.2): no further implementation, Skeptic rounds, or spawns this session. Next: /ds-wrap, start a new session, then /ds-implement-ticket <your input>.`, invoke `/ds-wrap` (or tell the operator to), and exit. **Below it**, when the turn count is at the soft limit with substantive results in context, or a substantive prior subagent result from before this invocation is visible, print `Context-size warning: this session carries significant prior context. Safe pattern: /ds-wrap, new session, /ds-implement-ticket <your input>. Proceed anyway? (yes / no)` and wait. `no`: exit. `yes`: print `Context-size warning acknowledged - proceeding in large session.` Otherwise continue silently.
 
-Take a ticket (Linear, Jira, or none) from description to merged PR: Architect, Orchestration Planner (conditional), Engineer, Skeptic, QA, PR, CI, tracker post.
+Take a ticket (Linear, Jira, Fibery, or none) from description to merged PR: Architect, Orchestration Planner (conditional), Engineer, Skeptic, QA, PR, CI, tracker post.
 
 ## Invocation
 
-`/ds-implement-ticket <input>`: a ticket ID (`DINO-639`), a comma/space list, a tracker issue URL (Jira `/browse/DINO-639`, Linear `/issue/ENG-42/...`), a tracker search/filter URL, a pasted board screenshot, a freeform description, any mixture, or a `.agentic/phase0-classifiers.yml` match.
+`/ds-implement-ticket <input>`: a ticket ID (`DINO-639`, Fibery `Task-4958`), a comma/space list, a tracker issue URL (Jira `/browse/DINO-639`, Linear `/issue/ENG-42/...`, a Fibery entity URL), a tracker search/filter URL, a pasted board screenshot, a freeform description, any mixture, or a `.agentic/phase0-classifiers.yml` match.
 
 **Trailing key=value parameters (optional):** `goal_mode=open_goal`, `goal_condition="<string>"`, `max_iterations=<int>`, `max_wallclock_min=<int>`, `dry_run=true`. Strip them (`\w+=(\S+|"[^"]*")`) before Phase 0 classifies. `dry_run` only means anything with `goal_mode=open_goal`; elsewhere it is ignored.
 
@@ -91,23 +91,18 @@ From `AGENTS.md` and `.agentic/config.json` (default in parentheses):
 - `DEBUGGER_ON_FAILURE` (`debugger_on_failure`, false), `AUTO_MERGE_ON_CI_GREEN` (`auto_merge_on_ci_green`, false), `REWORK_DETECTION` (`rework_detection`, true; false turns off the ledger write, detection, notice and escalation).
 - `TRACKER_STATE_DIAGNOSTIC` - `tracker_state_diagnostic` (true); false skips the writeback subagent's diagnostic enrichment.
 
-**Tracker.** Take the Setup call's `tracker` object (`ds-tracker resolve --json`, which applies the AGENTS.md chain, the `.agentic/tracker.yml` overlay merge, its four states `ok`/`absent`/`no_tracker`/`unusable`, and the `## Linear` shape guard): `TRACKER` (`linear|jira|none`), `TICKET_PREFIX`, `LINEAR_WORKSPACE`/`JIRA_BASE_URL`, the optional QA assignee/transition, the six `TRACKER_STATE_*` values, `TRACKER_DEV_COMPLETE_DECLARED`, `TRACKER_PIPELINE_ORDER`, and `TRACKER_TRANSITIONS_MODE` (`auto|manual`; `no_tracker` still honors it). When `tracker` is null, resolve by hand:
-
-1. If a `## Tracker` section exists in `AGENTS.md` and contains `TRACKER: jira`: `TRACKER=jira`; read `TICKET_PREFIX`, `JIRA_BASE_URL`, optional `JIRA_QA_ASSIGNEE_ACCOUNT_ID`/`JIRA_QA_TRANSITION`, and optional `JIRA_STATE_IN_PROGRESS`/`_IN_REVIEW`/`_QA`/`_DEV_COMPLETE`/`_BLOCKED`/`_DONE` (defaults `In Progress`, `In Review`, `QA`, the RESOLVED `TRACKER_STATE_DONE` value for this project, `Blocked`, `Done`). `TRACKER_DEV_COMPLETE_DECLARED` is `true` when `JIRA_STATE_DEV_COMPLETE` (or overlay `state_dev_complete`) is declared, tested BEFORE applying the inherited default. A dev-complete lane that sits BEFORE your QA lane needs `JIRA_PIPELINE_ORDER` (e.g. `IN_PROGRESS, IN_REVIEW, DEV_COMPLETE, QA`). Also extract an optional pipeline-order override: `JIRA_PIPELINE_ORDER` -> `TRACKER_PIPELINE_ORDER` (3 or 4 distinct tokens: `IN_PROGRESS`, `IN_REVIEW`, `QA`, optional `DEV_COMPLETE`; default `IN_PROGRESS, IN_REVIEW, QA` when absent); a malformed value prints `WARNING: JIRA_PIPELINE_ORDER '<value>' is not a valid ordering of IN_PROGRESS/IN_REVIEW/QA with optional DEV_COMPLETE - using the default order.`
-2. Else if a `## Tracker` section exists with `TRACKER: linear`: as item 3, reading the same fields (state overrides and `Pipeline order:`) from `## Tracker`.
-3. Else if a `## Linear` section exists: `TRACKER=linear`; `Team` -> `TICKET_PREFIX`, `Workspace` -> `LINEAR_WORKSPACE`, optional `QA assignee ID`, and optional `State In Progress:`/`State In Review:`/`State QA:` (default `Testing`)/`State Dev Complete:` (default the RESOLVED `TRACKER_STATE_DONE` value for this project)/`State Blocked:`/`State Done:`. `TRACKER_DEV_COMPLETE_DECLARED` is `true` when `State Dev Complete:` (or overlay `state_dev_complete`) is declared, tested BEFORE applying the inherited default; a dev-complete lane that sits BEFORE your QA lane needs `Pipeline order:`. Also extract an optional pipeline-order override: `Pipeline order:` -> `TRACKER_PIPELINE_ORDER`, same syntax, validation, and default as the Jira `JIRA_PIPELINE_ORDER` field above.
-4. Else: set `TRACKER=none`. States take their defaults (QA `Testing`, `TRACKER_STATE_DEV_COMPLETE="Done"` (the resolved `TRACKER_STATE_DONE` value)); `TRACKER_DEV_COMPLETE_DECLARED=false`; set `TRACKER_PIPELINE_ORDER` to its default `IN_PROGRESS, IN_REVIEW, QA`.
-
-Then merge `.agentic/tracker.yml` (flat `key: value`, case-insensitive keys, `#` lines skipped; a credential-shaped key rejects the whole file): it is sole source when no `AGENTS.md` section resolved or its `tracker:` differs, else its set fields win field by field. A sole-source tracker lacking `TICKET_PREFIX` (plus `JIRA_BASE_URL` or `LINEAR_WORKSPACE`) keeps none of its tracker fields. The `## Linear` shape guard below runs first and the overlay never suppresses it.
+**Tracker.** Take the Setup call's `tracker` object (`ds-tracker resolve --json`, which applies the AGENTS.md chain, the `.agentic/tracker.yml` overlay merge, its four states `ok`/`absent`/`no_tracker`/`unusable`, and the `## Linear` shape guard): `TRACKER` (`linear|jira|fibery|none`), `TICKET_PREFIX`, `LINEAR_WORKSPACE`/`JIRA_BASE_URL`, the `FIBERY_*` keys (`FIBERY_WORKSPACE`, `FIBERY_DATABASES`, optional `FIBERY_VIEW`/`FIBERY_CREATE_FIELDS`), the optional QA assignee/transition, the six `TRACKER_STATE_*` values, `TRACKER_DEV_COMPLETE_DECLARED`, `TRACKER_PIPELINE_ORDER`, and `TRACKER_TRANSITIONS_MODE` (`auto|manual`; `no_tracker` still honors it). When `tracker` is null, Read `$REPO_DIR/content/references/tracker-hand-resolution.md` §Hand resolution before any step here; follow it.
 
 Unless the file is unreadable or rejected, `TRACKER_TRANSITIONS_MODE` is `.agentic/tracker.yml`'s `transitions:` (`manual` or `auto`, default `auto`), honored even when that file names no usable tracker; a rejected file's `transitions:` is discarded too.
 
- A `## Linear` section with no `Workspace:` stops the run: `Your tracker config is missing fields /ds-implement-ticket needs. Run /ds-init-project to update it.`
+ A `## Linear` section with no `Workspace:` stops the run: `Your tracker config is missing fields /ds-implement-ticket needs. Run /ds-init-project to update it.` So does a `TRACKER: fibery` section missing or with invalid `FIBERY_WORKSPACE`/`FIBERY_DATABASES` (the tracker object's `_agents_md_guard`, or the hand-resolution item 2b line; print it).
+
+When `TRACKER` is `fibery`, Read `$REPO_DIR/content/references/tracker-fibery.md` §Fibery tracker before any step here; follow it.
 
 Print before Phase 1:
 
 ```
-Tracker:                    [linear | jira | none, or "none (.agentic/tracker.yml present but unusable: <reason>)"]
+Tracker:                    [linear | jira | fibery | none, or "none (.agentic/tracker.yml present but unusable: <reason>)"]
 Tracker config source:      [.agentic/tracker.yml (overrides: <fields>) | (n/a - AGENTS.md only)]
 TICKET_PREFIX:              [value or "n/a"]
 BASE_BRANCH:                [value]
@@ -140,7 +135,7 @@ Produce in-memory `normalized_input {entries[], freeform_task, additional_operat
 
 **Fast paths (silent):** a single token matching `^[A-Z][A-Z0-9_]+-\d+$` and `TICKET_PREFIX`; or `TRACKER == none` with freeform text only (`freeform_task=<input>`).
 
-**Classifiers, in order:** bare IDs `^[A-Z][A-Z0-9_]+-\d+$` and lists; Jira `/browse/<ID>` and JQL URLs (`mcp__mcp-atlassian__jira_search`); Linear `/issue/<ID>` and filter URLs (`mcp__linear__list_issues`); an attached image (read it yourself, never spawn OCR); then `.agentic/phase0-classifiers.yml` on what fell through. That file runs with conductor privileges (review it on an untrusted branch): shell-escape capture groups (`'` as `'\''`); stdout JSON `{ticket_id, title?}` or an array; non-zero exit or 10s timeout means no entries.
+**Classifiers, in order:** bare IDs `^[A-Z][A-Z0-9_]+-\d+$` and lists; Jira `/browse/<ID>` and JQL URLs (`mcp__mcp-atlassian__jira_search`); Linear `/issue/<ID>` and filter URLs (`mcp__linear__list_issues`); an attached image (read it yourself, never spawn OCR); then `.agentic/phase0-classifiers.yml` on what fell through. That file runs with conductor privileges (review it on an untrusted branch): shell-escape capture groups (`'` as `'\''`); stdout JSON `{ticket_id, title?}` or an array; non-zero exit or 10s timeout means no entries. When `TRACKER` is `fibery`, accept ONLY Fibery ids and URLs per `tracker-fibery.md` §Ids; the bare-ID regex above does not apply (`TASK-4958` is no ticket unless `TASK` is a configured prefix), matching `bin/ds-ticket-setup`.
 
 **Limits:** cap 50 per URL (`narrow / proceed`); over 200 entries is a hard refusal; dedupe by `ticket_id`, first seen wins.
 
@@ -194,6 +189,10 @@ ELEVATED_ROUTE=""
 
 `mcp__mcp-atlassian__jira_get_issue` (`fields: "*all"`); on error `W1_FETCH_FAILED=true`. Same reads; parse comments from that response (no second call) the same way.
 
+#### If TRACKER is `fibery`
+
+Follow `tracker-fibery.md` §Fetch; on error `W1_FETCH_FAILED=true`.
+
 #### If TRACKER is `none`
 
 Use `freeform_task` as the ticket; type `feature` unless stated; `PRIOR_QA_COMMENTS=[]`, `COMMENT_THREAD_SUMMARY=""`.
@@ -214,14 +213,15 @@ Fields from the most recent record; null renders `n/a` (QA prefers `skipped:<rat
 
 ### Tracker writeback (W1)
 
-**Gate:** `TRACKER != none`, `[TICKET_ID]` matches the Phase 0 bare-ID regex `^[A-Z][A-Z0-9_]+-\d+$`, and `TICKET_PREFIX` is unset or prefixes it (open-goal synthetic ids never pass). A failed fetch means no In Progress write. Every evaluation emits exactly one soft-fail `tracker_writeback` event:
+**Gate:** `TRACKER != none`, `[TICKET_ID]` matches the Phase 0 bare-ID regex `^[A-Z][A-Z0-9_]+-\d+$` (Fibery: `^[A-Za-z][A-Za-z0-9_]*-\d+$`), and `TICKET_PREFIX` is unset or prefixes it (open-goal synthetic ids never pass). A failed fetch means no In Progress write. Every evaluation emits exactly one soft-fail `tracker_writeback` event:
 
 ```bash
 # Phase 1 W1: resolve outcome + reason before dispatch.
 W1_REASON=""
+case "${TRACKER:-}" in fibery) ID_RE='^[A-Za-z][A-Za-z0-9_]*-[0-9]+$';; *) ID_RE='^[A-Z][A-Z0-9_]+-[0-9]+$';; esac
 if [ "$TRACKER" = "none" ]; then
   W1_REASON="tracker_none"
-elif ! printf '%s' "${TICKET_ID:-}" | grep -qE '^[A-Z][A-Z0-9_]+-[0-9]+$'; then
+elif ! printf '%s' "${TICKET_ID:-}" | grep -qE "$ID_RE"; then
   W1_REASON="ticket_id_format"
 elif [ -n "${TICKET_PREFIX:-}" ] && ! printf '%s' "${TICKET_ID:-}" | grep -q "^${TICKET_PREFIX}-"; then
   W1_REASON="prefix_mismatch"
@@ -287,7 +287,7 @@ Elevated (full or single-review), no `brief_path`, single unit, not an escalatio
 
 ## Phase 2c: Tracker state discovery (conditional)
 
-`TRACKER != none`, soft-fail. Use `.agentic/tracker-states.json` when under 24h old for the same tracker and workspace; else fetch (`mcp__linear__list_workflow_states`, or Jira transitions on a probe ticket) and write it atomically. For each of the 6 resolved `TRACKER_STATE_*` values with no case-insensitive match warn `WARNING: configured state '<name>' not found in <tracker> workflow. Closest match: '<closest>'. Proceeding with configured name - at write time, the transition is attempted with this exact name first; on failure a live diagnostic names what IS available. It never blocks and never writes to an unconfigured state.` `[phase: tracker-state-discovery | cached=<true|false> | misses=<N>]`
+`TRACKER != none`, soft-fail. Use `.agentic/tracker-states.json` when under 24h old for the same tracker and workspace; else fetch (`mcp__linear__list_workflow_states`, or Jira transitions on a probe ticket, or Fibery get_databases) and write it atomically. For each of the 6 resolved `TRACKER_STATE_*` values with no case-insensitive match warn `WARNING: configured state '<name>' not found in <tracker> workflow. Closest match: '<closest>'. Proceeding with configured name - at write time, the transition is attempted with this exact name first; on failure a live diagnostic names what IS available. It never blocks and never writes to an unconfigured state.` `[phase: tracker-state-discovery | cached=<true|false> | misses=<N>]`
 
 ---
 
@@ -550,7 +550,7 @@ Skip when QA was skipped or Trivial, `QA_SCREENSHOT_PATHS` is empty, or `gh`/`jq
 
 **UNIT_IS_BEHAVIOR_VISIBLE** is `true` only when `QA_RAN_AND_PASSED == "true"`, `QA_EVIDENCE_URLS` is non-empty, and the class is not security, auth, crypto, payments or Elevated-correctness; default `false`. It puts QA evidence first; otherwise it follows the Test plan.
 
-**Tracker reference block:** Linear `## Linear` / `Closes [[TICKET_PREFIX]-NNN](https://linear.app/[LINEAR_WORKSPACE]/issue/[TICKET_PREFIX]-NNN)`; Jira `## Jira` / `Closes [[TICKET_PREFIX]-NNN]([JIRA_BASE_URL]/browse/[TICKET_PREFIX]-NNN)`; `none`: omit it and drop the `[TICKET_PREFIX]-NNN:` title prefix.
+**Tracker reference block:** Linear `## Linear` / `Closes [[TICKET_PREFIX]-NNN](https://linear.app/[LINEAR_WORKSPACE]/issue/[TICKET_PREFIX]-NNN)`; Jira `## Jira` / `Closes [[TICKET_PREFIX]-NNN]([JIRA_BASE_URL]/browse/[TICKET_PREFIX]-NNN)`; Fibery `## Fibery` / `Closes [[TICKET_ID]](<entity URL>)` (`tracker-fibery.md` §Ids), title prefix `[TICKET_ID]:`; `none`: omit it and drop the `[TICKET_PREFIX]-NNN:` title prefix.
 
 **Free text (binding):** start from the Phase 6-reviewed draft. Summary at most 5 single-line bullets, result first, no review-round narration (`conventions.md` §Writing Style, `conventions-detail.md` §Assembled PR bodies). **`## North Star alignment`**: never leave `[pillar]` literal; with no `docs/overview/vision.md` write `N/A - no docs/overview/vision.md in this repository`, else the plan's pillars, those cutting against the change included. It must be in the body at create time (`--body-file` bypasses the PR template). The `Model:` line reads `author_model` from this ticket's engineer claims. Set `DELIVERY_RECORD_OWNER` to the PR owner. Open as draft; reviewers come at Phase 10b.
 
@@ -672,7 +672,7 @@ Soft-fail. **Reviewers:** a CODEOWNERS file (`.github/`, `docs/` or root) routes
 
 ## Phase 11: Post to tracker
 
-#### If TRACKER is `linear` or `jira`
+#### If TRACKER is `linear`, `jira`, or `fibery`
 
 Spawn a Tier 1 `general-purpose` writeback subagent; the conductor makes no tracker MCP calls here. Brief:
 
@@ -695,6 +695,7 @@ Spawn a Tier 1 `general-purpose` writeback subagent; the conductor makes no trac
 > - **Kill switch first:** `manual` suppresses the STATE TRANSITION only (no pre-read, no transition); the comment and the assignee update still fire.
 > - **Linear:** forward-only guard, then `mcp__linear__save_issue` with `state` (and `assigneeId` when configured), then `mcp__linear__save_comment`. Under `manual`: one assignee-only `save_issue` (no `state`) when an assignee is configured, else none.
 > - **Jira:** forward-only guard, `jira_get_transitions`, `jira_transition_issue` (only with `JIRA_QA_TRANSITION` matching), `jira_update_issue` for the assignee, `jira_add_comment`; transition or assignee failures are logged and the comment still posts. Under `manual`: skip the guard and transition calls; assignee and comment fire as under `auto`.
+> - **Fibery:** per `tracker-fibery.md` §Writeback: forward-only guard, `update_entities` with the state id, then `add_comment`; no assignee. Under manual: the comment only.
 >
 > Comment: `Implementation complete. Ready for QA.` / `Test URL: [TEST_URL]` / `PR: [PR_URL]` / `[qa_summary]` (Jira links as `link` marks; a pending `TEST_URL` unlinked).
 >

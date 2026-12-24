@@ -279,7 +279,7 @@ See [ADAPTERS.md](ADAPTERS.md) for how to create adapters for other tools.
 - Code standards - documentation evidence, tool selection, code comments, reuse, quality gates, resource use, and dependencies (per-language defaults, browser verification, and detailed procedures load on trigger from `code-standards-detail.md`)
 - Conventions - writing style and length discipline, project structure, session context, git workflow
 
-**Reference docs** (53 files) - detailed protocol specs loaded on trigger:
+**Reference docs** (55 files) - detailed protocol specs loaded on trigger:
 
 - Skeptic protocol - adversarial review loop, findings classification, sign-off format
 - Subagent protocol - parallel spawning, worktree isolation, task decomposition
@@ -382,6 +382,7 @@ A repo whose tracker cannot be declared in a tracked, universally-inherited `AGE
 
 ```bash
 ds-tracker init --tracker jira --prefix DS --base-url https://acme.atlassian.net
+ds-tracker init --tracker fibery --workspace acme --databases 'Eng/Task, Eng/Bug'
 ds-tracker resolve --json   # merge algorithm, deterministically testable
 ds-tracker show --scope project
 ```

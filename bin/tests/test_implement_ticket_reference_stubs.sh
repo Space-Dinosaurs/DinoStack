@@ -67,6 +67,8 @@ orchestration-units.md:2
 knowledge-commit.md:1
 tracker-create.md:1
 qa-evidence-publish.md:3
+tracker-hand-resolution.md:1
+tracker-fibery.md:1
 STUBSPEC
 
 # Phase 0's consume-time collision backstop runs on single-ticket runs and

@@ -157,7 +157,9 @@ REPO_DIR="$(budget_repo_dir "$SCRIPT_DIR")"
 # Raised 140 B for the Low restart's branch form and own-work rule.
 # Lowered for the Skeptic-spawn rule pointing to the ds-skeptic.md skeleton
 # and the Low route deferring its worktree retirement to the shared guard.
-THRESHOLD_BYTES=85986
+# Lowered for the hand-resolution chain moved to tracker-hand-resolution.md,
+# net of the Fibery tracker additions.
+THRESHOLD_BYTES=84570
 
 # Per-PR delta limit, re-derived (not hand-rounded) from git history:
 # ceil(max_observed_delta * 1.1) where max_observed_delta = 29941 B, the

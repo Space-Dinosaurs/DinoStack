@@ -1217,6 +1217,7 @@
     <h4>Tracker config overlay</h4>
     <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 6px;">A project-local, gitignored <code>.agentic/tracker.yml</code> file, merged field-by-field over the AGENTS.md tracker resolution chain - lets a repo whose tracker can't be declared in a public file still resolve TRACKER at runtime.</p>
     <p style="font-size: 12px; margin-bottom: 2px;"><strong>Options:</strong> any allowlisted key &nbsp; <strong>Default:</strong> absent file = AGENTS.md chain only</p>
+    <p style="font-size: 12px; margin-bottom: 2px;"><strong>Trackers:</strong> jira, linear, fibery</p>
     <p style="font-size: 12px; margin-bottom: 2px;"><strong>Kill switch:</strong> <code>transitions: manual</code> (default <code>auto</code>) stops the tracker writeback helper from performing any ticket transition; it reports a <code>skipped_transitions_manual</code> result instead</p>
     <p style="font-size: 12px; color: var(--text-secondary); margin: 0;"><strong>Set:</strong> <code>ds-tracker init --tracker jira --prefix P --base-url U</code> / <code>ds-tracker resolve --json</code></p>
   </div>
@@ -1338,6 +1339,8 @@
       <div class="node node-protocol">qa-evidence-publish.md <span class="load-badge on-demand">on demand</span></div>
       <div class="node node-protocol">tracker-create.md <span class="load-badge on-demand">on demand</span></div>
       <div class="node node-protocol">tracker-writeback.md <span class="load-badge on-demand">on demand</span></div>
+      <div class="node node-protocol">tracker-hand-resolution.md <span class="load-badge on-demand">on demand</span></div>
+      <div class="node node-protocol">tracker-fibery.md <span class="load-badge on-demand">on demand</span></div>
       <div class="node node-protocol">subagent-return-contract.md <span class="load-badge on-demand">on demand</span></div>
       <div class="node node-protocol">command-authoring.md <span class="load-badge on-demand">on demand</span></div>
       <div class="node node-protocol"><a href="cross-harness-teams.md" target="_blank" rel="noopener">cross-harness-teams.md</a> <span class="load-badge on-demand">on demand</span></div>

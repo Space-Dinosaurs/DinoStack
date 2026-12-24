@@ -75,6 +75,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 CANONICAL_PATH = REPO_ROOT / "content" / "commands" / "ds-implement-ticket.md"
+HAND_RESOLUTION_PATH = REPO_ROOT / "content" / "references" / "tracker-hand-resolution.md"
 TICKET_FINISH_PATH = REPO_ROOT / "bin" / "ds-ticket-finish"
 STATUS_SYNC_PATH = REPO_ROOT / "content" / "commands" / "ds-ticket-status-sync.md"
 WRAP_PATH = REPO_ROOT / "content" / "commands" / "ds-wrap.md"
@@ -176,13 +177,13 @@ def test_diagnostic_toggle_absent_from_the_two_state_enumerations():
     """Supplementary spot-check, NOT the pin - the pin is the sweep above.
     Two-way split post-DS-split-unit-1: the tracker_state_values pass-list
     bullet moved to HELPER_PATH with the rest of the block; the Setup
-    TRACKER=none branch stayed inline in CANONICAL_PATH."""
+    TRACKER=none branch moved to HAND_RESOLUTION_PATH."""
     block = _extract_block(HELPER_PATH.read_text(encoding="utf-8"))
     tsv_line = next(l for l in block.splitlines()
                     if l.strip().startswith("- `tracker_state_values`:"))
     assert "DIAGNOSTIC" not in tsv_line
 
-    text = CANONICAL_PATH.read_text(encoding="utf-8")
+    text = HAND_RESOLUTION_PATH.read_text(encoding="utf-8")
     setup_none = next(l for l in text.splitlines()
                       if l.strip().startswith("4. Else: set `TRACKER=none`."))
     assert "TRACKER_STATE_DIAGNOSTIC" not in setup_none
@@ -234,6 +235,7 @@ EXPECTED_TRACKER_STATE_FILES = {
     "content/references/conventions-detail.md",
     "content/references/events-log.md",
     "content/references/risk-config-and-tiers.md",
+    "content/references/tracker-hand-resolution.md",
     "content/references/tracker-writeback.md",
 }
 
@@ -334,7 +336,7 @@ def _setup_branch_lines(text: str) -> dict:
 # ---------------------------------------------------------------------------
 
 def test_dev_complete_declarable_on_all_four_surfaces():
-    text = CANONICAL_PATH.read_text(encoding="utf-8")
+    text = HAND_RESOLUTION_PATH.read_text(encoding="utf-8")
     branches = _setup_branch_lines(text)
     assert branches["jira"] is not None, "Jira Setup branch line not found"
     assert "JIRA_STATE_DEV_COMPLETE" in branches["jira"]
@@ -358,7 +360,7 @@ def test_dev_complete_declarable_on_all_four_surfaces():
 # ---------------------------------------------------------------------------
 
 def test_dev_complete_default_is_resolved_done_on_every_setup_branch():
-    text = CANONICAL_PATH.read_text(encoding="utf-8")
+    text = HAND_RESOLUTION_PATH.read_text(encoding="utf-8")
     branches = _setup_branch_lines(text)
     for name in ("jira", "linear"):
         line = branches[name]
@@ -381,7 +383,7 @@ def test_dev_complete_default_is_resolved_done_on_every_setup_branch():
 # ---------------------------------------------------------------------------
 
 def test_setup_resolves_dev_complete_declared_on_every_branch():
-    text = CANONICAL_PATH.read_text(encoding="utf-8")
+    text = HAND_RESOLUTION_PATH.read_text(encoding="utf-8")
     branches = _setup_branch_lines(text)
     for name, line in branches.items():
         # Non-vacuity: an anchor that stopped matching fails rather than
@@ -404,7 +406,7 @@ def test_setup_resolves_dev_complete_declared_on_every_branch():
 # ---------------------------------------------------------------------------
 
 def test_setup_instructs_declaring_pipeline_order_for_an_early_lane():
-    text = CANONICAL_PATH.read_text(encoding="utf-8")
+    text = HAND_RESOLUTION_PATH.read_text(encoding="utf-8")
     branches = _setup_branch_lines(text)
     jira_line = branches["jira"]
     linear_line = branches["linear"]

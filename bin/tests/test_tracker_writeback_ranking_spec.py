@@ -122,6 +122,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 # (content/references/tracker-writeback.md, DS split unit 1) - tests that
 # examine the block's own content read HELPER_PATH instead.
 CANONICAL_PATH = REPO_ROOT / "content" / "commands" / "ds-implement-ticket.md"
+HAND_RESOLUTION_PATH = REPO_ROOT / "content" / "references" / "tracker-hand-resolution.md"
 HELPER_PATH = REPO_ROOT / "content" / "references" / "tracker-writeback.md"
 
 # All adapter copies expected to carry a byte-identical extraction of the
@@ -2388,7 +2389,7 @@ def test_invocation_contract_pass_list_has_pipeline_order_param(canonical_block)
 
 
 def test_setup_resolves_tracker_pipeline_order_with_default():
-    text = CANONICAL_PATH.read_text(encoding="utf-8")
+    text = HAND_RESOLUTION_PATH.read_text(encoding="utf-8")
     assert "JIRA_PIPELINE_ORDER" in text
     assert "TRACKER_PIPELINE_ORDER" in text
     # Both the Jira item-1 sentence and the Linear item-3 sentence must state
@@ -2415,7 +2416,7 @@ def test_setup_item2_linear_shaped_tracker_path_covers_pipeline_order():
     # only the state-name override fields by cross-reference to item 3's
     # prose; that cross-reference sentence must ALSO now cover pipeline
     # order, or a project using this path never picks up a declared order.
-    text = CANONICAL_PATH.read_text(encoding="utf-8")
+    text = HAND_RESOLUTION_PATH.read_text(encoding="utf-8")
     item2_lines = [
         l for l in text.splitlines()
         if l.strip().startswith("2. Else if a `## Tracker` section exists with `TRACKER: linear`")
@@ -2428,7 +2429,7 @@ def test_setup_item2_linear_shaped_tracker_path_covers_pipeline_order():
 
 
 def test_setup_item4_tracker_none_sets_default_pipeline_order():
-    text = CANONICAL_PATH.read_text(encoding="utf-8")
+    text = HAND_RESOLUTION_PATH.read_text(encoding="utf-8")
     item4_lines = [
         l for l in text.splitlines()
         if l.strip().startswith("4. Else: set `TRACKER=none`.")

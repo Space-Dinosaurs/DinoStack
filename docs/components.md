@@ -4,7 +4,7 @@
 - Code standards - documentation evidence, tool selection, code comments, reuse, quality gates, resource use, and dependencies (per-language defaults, browser verification, and detailed procedures load on trigger from `code-standards-detail.md`)
 - Conventions - writing style, project structure, session context, git workflow
 
-**Reference docs** (53 .md docs plus 3 example .yml files; `content/references/` is the authoritative list) - detailed protocol specs loaded on trigger:
+**Reference docs** (55 .md docs plus 3 example .yml files; `content/references/` is the authoritative list) - detailed protocol specs loaded on trigger:
 - Skeptic protocol - adversarial review loop, findings classification, sign-off format
 - Subagent protocol - parallel spawning, worktree isolation, task decomposition
 - Agent team - roles, composed flows, decision rules, spawn requirements
@@ -44,6 +44,8 @@
 - QA evidence publish - `/ds-implement-ticket` QA regressions curator, Phase 8.5 orphan-branch screenshot evidence, and Phase 11 tracker screenshot upload, read only when QA failed or produced screenshots
 - Tracker create - the Tracker Create Helper's per-tracker create branches and loud failure line, read only when a ticket is being created
 - Tracker writeback - the reusable Tracker Writeback Helper invocation pattern shared by every tracker state-transition call site
+- Tracker hand resolution - the AGENTS.md tracker chain and `.agentic/tracker.yml` overlay merge `/ds-implement-ticket` Setup applies by hand, read only when the Setup call returns no tracker object
+- Tracker Fibery - the Fibery tracker backend (`TRACKER: fibery`): config keys, connector tools, ids and URLs, fetch, states, writeback, create, and sweep queries, read only when the tracker is Fibery
 - Learnings capture instruction - what counts as a learning and the canonical learnings_candidate digest-field definition
 - Subagent return contract - the attention test that classifies every subagent return field as MECHANICAL or ADVISORY
 - Memory shard convention - git-tracked per-fact shard directory a project's root MEMORY.md compiles from, and the split/regenerate round-trip guards
