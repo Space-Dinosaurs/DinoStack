@@ -8,10 +8,12 @@ Public API: none (test module; not imported by other code).
 
 Test letter set (mirrors the plan's test plan table): A, A2, B, C, D, E, F,
 G, H, H2, I, J, K, L, L2, L3, L4, L5, L6, L7, M, O, P, Q, Q2, R, S(a-e), T, U,
-V, V2, W, X, Y, Z. N is permanently vacant. L2-Z cover DS-117 (dev-complete
+V, V2, W, X, Y, Z, FB1-FB13. N is permanently vacant. L2-Z cover DS-117 (dev-complete
 splits from terminal Done). L6/L7 cover the DS-117 QA-4 fix: a malformed
 AGENTS.md-declared pipeline_order (Jira and Linear-shaped) now warns on
-stderr, matching the overlay path.
+stderr, matching the overlay path. FB1-FB13 cover the Fibery tracker
+(TRACKER=fibery), including Jira/Linear parser byte-identity against
+fixtures/ds_tracker_parser_reference.py.
 
 Upstream deps: bin/agentic-tracker (module under test, loaded via
                SourceFileLoader since it has no .py extension); Python 3
@@ -330,7 +332,7 @@ def test_H_missing_tracker_key_reason():
         fields, status, warnings, reason = _read_overlay(overlay)
         assert status == "unusable"
         assert "no 'tracker:' key" in reason
-        assert "accepted values: jira, linear" in reason
+        assert "accepted values: jira, linear, fibery" in reason
         print("PASS test_H_missing_tracker_key_reason")
 
 
@@ -342,7 +344,7 @@ def test_H2_unknown_tracker_value_reason():
         fields, status, warnings, reason = _read_overlay(overlay)
         assert status == "unusable"
         assert "unknown tracker 'jyra'" in reason
-        assert "accepted values: jira, linear" in reason
+        assert "accepted values: jira, linear, fibery" in reason
         print("PASS test_H2_unknown_tracker_value_reason")
 
 
@@ -397,6 +399,7 @@ def test_K_defaults_qa_differ_by_tracker():
         == _defaults_for("linear")["TRACKER_STATE_DEV_COMPLETE"]
         == "Done"
     )
+    assert _defaults_for("fibery") == _defaults_for("linear")
     print("PASS test_K_defaults_qa_differ_by_tracker")
 
 
@@ -1373,6 +1376,294 @@ def test_AB5_no_tracker_path_discloses_transitions_override():
         print("PASS test_AB5_no_tracker_path_discloses_transitions_override")
 
 
+# ---------------------------------------------------------------------------
+# FB: Fibery tracker (TRACKER=fibery)
+# ---------------------------------------------------------------------------
+
+FIBERY_GUARD_MESSAGE = _mod.FIBERY_GUARD_MESSAGE
+_REF_PARSER = Path(__file__).parent / "fixtures" / "ds_tracker_parser_reference.py"
+
+
+def _fibery_agents_md(extra: str = "", databases: str | None = "PM/Task, Bug=PM/Bug",
+                      workspace: str | None = "tuckernuck") -> str:
+    lines = ["## Tracker", "TRACKER: fibery"]
+    if workspace is not None:
+        lines.append(f"FIBERY_WORKSPACE: {workspace}")
+    if databases is not None:
+        lines.append(f"FIBERY_DATABASES: {databases}")
+    return "\n".join(lines) + "\n" + extra
+
+
+def test_FB1_workspace_forms_resolve_to_slug():
+    for form in ("https://Tuckernuck.fibery.io/", "http://tuckernuck.fibery.io",
+                 "tuckernuck.fibery.io", "tuckernuck"):
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            _write(cwd / "AGENTS.md", _fibery_agents_md(workspace=form))
+            result = _resolve_tracker(cwd)
+            assert result["FIBERY_WORKSPACE"] == "tuckernuck", (form, result)
+            assert result["_agents_md_guard"] is None, form
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            _write(cwd / ".agentic" / "tracker.yml",
+                   f"tracker: fibery\nworkspace: {form}\ndatabases: PM/Task\n")
+            result = _resolve_tracker(cwd)
+            assert result["_overlay_status"] == "ok", (form, result)
+            assert result["FIBERY_WORKSPACE"] == "tuckernuck", (form, result)
+    with tempfile.TemporaryDirectory() as tmp:
+        cwd = Path(tmp)
+        _write(cwd / "AGENTS.md", _fibery_agents_md(workspace="https://.fibery.io/"))
+        result = _resolve_tracker(cwd)
+        assert result["_agents_md_guard"] == FIBERY_GUARD_MESSAGE.format(
+            detail="missing FIBERY_WORKSPACE"), result
+        assert result["TRACKER"] == "none"
+    print("PASS test_FB1_workspace_forms_resolve_to_slug")
+
+
+def test_FB2_state_keys_map_on_both_surfaces():
+    pairs = (
+        ("IN_PROGRESS", "in_progress"), ("IN_REVIEW", "in_review"), ("QA", "qa"),
+        ("DEV_COMPLETE", "dev_complete"), ("BLOCKED", "blocked"), ("DONE", "done"),
+    )
+    agents_extra = "".join(f"FIBERY_STATE_{u}: F {u}\n" for u, _ in pairs)
+    overlay_extra = "".join(f"state_{l}: O {l}\n" for _, l in pairs)
+    with tempfile.TemporaryDirectory() as tmp:
+        cwd = Path(tmp)
+        _write(cwd / "AGENTS.md", _fibery_agents_md(agents_extra))
+        result = _resolve_tracker(cwd)
+        for u, _ in pairs:
+            assert result[f"TRACKER_STATE_{u}"] == f"F {u}", (u, result)
+        assert result["TRACKER_DEV_COMPLETE_DECLARED"] == "true"
+    with tempfile.TemporaryDirectory() as tmp:
+        cwd = Path(tmp)
+        _write(cwd / ".agentic" / "tracker.yml",
+               "tracker: fibery\nworkspace: t\ndatabases: PM/Task\n" + overlay_extra)
+        result = _resolve_tracker(cwd)
+        for u, l in pairs:
+            assert result[f"TRACKER_STATE_{u}"] == f"O {l}", (u, result)
+        assert result["TRACKER_DEV_COMPLETE_DECLARED"] == "true"
+    # Undeclared dev-complete inherits Done and is not declared, as on Jira.
+    with tempfile.TemporaryDirectory() as tmp:
+        cwd = Path(tmp)
+        _write(cwd / "AGENTS.md", _fibery_agents_md("FIBERY_STATE_DONE: Shipped\n"))
+        result = _resolve_tracker(cwd)
+        assert result["TRACKER_STATE_DEV_COMPLETE"] == "Shipped"
+        assert result["TRACKER_DEV_COMPLETE_DECLARED"] == "false"
+    print("PASS test_FB2_state_keys_map_on_both_surfaces")
+
+
+def test_FB3_overlay_view_and_create_fields_map():
+    with tempfile.TemporaryDirectory() as tmp:
+        cwd = Path(tmp)
+        _write(cwd / ".agentic" / "tracker.yml",
+               "tracker: fibery\nworkspace: t\ndatabases: PM/Task\nview: My View\n"
+               "create_fields: Project=abc-123\nprefix: Task\n")
+        result = _resolve_tracker(cwd)
+        assert result["_overlay_status"] == "ok", result
+        assert result["FIBERY_VIEW"] == "My View"
+        assert result["FIBERY_CREATE_FIELDS"] == "Project=abc-123"
+        assert "TICKET_PREFIX" not in result, result
+    print("PASS test_FB3_overlay_view_and_create_fields_map")
+
+
+def test_FB4_agents_md_fibery_resolves_normalized():
+    with tempfile.TemporaryDirectory() as tmp:
+        cwd = Path(tmp)
+        _write(cwd / "AGENTS.md", _fibery_agents_md("TICKET_PREFIX: AAI\n"))
+        result = _resolve_tracker(cwd)
+        assert result["TRACKER"] == "fibery"
+        assert result["_source"] == "agents-md"
+        assert result["_agents_md_guard"] is None
+        assert result["FIBERY_DATABASES"] == "Task=PM/Task, Bug=PM/Bug"
+        assert "TICKET_PREFIX" not in result
+        r = _run_cli(["resolve", "--json"], cwd, _git_env(cwd))
+        assert r.returncode == 0, r.stderr
+        parsed = json.loads(r.stdout)
+        assert parsed["FIBERY_DATABASES"] == "Task=PM/Task, Bug=PM/Bug"
+        assert parsed["FIBERY_WORKSPACE"] == "tuckernuck"
+        assert "TICKET_PREFIX" not in parsed
+    print("PASS test_FB4_agents_md_fibery_resolves_normalized")
+
+
+def test_FB5_pipeline_order_warns_on_both_surfaces():
+    with tempfile.TemporaryDirectory() as tmp:
+        cwd = Path(tmp)
+        _write(cwd / "AGENTS.md", _fibery_agents_md("FIBERY_PIPELINE_ORDER: QA, QA\n"))
+        r = _run_cli(["resolve"], cwd, _git_env(cwd))
+        assert r.returncode == 0, r.stderr
+        assert "WARNING: FIBERY_PIPELINE_ORDER 'QA, QA' is not a valid ordering" in r.stderr, r.stderr
+    with tempfile.TemporaryDirectory() as tmp:
+        cwd = Path(tmp)
+        _write(cwd / ".agentic" / "tracker.yml",
+               "tracker: fibery\nworkspace: t\ndatabases: PM/Task\npipeline_order: QA, QA\n")
+        r = _run_cli(["resolve"], cwd, _git_env(cwd))
+        assert r.returncode == 0, r.stderr
+        assert "WARNING: pipeline_order 'QA, QA' is not a valid ordering" in r.stderr, r.stderr
+    print("PASS test_FB5_pipeline_order_warns_on_both_surfaces")
+
+
+def test_FB6_agents_md_guard_exits_2_without_linear_fallthrough():
+    linear = "\n## Linear\n- Team: FRM\n- Workspace: acme\n"
+    cases = (
+        (_fibery_agents_md(linear, databases=None), "missing FIBERY_DATABASES"),
+        (_fibery_agents_md(linear, workspace=None), "missing FIBERY_WORKSPACE"),
+        (_fibery_agents_md(linear, databases="S/User Story"), "invalid FIBERY_DATABASES: "),
+        (_fibery_agents_md(databases="S/User Story"), "invalid FIBERY_DATABASES: "),
+    )
+    for text, detail in cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            _write(cwd / "AGENTS.md", text)
+            # A valid overlay never suppresses the guard.
+            _write(cwd / ".agentic" / "tracker.yml",
+                   "tracker: fibery\nworkspace: t\ndatabases: PM/Task\n")
+            result = _resolve_tracker(cwd)
+            guard = result["_agents_md_guard"]
+            assert guard and guard.startswith("Fibery tracker config invalid: " + detail), guard
+            assert guard.endswith(
+                " - fix the TRACKER: fibery section in AGENTS.md (see tracker-fibery.md §Config)."
+            ), guard
+            assert result["TRACKER"] == "none"
+            for cmd in (["resolve", "--json"], ["show", "--scope", "effective"]):
+                r = _run_cli(cmd, cwd, _git_env(cwd))
+                assert r.returncode == 2, (cmd, r.stdout, r.stderr)
+                assert guard in r.stderr, (cmd, r.stderr)
+            parsed = json.loads(_run_cli(["resolve", "--json"], cwd, _git_env(cwd)).stdout)
+            assert parsed["TRACKER"] == "none"
+    print("PASS test_FB6_agents_md_guard_exits_2_without_linear_fallthrough")
+
+
+def test_FB7_sole_source_overlay_invalid_or_missing_databases_unusable():
+    for body, reason in (
+        ("databases: S/User Story\n", "invalid FIBERY_DATABASES: "),
+        ("databases: Task=S/Task, task=S/Bug\n", "invalid FIBERY_DATABASES: duplicate prefix"),
+        ("", "missing required field(s) for tracker 'fibery': databases"),
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            _write(cwd / ".agentic" / "tracker.yml", "tracker: fibery\nworkspace: t\n" + body)
+            result = _resolve_tracker(cwd)
+            assert result["_overlay_status"] == "unusable", result
+            assert result["_overlay_reason"].startswith(reason), result
+            assert result["TRACKER"] == "none"
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            _write(cwd / ".agentic" / "tracker.yml",
+                   "tracker: fibery\nworkspace: t\ntransitions: manual\n" + body)
+            result = _resolve_tracker(cwd)
+            assert result["_overlay_status"] == "no_tracker", result
+            assert result["_overlay_reason"].startswith(reason), result
+            assert result["TRACKER_TRANSITIONS_MODE"] == "manual"
+    print("PASS test_FB7_sole_source_overlay_invalid_or_missing_databases_unusable")
+
+
+def test_FB8_merged_invalid_databases_discards_overlay():
+    with tempfile.TemporaryDirectory() as tmp:
+        cwd = Path(tmp)
+        _write(cwd / "AGENTS.md", _fibery_agents_md())
+        _write(cwd / ".agentic" / "tracker.yml",
+               "tracker: fibery\ndatabases: S/User Story\nview: V\n")
+        result = _resolve_tracker(cwd)
+        assert result["_overlay_status"] == "unusable", result
+        assert result["_overlay_reason"].startswith("invalid FIBERY_DATABASES: "), result
+        assert result["FIBERY_DATABASES"] == "Task=PM/Task, Bug=PM/Bug", result
+        assert "FIBERY_VIEW" not in result
+        assert result["_source"] == "agents-md"
+    with tempfile.TemporaryDirectory() as tmp:
+        cwd = Path(tmp)
+        _write(cwd / "AGENTS.md", _fibery_agents_md())
+        _write(cwd / ".agentic" / "tracker.yml",
+               "tracker: fibery\ndatabases: S/User Story\ntransitions: manual\n")
+        result = _resolve_tracker(cwd)
+        assert result["_overlay_status"] == "no_tracker", result
+        assert result["FIBERY_DATABASES"] == "Task=PM/Task, Bug=PM/Bug", result
+    # A valid, equivalent spelling is normalized and is not an override.
+    with tempfile.TemporaryDirectory() as tmp:
+        cwd = Path(tmp)
+        _write(cwd / "AGENTS.md", _fibery_agents_md())
+        _write(cwd / ".agentic" / "tracker.yml",
+               "tracker: fibery\ndatabases: PM/Task,Bug=PM/Bug\n")
+        result = _resolve_tracker(cwd)
+        assert result["_overlay_status"] == "ok", result
+        assert result["_source"] == "merged"
+        assert result["FIBERY_DATABASES"] == "Task=PM/Task, Bug=PM/Bug"
+        assert result["_overridden"] == [], result
+    print("PASS test_FB8_merged_invalid_databases_discards_overlay")
+
+
+def test_FB9_merged_jira_overridden_order_unchanged():
+    with tempfile.TemporaryDirectory() as tmp:
+        cwd = Path(tmp)
+        _write(cwd / "AGENTS.md", AGENTS_MD_JIRA_FULL)
+        _write(cwd / ".agentic" / "tracker.yml",
+               "tracker: jira\nprefix: MYDS\nbase_url: https://other.atlassian.net\n")
+        result = _resolve_tracker(cwd)
+        assert result["_overridden"] == ["TICKET_PREFIX", "JIRA_BASE_URL"], result["_overridden"]
+    print("PASS test_FB9_merged_jira_overridden_order_unchanged")
+
+
+def test_FB10_init_fibery_writes_overlay():
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "repo"
+        env = _init_repo(repo)
+        _write(repo / ".gitignore", ".agentic/tracker.yml\n")
+        r = _run_cli(["init", "--tracker", "fibery", "--workspace", "https://Tuckernuck.fibery.io",
+                      "--databases", "PM/Task, Bug=PM/Bug", "--view", "Sprint"], repo, env)
+        assert r.returncode == 0, r.stderr
+        text = (repo / ".agentic" / "tracker.yml").read_text(encoding="utf-8")
+        assert "tracker: fibery\nworkspace: tuckernuck\ndatabases: Task=PM/Task, Bug=PM/Bug\nview: Sprint\n" in text, text
+        result = _resolve_tracker(repo)
+        assert result["_overlay_status"] == "ok" and result["TRACKER"] == "fibery", result
+
+        r2 = _run_cli(["init", "--tracker=fibery", "--workspace", "t"], repo, env)
+        assert r2.returncode == 2, r2.stderr
+        assert any(line.startswith("usage: ds-tracker init") for line in r2.stderr.splitlines()), r2.stderr
+
+        r3 = _run_cli(["init", "--tracker", "fibery", "--workspace", "t",
+                       "--databases", "S/User Story", "--force"], repo, env)
+        assert r3.returncode == 4, r3.stderr
+
+        r4 = _run_cli(["init", "--tracker", "fibery", "-h"], repo, env)
+        assert r4.returncode == 0 and "--databases" in r4.stdout, r4.stdout
+    print("PASS test_FB10_init_fibery_writes_overlay")
+
+
+def test_FB11_set_invalid_databases_exits_4():
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "repo"
+        env = _init_repo(repo)
+        _write(repo / ".gitignore", ".agentic/tracker.yml\n")
+        r = _run_cli(["set", "databases", "S/User Story"], repo, env)
+        assert r.returncode == 4, r.stderr
+        assert not (repo / ".agentic" / "tracker.yml").exists()
+        r2 = _run_cli(["set", "databases", "Story=S/User Story"], repo, env)
+        assert r2.returncode == 0, r2.stderr
+    print("PASS test_FB11_set_invalid_databases_exits_4")
+
+
+def test_FB12_parser_byte_identity_with_reference():
+    env = dict(os.environ, COLUMNS="80", PYTHON_COLORS="0", NO_COLOR="1")
+    for args in (["init", "-h"], ["init"], ["init", "--tracker", "jira"],
+                 ["init", "--tracker", "jyra"], ["init", "--track", "fibery"], []):
+        live = subprocess.run([sys.executable, str(_BIN_PATH)] + args,
+                              capture_output=True, text=True, env=env)
+        ref = subprocess.run([sys.executable, str(_REF_PARSER)] + args,
+                             capture_output=True, text=True, env=env)
+        assert (live.stdout, live.stderr, live.returncode) == (
+            ref.stdout, ref.stderr, ref.returncode), (args, live, ref)
+    print("PASS test_FB12_parser_byte_identity_with_reference")
+
+
+def test_FB13_databases_grammar():
+    parse = _mod._parse_fibery_databases
+    entries, err = parse(" Space A/Task , Story=Space A/User Story ")
+    assert err is None and entries == [("Task", "Space A", "Task"), ("Story", "Space A", "User Story")]
+    for bad in ("S/User Story", "Task", "/Task", "S/", "1x=S/T", "S/T,", "T=S/T, t=S/B"):
+        entries, err = parse(bad)
+        assert err and entries == [], bad
+    print("PASS test_FB13_databases_grammar")
+
+
 if __name__ == "__main__":
     test_A_no_overlay_jira_agents_md_byte_identical()
     test_A2_no_overlay_linear_agents_md()
@@ -1427,3 +1718,16 @@ if __name__ == "__main__":
     test_AB5_no_tracker_path_discloses_transitions_override()
     test_AB3_transitions_manual_with_agents_md_declared_tracker_and_no_tracker_overlay()
     test_AB6_effective_view_surfaces_transitions_mode()
+    test_FB1_workspace_forms_resolve_to_slug()
+    test_FB2_state_keys_map_on_both_surfaces()
+    test_FB3_overlay_view_and_create_fields_map()
+    test_FB4_agents_md_fibery_resolves_normalized()
+    test_FB5_pipeline_order_warns_on_both_surfaces()
+    test_FB6_agents_md_guard_exits_2_without_linear_fallthrough()
+    test_FB7_sole_source_overlay_invalid_or_missing_databases_unusable()
+    test_FB8_merged_invalid_databases_discards_overlay()
+    test_FB9_merged_jira_overridden_order_unchanged()
+    test_FB10_init_fibery_writes_overlay()
+    test_FB11_set_invalid_databases_exits_4()
+    test_FB12_parser_byte_identity_with_reference()
+    test_FB13_databases_grammar()

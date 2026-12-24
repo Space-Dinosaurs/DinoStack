@@ -64,6 +64,30 @@ _eq "--ticket sets ticket_id" "$(_field "$PLAIN" 'd["ticket_id"]' --ticket DS-3 
 _eq "goal_mode=open_goal wins over ids" "$(_field "$PLAIN" 'd["mode"]' DS-1 DS-2 goal_mode=open_goal max_iterations=3)" "open_goal"
 _eq "an issue URL keys the loop on its id" "$(_field "$PLAIN" 'd["loop_key"]' https://linear.app/w/issue/ENG-4/title)" "ENG-4"
 
+echo "--- Fibery ids (TRACKER=fibery accepts only configured prefixes and entity URLs) ---"
+FIB="$TMP_ROOT/fibery"
+mkdir -p "$FIB/.agentic"
+printf 'tracker: fibery\nworkspace: tuckernuck\ndatabases: Program Management (PM)/Task, Program Management (PM)/Bug\n' \
+  > "$FIB/.agentic/tracker.yml"
+FURL="https://Tuckernuck.fibery.io/Program_Management_(PM)/Task/4958"
+_eq "fibery: a configured-prefix id" "$(_field "$FIB" 'd["ticket_id"]' Task-4958)" "Task-4958"
+_eq "fibery: an entity URL" "$(_field "$FIB" 'd["ticket_id"]' "$FURL")" "Task-4958"
+_eq "fibery: an entity URL with ?query#fragment" "$(_field "$FIB" 'd["ticket_id"]' "$FURL?x#y")" "Task-4958"
+_eq "fibery: a slugged, percent-encoded URL" \
+  "$(_field "$FIB" 'd["ticket_id"]' 'https://tuckernuck.fibery.io/Program_Management_%28PM%29/Bug/Login-fails-947')" "Bug-947"
+_eq "fibery: a case-mismatched prefix is rejected" "$(_field "$FIB" 'd["ticket_id"]' task-4958)" "None"
+_eq "fibery: an uppercase Jira-shaped id is rejected" "$(_field "$FIB" 'd["ticket_id"]' TASK-4958)" "None"
+_eq "fibery: a mismatched-Space URL is rejected" \
+  "$(_field "$FIB" 'd["ticket_id"]' https://tuckernuck.fibery.io/Other_Space/Task/4958)" "None"
+_eq "fibery: another workspace's URL is rejected" \
+  "$(_field "$FIB" 'd["ticket_id"]' 'https://other.fibery.io/Program_Management_(PM)/Task/4958')" "None"
+_eq "fibery: two ids are batch" "$(_field "$FIB" 'd["mode"]' Task-1 Bug-2)" "batch"
+JIRA_CFG="$TMP_ROOT/jira-cfg"
+mkdir -p "$JIRA_CFG/.agentic"
+printf 'tracker: jira\nprefix: DS\nbase_url: https://x.atlassian.net\n' > "$JIRA_CFG/.agentic/tracker.yml"
+_eq "jira: a Fibery-shaped id is rejected" "$(_field "$JIRA_CFG" 'd["ticket_id"]' Task-4958)" "None"
+_eq "jira: a Jira id still parses" "$(_field "$JIRA_CFG" 'd["ticket_id"]' DS-12)" "DS-12"
+
 echo "--- procedure injection ---"
 _inject_check() { # _inject_check <dir> <label> <ref> <args...>
   local dir="$1" label="$2" ref="$3" out first_heading close_line body_first

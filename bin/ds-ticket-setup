@@ -159,7 +159,7 @@ _ts_usage() {
 # live in plain functions and run as python3 -c "$(...)".
 _ts_classify_py() {
 cat <<'PY'
-import re, sys
+import json, os, re, sys, urllib.parse
 raw = sys.stdin.read()
 open_goal = False
 for m in re.finditer(r'(\w+)=("[^"]*"|\S+)', raw):
@@ -169,13 +169,52 @@ raw = re.sub(r'(?:^|\s)\w+=("[^"]*"|\S+)', " ", raw)
 bare = re.compile(r'^[A-Z][A-Z0-9_]+-\d+$')
 urls = (re.compile(r'^https?://[^/]+/browse/([A-Z][A-Z0-9_]+-\d+)'),
         re.compile(r'^https?://linear\.app/[^/]+/issue/([A-Z][A-Z0-9_]+-\d+)'))
+try:
+    tracker = json.loads(os.environ.get("TS_TRACKER") or "")
+except ValueError:
+    tracker = None
+if not isinstance(tracker, dict):
+    tracker = {}
+fibery = tracker.get("TRACKER") == "fibery"
+# FIBERY_DATABASES arrives normalized by ds-tracker: "P=Space/Db, ...".
+fibery_dbs = []
+for entry in (tracker.get("FIBERY_DATABASES") or "").split(","):
+    prefix, _, target = entry.strip().partition("=")
+    space, _, db = target.rpartition("/")
+    if prefix and space and db:
+        fibery_dbs.append((prefix, space.replace(" ", "_"), db.replace(" ", "_")))
+fibery_host = (tracker.get("FIBERY_WORKSPACE") or "").lower() + ".fibery.io"
+
+
+def fibery_id(tok):
+    m = re.match(r'^([A-Za-z][A-Za-z0-9_]*)-(\d+)$', tok)
+    if m:
+        return tok if any(m.group(1) == p for p, _, _ in fibery_dbs) else None
+    u = urllib.parse.urlsplit(tok)
+    if u.scheme.lower() not in ("http", "https") or (u.hostname or "") != fibery_host:
+        return None
+    segs = urllib.parse.unquote(u.path).strip("/").split("/")
+    if len(segs) < 3:
+        return None
+    m = re.match(r'^(?:.*-)?(\d+)$', segs[-1])
+    if not m:
+        return None
+    for p, space, db in fibery_dbs:
+        if segs[-3] == space and segs[-2] == db:
+            return "%s-%s" % (p, m.group(1))
+    return None
+
+
 ids = []
 for tok in re.split(r'[,\s]+', raw):
-    tid = tok if bare.match(tok) else None
-    for rx in urls:
-        m = rx.match(tok)
-        if m:
-            tid = m.group(1)
+    if fibery:
+        tid = fibery_id(tok)
+    else:
+        tid = tok if bare.match(tok) else None
+        for rx in urls:
+            m = rx.match(tok)
+            if m:
+                tid = m.group(1)
     if tid and tid not in ids:
         ids.append(tid)
 mode = "open_goal" if open_goal else ("batch" if len(ids) >= 2 else "single")
@@ -404,11 +443,16 @@ _ts_main() {
   fi
   [ -n "$AE_REPO_DIR" ] || AE_REPO_DIR="$self_root"
 
+  local tracker_json=""
+  if [ "$rework_only" = false ] && [ -x "$self_root/bin/ds-tracker" ]; then
+    tracker_json="$("$self_root/bin/ds-tracker" resolve --json --project-root "$repo")" || true
+  fi
+
   # Classify the input: trailing goal_mode=open_goal, and the ticket ids a
   # bare id or single-issue URL names. Search/filter URLs, screenshots and
   # freeform text stay Phase 0's job.
   local parsed mode ticket_id
-  parsed="$(printf '%s' "$raw_input" | python3 -c "$(_ts_classify_py)")" \
+  parsed="$(printf '%s' "$raw_input" | TS_TRACKER="$tracker_json" python3 -c "$(_ts_classify_py)")" \
     || { echo "ds-ticket-setup: could not classify <input>" >&2; return 2; }
   mode="$(printf '%s\n' "$parsed" | sed -n 1p)"
   ticket_id="$(printf '%s\n' "$parsed" | sed -n 2p)"
@@ -427,11 +471,6 @@ _ts_main() {
   [ "$REWORK_DETECTION" = "false" ] || REWORK_DETECTION=true
   TICKET_ID="$ticket_id"
   ae_rework_detect
-
-  local tracker_json=""
-  if [ "$rework_only" = false ] && [ -x "$self_root/bin/ds-tracker" ]; then
-    tracker_json="$("$self_root/bin/ds-tracker" resolve --json --project-root "$repo")" || true
-  fi
 
   local out
   out="$(TS_REPO_DIR="$AE_REPO_DIR" TS_SELF_ROOT="$self_root" TS_MODE="$mode" \
