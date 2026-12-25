@@ -27,7 +27,8 @@ Public API:
 Decision, first match wins, from the agent's `.meta.json` under
 `<transcript_path minus .jsonl>/subagents/`:
     1. no metadata (other session, unknown name): allow
-    2. unreadable metadata, or any error: allow
+    2. unreadable metadata, or any error: allow (a lookup by name skips
+       unreadable files and decides on the rest)
     3. `worktreeCleanlyRemoved`: refuse, "removed"
     4. no `worktreePath`: allow
     5. the path does not exist: refuse, "missing"
@@ -83,15 +84,16 @@ MESSAGE = (
 )
 ON_BRANCH = (
     "At its last recorded finish, it had branch `{branch}` checked out at "
-    "commit `{head}`; check that its work is there."
+    "commit `{head}`; check that its work is there. "
+    "If the branch is gone, start from the commit."
 )
 DETACHED = (
     "At its last recorded finish, it had commit `{head}` checked out with no "
     "branch; check that its work is there."
 )
-NOT_RECORDED = (
-    "The branch was not recorded; find it from the old agent's report or "
-    "`git log --all`."
+NOT_FOUND = (
+    "No record of the branch it finished on was found; find it from the old "
+    "agent's report or `git log --all`."
 )
 
 
@@ -119,8 +121,15 @@ def _find_agents(data: dict) -> list:
         if path.exists():
             return [read(path)]
     name = re.sub(r"\s*\[[^\[\]]*\]$", "", to)
-    agents = [read(path) for path in sorted(folder.glob("agent-*.meta.json"))]
-    return [(agent, meta) for agent, meta in agents if meta.get("name") == name]
+    agents = []
+    for path in sorted(folder.glob("agent-*.meta.json")):
+        try:
+            agent, meta = read(path)
+            if meta.get("name") == name:
+                agents.append((agent, meta))
+        except Exception:
+            continue
+    return agents
 
 
 def _last_stop(agent: str, meta: dict, cwd: str) -> dict:
@@ -193,7 +202,7 @@ def _describe(agent: str, meta: dict, cwd: str) -> tuple:
         detail["worktree_path"] = path
     branch, head = recorded.get("branch"), recorded.get("head")
     if meta.get("finished") is not True or not head:
-        return NOT_RECORDED, detail
+        return NOT_FOUND, detail
     detail["head"] = head
     if not branch:
         return DETACHED.format(head=head), detail
@@ -213,7 +222,7 @@ def main() -> None:
         cases = [_refusal(agent, meta, cwd) for agent, meta in agents]
         if not cases or None in cases:
             return
-        location, detail = NOT_RECORDED, {}
+        location, detail = NOT_FOUND, {}
         if len(agents) == 1:
             location, detail = _describe(*agents[0], cwd)
         print(json.dumps({

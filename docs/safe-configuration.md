@@ -181,7 +181,8 @@ installed separately:
   could then work in your own checkout. The sender is told to start a new
   agent instead. After an agent finishes without changes, messages to it can
   be refused for up to 5 minutes even if its folder stays. Each refusal is
-  logged without the message text; fails open on anything it cannot read;
+  logged without the message text; fails open on any error, including
+  when it cannot read that agent's metadata;
   disable via `AE_RESUME_GUARD_DISABLE=1`, set before the session starts.
 - [`deny-subagent-bash-prompt.py`](../hooks/deny-subagent-bash-prompt.py)
   - PermissionRequest (all tools); runs when Claude Code is about to ask you

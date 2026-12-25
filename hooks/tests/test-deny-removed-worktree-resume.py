@@ -173,6 +173,18 @@ def test_recipient_forms():
     assert sb.send(AGENT)
 
 
+def test_name_lookup_skips_only_the_unreadable_files():
+    sb = Sandbox()
+    sb.meta(agent="a75b8a0249e312d10", name="alpha", finished=True,
+            worktreeCleanlyRemoved=True)
+    _unreadable_metadata(sb)
+    with open(os.path.join(sb.agents, "agent-a0.meta.json"), "w") as f:
+        f.write("[]")
+    assert sb.send("alpha"), "an unrelated agent's bad file let the message through"
+    assert sb.send("beta") is None
+    assert sb.send(AGENT) is None
+
+
 def test_stop_row_is_found_from_a_sender_in_another_repository():
     sb = Sandbox()
     _deleting(sb)
@@ -187,6 +199,7 @@ def test_location_names_only_what_the_last_stop_recorded():
     text = sb.send()
     assert (f"At its last recorded finish, it had branch `feature/other-name` "
             f"checked out at commit `{HEAD}`") in text, text
+    assert "If the branch is gone, start from the commit." in text, text
     assert "worktree-agent-x" not in text, text
 
     sb.stop(path=path, head=HEAD, unchanged=False)
@@ -202,7 +215,7 @@ def test_location_names_only_what_the_last_stop_recorded():
                 worktreeBranch="worktree-agent-x")
     for sb in (stopped_by_hand, no_row):
         text = sb.send()
-        assert "The branch was not recorded" in text, text
+        assert "No record of the branch it finished on was found" in text, text
         assert "worktree-agent-x" not in text and "feature/old" not in text, text
         assert not {"branch", "head"} & set(sb.rows()[0]["detail"]), sb.rows()
 
