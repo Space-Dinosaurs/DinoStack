@@ -1,13 +1,13 @@
 # Preparing a Codex writer
 
 The conductor runs these steps automatically in the invoking project. Use the
-installed DinoStack dispatcher from that project. Follow the
-Codex skill's planning and worktree steps first. Document work takes the
-[shorter route below](#document-work). Other work needs a commit; without one,
-stop and report it. A project with no remotes uses its local base branch, so
-skip the fetch and never ask for a remote. The dispatcher picks the
-base branch without asking. If it refuses, follow its message.
-Keep the primary checkout out of the writer pool.
+installed DinoStack dispatcher from that project. Follow the Codex skill's
+planning and worktree steps first. Document work takes the [shorter route
+below](#document-work). Other work needs a commit; without one, stop and report
+it. A project with no remotes uses its local base branch, so skip the fetch,
+never ask for a remote and [merge locally](#deliver-without-a-remote). The
+dispatcher picks the base branch without asking. If it refuses, follow its
+message. Keep the primary checkout out of the writer pool.
 
 This procedure covers work in the project's own repository. For another
 repository, follow "Worker in another repository" in the
@@ -168,17 +168,33 @@ Reserve the files the worker may write, in the project folder itself:
   --document notes/example.md --document decks/example.md
 ```
 
-Launch it like any other reserved worker, with `agent_type` set to `worker`, and
-put the file paths and the brief in `message`. The patch hook then lets that
-worker write those files and nothing else. The dispatcher accepts only text
-document formats inside the chat's own project. It refuses hidden folders,
-links, files another worker holds, and the names agents load as instructions,
-such as `AGENTS.override.md`, `CLAUDE.local.md` or a `commands` or `prompts`
-folder. It cannot see files that instructions import or configuration names, or
-tell whether the task really is document work; those calls stay with the
-conductor. It takes no plan or review file, because a Skeptic reviews the
-finished documents. When the active profile requires a reviewed plan, as `strict`
-does, finish that review before reserving.
+Launch it like any other reserved worker, with `agent_type` set to `worker`,
+and put the file paths, the outcome rubric and the brief in `message`. The
+patch hook then lets that worker write those files and nothing else. The
+dispatcher accepts only text document formats inside the chat's own project. It
+refuses hidden folders, links, files another worker holds, and the names agents
+load as instructions, such as `AGENTS.override.md`, `CLAUDE.local.md` or a
+`commands` or `prompts` folder. It cannot see files that instructions import or
+configuration names, or tell whether the task really is document work; those
+calls stay with the conductor. It takes no plan or review file, because a
+Skeptic reviews the finished documents. When the active profile requires a
+reviewed plan, as `strict` does, finish that review before reserving.
+
+## Deliver without a remote
+
+**Deliver without a remote.** When `git remote` prints nothing and the branch
+has passed every check its risk tier requires, run exactly this in the primary
+checkout, with the base branch checked out:
+
+`git merge --ff-only --no-autostash --no-overwrite-ignore <branch>`
+
+Keep both `--no-` flags: without them Git can replace an ignored local file or
+stash local edits. The merge is the delivery; there is no PR, and only
+committed files are delivered. If Git refuses, it has changed nothing. Never
+stash, commit, move or discard a local file to make it pass. If the base moved,
+send a fix pass in a new worktree from the new base that cherry-picks the
+branch's commits. If a local file is in the way, or another branch is checked
+out, leave the branch and report its name, the reason and the merge command.
 
 ## Release
 

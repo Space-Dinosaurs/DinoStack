@@ -92,7 +92,9 @@ CODEX_SPAWN_CONTRACT = """**Codex spawn contract.** Delegate with `spawn_agent` 
 isolated checkout, run the following from the invoked project root (`$AE_PROJECT_DIR`).
 Use the explicit role for read-only agents and project capture (`learnings-agent`,
 `learning-extractor`, `wrap-ticket`). Those roles retain their own output restrictions
-in the invoking project and do not reserve an implementation checkout.
+in the invoking project and do not reserve an implementation checkout. Start every reviewer without
+this chat's history: when `spawn_agent` takes `fork_turns`, set it to `none`. Omitting it copies the
+whole chat. Put everything the reviewer needs in the brief.
 
 Document work (`$AE_REPO_DIR/content/rules/conventions.md`, Git Workflow) skips steps 1 to 8, Git setup
 included. Follow "Document work" in `$AE_REPO_DIR/docs/codex-worker.md` instead.
@@ -146,6 +148,18 @@ or a specific blocker per outcome. A completed side task does not end the agreed
 When tracking is enabled, use `$AE_REPO_DIR/bin/ds-continuation status` and update runnable
 and blocked counts per `$AE_REPO_DIR/docs/codex-continuation.md`. If unavailable, keep the
 remaining work in context. Respect pauses and approval limits. A promise grants no authority.
+
+**Deliver without a remote.** When `git remote` prints nothing and the branch has passed every check
+its risk tier requires, run exactly this in the primary checkout, with the base branch checked out:
+
+`git merge --ff-only --no-autostash --no-overwrite-ignore <branch>`
+
+Keep both `--no-` flags: without them Git can replace an ignored local file or stash local edits.
+The merge is the delivery; there is no PR, and only committed files are delivered. If Git refuses,
+it has changed nothing. Never stash, commit, move or discard a local file to make it pass. If the
+base moved, send a fix pass in a new worktree from the new base that cherry-picks the branch's
+commits. If a local file is in the way, or another branch is checked out, leave the branch and
+report its name, the reason and the merge command.
 
 **Retire or hold each checkout at completion.** A carrier's work is complete when the review gates
 on its output have returned, or the work is abandoned, and its agent will be sent no further work.

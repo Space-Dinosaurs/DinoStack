@@ -591,7 +591,7 @@ The definition is in `content/rules/conventions.md` §Git Workflow. Both halves 
 
 1. **Decide at classification**, from the folder listing and the project instructions, before any fetch, worktree or spawn. State it with the risk as `Document work doc-<id>: <files>`, where `<id>` is 4 hex characters minted once. Run no Git setup and ask no Git question.
 2. **Record the starting state.** In the project folder, save `find . -type f -not -path './.git/*' -not -path './.agentic/*' -exec shasum {} + | sort -k 2` to a private `mktemp -d` folder. It covers files that already had edits, and folders without Git.
-3. **One writer, at every tier.** Low only drops the Skeptic; the conductor still does not write the files itself. Spawn one general-purpose subagent without isolation (`general-purpose` on Claude Code; on Codex, a `worker` reserved with `--document`, `docs/codex-worker.md`). Name every file it may write, by absolute path. Give each file to one writer at a time.
+3. **One writer, at every tier.** Low only drops the Skeptic; the conductor still does not write the files itself. Spawn one general-purpose subagent without isolation (`general-purpose` on Claude Code; on Codex, a `worker` reserved with `--document`, `docs/codex-worker.md`). Name every file it may write, by absolute path. Give each file to one writer at a time. When a Skeptic will review, write an outcome rubric from the user's request, with each row typed `deterministic` or `judgment` (`content/references/planning-artifacts.md` §Brief template), and put it in both the writer's and the reviewer's brief.
 4. **Existing files.** The writer works from the file on disk, including uncommitted edits. Before changing one it copies it to its own `mktemp -d` folder and returns that path. It makes targeted edits, never a whole-file rewrite, and touches no other file. Neither the writer nor the conductor runs `git stash`, `checkout`, `restore`, `reset`, `clean`, `add` or `commit`.
 5. **Compare.** After the writer returns, run the command from item 2 again and `diff` the two lists. Report any changed file that was not named, and do not revert it: it may be the user's own edit.
 6. **Review.** Risk tier is unchanged: a research note or deck is Elevated. Its route is the one the active profile gives (`content/sections/04-risk-classification.md` §Elevated routes). On the full route, which `strict` always takes, the plan is reviewed before the writer is reserved or spawned. On either route a fresh Skeptic reviews the finished files with the document brief of `content/commands/ds-skeptic.md`, plus a check of cited sources. Field 6 is `doc-<id> | <files>` and names the saved copy of each file that existed before. A fix goes to a new writer under these same rules.
@@ -604,17 +604,15 @@ If a file outside the list or any code turns out to be needed, the writer stops 
 This covers code and every other isolated task when `git remote` prints nothing. A remote with another name is not this case.
 
 - **Base:** the declared `BASE_BRANCH`, else the branch checked out in the primary checkout, also when resolved from a linked worktree. Leftover branches named `develop` or `main` do not count. If the declared branch does not exist, or no branch is checked out, stop and report it. The worktree branches from the base and the diff is reviewed against it. The worker does not see uncommitted edits; name any that matter in the brief.
-- **Deliver:** after sign-off, with the base checked out, run this in the primary checkout. The merge is the delivery; there is no PR. It carries only committed files, so the worker commits everything it delivers.
-
-  ```bash
-  git merge --ff-only --no-autostash --no-overwrite-ignore <branch>
-  ```
-
-  Keep both `--no-` flags. Without them Git can replace an ignored local file or stash local edits. With them it refuses, changing nothing, whenever a local file is in the way. Never stash, commit, move or discard a local file to make it pass.
 - **Fix passes:** a new worker continues the unmerged local branch, in its worktree or in a new worktree on that branch, with no fetch or push. This replaces the `origin` steps of "Fix passes" (`content/sections/02-delegation.md`) and §Round-N rework mechanic. Git allows a branch in one worktree only, so before using a new one, retire the old one or run `git checkout --detach` in it. On Codex, reserve with `--ticket-branch <branch>`.
-- **Refused:** if the base moved, send a fix pass in a new worktree from the new base that cherry-picks the branch's commits. If a local file is in the way, or another branch is checked out, leave the branch and report its name, the reason and the merge command.
 - Without a commit, or without Git, an isolated worker cannot start. Report that and stop; creating the repository or its first commit is the operator's decision.
 - `/ds-implement-ticket` delivers by PR and still needs a remote.
+
+**Deliver without a remote.** When `git remote` prints nothing and the branch has passed every check its risk tier requires, run exactly this in the primary checkout, with the base branch checked out:
+
+`git merge --ff-only --no-autostash --no-overwrite-ignore <branch>`
+
+Keep both `--no-` flags: without them Git can replace an ignored local file or stash local edits. The merge is the delivery; there is no PR, and only committed files are delivered. If Git refuses, it has changed nothing. Never stash, commit, move or discard a local file to make it pass. If the base moved, send a fix pass in a new worktree from the new base that cherry-picks the branch's commits. If a local file is in the way, or another branch is checked out, leave the branch and report its name, the reason and the merge command.
 
 ## Session-start prune script
 
