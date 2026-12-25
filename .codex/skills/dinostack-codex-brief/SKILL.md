@@ -43,9 +43,13 @@ Use the explicit role for read-only agents and project capture (`learnings-agent
 `learning-extractor`, `wrap-ticket`). Those roles retain their own output restrictions
 in the invoking project and do not reserve an implementation checkout.
 
+Document work (`$AE_REPO_DIR/content/rules/conventions.md`, Git Workflow) skips steps 1 to 8, Git setup
+included. Follow "Document work" in `$AE_REPO_DIR/docs/codex-worker.md` instead.
+
 1. Read `$AE_REPO_DIR/docs/codex-worker.md`. Classify the task, complete applicable planning and
-   Skeptic review, then run `git fetch origin`. Stop on any failure. Never use the shared checkout
-   as a fallback. A commented marker is inert. Check `$AE_REPO_DIR/bin/ds-status --codex`.
+   Skeptic review, then run `git fetch origin`. Stop on any failure. If `git remote` prints nothing,
+   skip the fetch and use the local branch wherever these steps name `origin`. Never use the
+   shared checkout as a fallback. A commented marker is inert. Check `$AE_REPO_DIR/bin/ds-status --codex`.
 2. Resolve `BASE_BRANCH` with
    `$AE_REPO_DIR/bin/ds-codex-dispatch base-branch "$AE_PROJECT_DIR"`. This applies the
    canonical precedence: the first `BASE_BRANCH: <branch>` in project `AGENTS.md` that ends its line

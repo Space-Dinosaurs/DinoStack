@@ -1,6 +1,6 @@
 # methodology baseline: one <basename> <sha256> line per content/sections/[0-9][0-9]-*.md
 01-activation-preflight.md b594c8596e542f53fd0a4fc7be1fe3dc8672f1a13d45a6cbc629046560091e39
-02-delegation.md 5f7b130e3f08451fa33425ab17e7770077af38eb0d2434d29bd7f9ad587fcf85
+02-delegation.md 9d7db3b29b5aa726172ff183346a83c11e84e7325d68a1fa35ab218e183ccd3a
 03-planning-artifacts.md 295ba7991291ca0644130ac768ac2c615d656e72c608be8dcf5bd1b84fb54596
 04-risk-classification.md e107db02ec1a0267a574db4e48f89ed2cc7cfcd01af7b5b6c55e7581f79a1ce1
 05-qa-gate.md 1631b84a87bcda4c7aaa225f197011f00e6a3293c4036bb4805ceba7591e731f
@@ -9,5 +9,5 @@
 08-task-state-file.md 1116e2b83dae5f66ae9e3576f5c82a03d1d081b53919232228f8726a96aa4650
 09-events-log.md 181c7fd853fcce4277819d73d8b7e931d5fe63c6ed399527f72e0f6151fa6848
 10-task-decomposition.md 136e6d995a4439b6b4427ad70ecf447701671b01ced9c76e17f6b222a6e73ee6
-11-worktree-lifecycle.md f0b57da17a533937ede7b2e3c3b2ca699e7cf36db29a282284769e70e62a3ad6
+11-worktree-lifecycle.md 5212b3f1b5b9deb49b4aa68b0fc41184ba70055a955d3a576e5e3795c4036db9
 12-protocol-details.md ba5eb7ad652840ee660f65c23d244d696fcf0527d7b3b2d5a5dc597ee2c590c2
