@@ -218,7 +218,7 @@ Purpose, not path, sets owner and trigger. Path classification (<code>bin/tests/
   pre { font-size: 0.72em; padding: 0.4em 0.7em; line-height: 1.3; margin: 0.2em 0 0.5em 0; }
 </style>
 
-**There is no in-place exception.** The mandate applies to every shippable-edit spawn:
+**These roles have no in-place exception.** Document work uses none of them; the mandate applies to every shippable-edit spawn:
 
 - Elevated-risk engineer spawns require isolation (standard case)
 - Trivial-path solo engineer spawns also require isolation - the lightweight posture (no Skeptic, no brief) is preserved; only the execution location changes

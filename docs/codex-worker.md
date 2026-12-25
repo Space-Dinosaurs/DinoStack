@@ -2,8 +2,10 @@
 
 The conductor runs these steps automatically in the invoking project. Use the
 installed DinoStack dispatcher from that project. Follow the
-Codex skill's planning and worktree steps first. If the project has no commit or
-origin, stop and establish that baseline with the owner. The dispatcher picks the
+Codex skill's planning and worktree steps first. Document work takes the
+[shorter route below](#document-work). Other work needs a commit; without one,
+stop and report it. A project with no remotes uses its local base branch, so
+skip the fetch and never ask for a remote. The dispatcher picks the
 base branch without asking. If it refuses, follow its message.
 Keep the primary checkout out of the writer pool.
 
@@ -87,7 +89,8 @@ For a preseeded ticket or rework with an existing branch on origin, add
 be NAME and match the remote ticket tip, which must descend from the current
 remote base. For Elevated work on this path use a full review with
 `base_commit` set to that ticket tip. Without this option the required
-revision is the remote base itself.
+revision is the remote base itself. With no remotes, NAME is the local branch
+and `base_commit` its tip.
 
 Preparation checks the advertised revision against any approval before
 fetching, verifies a clean linked worktree on a dedicated branch at that
@@ -150,6 +153,34 @@ shell command as a patch only when Codex does: one `apply_patch` heredoc, alone
 or after a single `cd <folder> &&`. Any other form, such as several patches
 in one command, runs unchecked. For a worker's shell patch from another folder,
 DinoStack counts as on when it is on for that folder or for the chat's folder.
+
+## Document work
+
+Use this when the task meets the document-work definition in
+[Git Workflow](../content/rules/conventions.md). It needs no commit, remote,
+worktree or Git repository. The rules for the writer and the review are in
+[Document work](../content/references/worktree-lifecycle.md#document-work).
+Reserve the files the worker may write, in the project folder itself:
+
+```sh
+"$AE_REPO_DIR/bin/ds-codex-dispatch" prepare-worker \
+  --checkout "$AE_PROJECT_DIR" --role worker --task example-note --risk Elevated \
+  --document notes/example.md --document decks/example.md
+```
+
+Launch it like any other reserved worker, with `agent_type` set to `worker`, and
+put the file paths and the brief in `message`. The patch hook then lets that
+worker write those files and nothing else. The dispatcher accepts only text
+document formats inside the chat's own project. It refuses hidden folders,
+links, files another worker holds, and the names agents load as instructions,
+such as `AGENTS.override.md`, `CLAUDE.local.md` or a `commands` or `prompts`
+folder. It cannot see files that instructions import or configuration names, or
+tell whether the task really is document work; those calls stay with the
+conductor. It takes no plan or review file, because a Skeptic reviews the
+finished documents. When the active profile requires a reviewed plan, as `strict`
+does, finish that review before reserving.
+
+## Release
 
 When the worker has stopped or the launch has conclusively failed, release
 the reservation from any folder, including after an interrupted session.

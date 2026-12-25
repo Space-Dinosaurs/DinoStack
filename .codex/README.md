@@ -134,7 +134,9 @@ worker or `cross-repo-engineer` keeps its limits. For a worker in another reposi
   leaves the child without patch access. It cannot undo a launch. Codex v2 needs
   the parent transcript to identify the child from the returned task path.
 - `PreToolUse` checks `apply_patch` paths. It blocks conductor edits to shippable files
-  and restricts a bound implementation worker to its assigned checkout. Use absolute
+  and restricts a bound implementation worker to its assigned checkout, or a document
+  worker to the files its reservation lists
+  ([Document work](../docs/codex-worker.md#document-work)). Use absolute
   worktree paths because the child can inherit the conductor's working directory.
   Read-only agents cannot patch files. A `qa-engineer` still needs a reserved checkout
   to run tests but cannot patch it. The named capture roles retain their project

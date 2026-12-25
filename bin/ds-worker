@@ -21,7 +21,7 @@ Failure modes: every refusal exits 2 with a reason. A refused prepare leaves no
                reservation. enforced: false means no DinoStack hook limits the
                worker on that harness.
 
-Performance: prepare fetches from origin; release is one local transaction.
+Performance: prepare fetches from origin unless the repository has no remotes; release is one local transaction.
 """
 
 from __future__ import annotations

@@ -1573,6 +1573,7 @@ class CodexSkillGenerationTests(unittest.TestCase):
         execute(["git", "config", "user.name", "Test"], cwd=project)
         execute(["git", "commit", "--allow-empty", "-qm", "base"], cwd=project)
         (project / "AGENTS.md").write_text("BASE_BRANCH: release/integration\n", encoding="utf-8")
+        execute(["git", "remote", "add", "upstream", str(project / "none")], cwd=project)
         dispatcher = self.repo / "bin/agentic-codex-dispatch"
 
         def resolve(expected: int = 0) -> subprocess.CompletedProcess[str]:

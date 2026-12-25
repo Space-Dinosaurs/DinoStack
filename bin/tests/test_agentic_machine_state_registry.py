@@ -154,6 +154,7 @@ REVIEWED_NOT_DISPOSABLE: Dict[str, str] = {
     "owner.json": "protected: never top-level; lives under wrap/lock/, already disposable via wrap/",
     "pending-<session_id>.json": "protected: never top-level; lives under wrap/, already disposable via wrap/",
     ".agentic": "protected: a nested .agentic tree is a stray, handled by bin/ds-agentic-repair",
+    "documents": "not-project: a reservation key in hooks/lib/worker_reservation.py, never created on disk",
     "dotagentic": "not-project: bin/ds-agentic-repair archive-name mangling, not a file",
     "learnings-agent.session": (
         "unverified: session marker the conductor writes per content/ prose; "
