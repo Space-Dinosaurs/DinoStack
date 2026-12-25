@@ -35,7 +35,8 @@ Public API (CLI):
   invisible to status); 5 protected ignored content
   (detached carriers use the strict allowlist, extended by the primary's
   `.agentic/config.json` `worktree_cleanup_strict_allowlist`, `.agentic/` offenders
-  re-filtered through the protected denylist; any ignored path that is, or
+  re-filtered through the protected denylist; a wholly ignored `.agentic/`
+  holds only when a path inside it is protected; any ignored path that is, or
   contains, a `.git` entry - a separate repository - also holds); 6 another registered
   worktree lies under PATH (removal would delete it); 7 pins: every commit
   named by anything that dies with the private gitdir (HEAD and every
@@ -74,7 +75,7 @@ Public API (CLI):
 Upstream deps: git (subprocess, via PATH); bin/ds-cleanup-worktrees
                (`_git_status_and_ignored`, `_is_protected_ignored_path`,
                `_repo_strict_allowlist`, `_salvage_and_remove`,
-               `_live_cwd_holders`, loaded by resolved path so a
+               `_live_cwd_holders`, `_collapsed_dir_holds_protected`, loaded by resolved path so a
                PATH-symlink invocation still finds it); bin/_lib.py `_run`,
                `resolve_base_branch`;
                env `AE_SESSION_ID` / `CLAUDE_CODE_SESSION_ID` (owner default).
@@ -179,6 +180,7 @@ _is_protected_ignored_path = _cleanup._is_protected_ignored_path
 _repo_strict_allowlist = _cleanup._repo_strict_allowlist
 _salvage_and_remove = _cleanup._salvage_and_remove
 _live_cwd_holders = _cleanup._live_cwd_holders
+_collapsed_dir_holds_protected = _cleanup._collapsed_dir_holds_protected
 
 LEDGER_REL = os.path.join(".agentic", "worktree-cleanup-skips.jsonl")
 NETWORK_TIMEOUT_SECONDS = 30
@@ -863,6 +865,8 @@ def _retire(args: argparse.Namespace) -> int:
         if detached:
             offenders = [rel for rel in offenders
                          if rel.strip("/").split("/")[0] != ".agentic" or _is_protected_ignored_path(rel, path)]
+        offenders = [rel for rel in offenders
+                     if rel != ".agentic/" or _collapsed_dir_holds_protected(rel, path)]
         nested = _nested_worktrees(path, entries)
         offenders += [rel for rel in _ignored_git_repos(path, nested) if rel not in offenders]
         if offenders:

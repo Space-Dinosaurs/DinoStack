@@ -14,6 +14,8 @@
 #          with D2 starting from an older "Bash" entry and a second one in
 #          a later "*" block. A foreign hook in the first "*" block and in the
 #          "Bash" block must survive D2 and D3.
+#          The same three facts hold for
+#          hooks/deny-removed-worktree-resume.py on PreToolUse "SendMessage".
 # Public API: ./bin/tests/test_install_disk_space_warn.sh
 #             Exits 0 on all pass, 1 on any failure.
 # Upstream deps: bash, python3, git, node (transitively, via build.sh), mktemp.
@@ -132,11 +134,13 @@ PYEOF
 
 DISK=(disk-space-warn.sh bash PostToolUse "*")
 PROMPT=(deny-subagent-bash-prompt.py python3 PermissionRequest "*")
+RESUME=(deny-removed-worktree-resume.py python3 PreToolUse SendMessage)
 FOREIGN=foreign-permission-hook.py
 
 if run_script "$INSTALL_SH"; then
   check_wired "D1: one guarded PostToolUse(*) entry, timeout 5, snapshot path" "${DISK[@]}"
   check_wired "D1: one guarded PermissionRequest(*) entry, timeout 5, snapshot path" "${PROMPT[@]}"
+  check_wired "D1: one guarded PreToolUse(SendMessage) entry, timeout 5, snapshot path" "${RESUME[@]}"
 else
   _fail "D1: install failed"
 fi
@@ -169,13 +173,14 @@ if run_script "$INSTALL_SH"; then
   check_foreign D2
   check_wired "D2: a second install leaves one low-disk entry" "${DISK[@]}"
   check_wired "D2: a second install replaces both older entries with one" "${PROMPT[@]}"
+  check_wired "D2: a second install leaves one resume guard entry" "${RESUME[@]}"
 else
   _fail "D2: second install failed"
 fi
 
 if run_script "$UNINSTALL_SH"; then
   check_foreign D3
-  for hook in "${DISK[0]}" "${PROMPT[0]}"; do
+  for hook in "${DISK[0]}" "${PROMPT[0]}" "${RESUME[0]}"; do
     left="$(entries "$hook")"
     if [[ -z "$left" ]]; then
       _pass "D3: uninstall removed the $hook entry"

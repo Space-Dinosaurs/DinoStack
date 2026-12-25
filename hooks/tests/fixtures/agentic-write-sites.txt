@@ -101,6 +101,7 @@ hooks/conductor-overreach-nudge.js::const agenticDir = path.join(resolveAgenticC
 hooks/conductor-overreach-nudge.js::const agenticDir = path.join(resolveAgenticCwd(cwd), '.agentic');#3
 hooks/conductor-overreach-nudge.js::const configPath = path.join(resolveAgenticCwd(cwd), '.agentic', 'config.json');
 hooks/conductor-overreach-nudge.js::return path.join(resolveAgenticCwd(cwd), '.agentic', `${_SENTINEL_PREFIX}${safeId}`);
+hooks/deny-removed-worktree-resume.py::with open(os.path.join(root, ".agentic", "events.jsonl"),
 hooks/enforce-no-abdication.py::config_path = os.path.join(_REPO_ROOT.resolve_agentic_cwd(cwd), ".agentic", "config.json")
 hooks/enforce-planning-artifact-spawn.py::sentinel_path = os.path.join(sentinel_root, ".agentic", ".last-architect-spawn")
 hooks/enforce-skeptic-round-cap.py::return Path(diag["root"]) / ".agentic" / f"skeptic-round-{key}.json"

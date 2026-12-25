@@ -175,6 +175,14 @@ installed separately:
   `${VAR:?}` rewrite, so the agent fixes the command itself; applies to the
   main session and subagents; fails open on anything it cannot parse;
   disable via `AE_RM_GUARD_DISABLE=1`, set before the session starts.
+- [`deny-removed-worktree-resume.py`](../hooks/deny-removed-worktree-resume.py)
+  - PreToolUse (SendMessage); refuses a message that would resume a finished
+  agent whose isolation folder is gone or being deleted, because the agent
+  could then work in your own checkout. The sender is told to start a new
+  agent instead. After an agent finishes without changes, messages to it can
+  be refused for up to 5 minutes even if its folder stays. Each refusal is
+  logged without the message text; fails open on anything it cannot read;
+  disable via `AE_RESUME_GUARD_DISABLE=1`, set before the session starts.
 - [`deny-subagent-bash-prompt.py`](../hooks/deny-subagent-bash-prompt.py)
   - PermissionRequest (all tools); runs when Claude Code is about to ask you
   something, and never approves anything. In `bypassPermissions` mode it

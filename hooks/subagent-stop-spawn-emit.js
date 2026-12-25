@@ -58,6 +58,8 @@
  *            (scanTranscriptSettled(), bounded by
  *            TRANSCRIPT_SETTLE_BUDGET_MS); still missing at the bound, the
  *            partial `tokens` carry a `tokens_note: "partial (...)"`.
+ *          - Isolation folder: `worktree` `{path, branch?, head?, unchanged?}`
+ *            (resolveWorktree()), only when the sidecar has `worktreePath`.
  *          - Model: transcript `message.model` first (never `<synthetic>`),
  *            else the sidecar alias unless `inherit`; `model_source` says
  *            which. `resolved_tier` maps that model by family (haiku 1,
@@ -159,7 +161,10 @@
  *                bounded-subprocess pattern hooks/lib/capture-gap.js
  *                already uses for its own `git diff` call, and this file's
  *                first subprocess dependency. Skipped entirely for any
- *                non-Skeptic completion. Reads
+ *                non-Skeptic completion. For an agent with an isolation
+ *                folder, resolveWorktree() runs `git status` and
+ *                `git rev-list` there and reads `CLAUDE_BASE` from its git
+ *                admin directory. Reads
  *                SubagentStop payload from stdin (fd 0) via the bounded
  *                reader hooks/lib/stdin-guard.js (readStdinGuarded).
  *                Reads [cwd]/.agentic/events.jsonl - bounded on BOTH the
@@ -229,6 +234,8 @@
  *                        `data.diff_lines` as `-` when absent rather than
  *                        zero-filling it, per this event's own
  *                        present-or-absent-with-`calibration_note` contract.
+ *                        hooks/deny-removed-worktree-resume.py reads
+ *                        `data.worktree`.
  *
  * Failure modes: Fully fail-open, mirroring hooks/pre-tool-use-spawn-emit.js.
  *                Entire body wrapped in try/catch; ALWAYS process.exit(0).
@@ -377,6 +384,8 @@
  *              (.claude/install.sh) alongside the rest of this hook's
  *              work, but the margin is materially thinner for a Skeptic
  *              completion than for any other agent's.
+ *              resolveWorktree() runs last, for any agent with an isolation
+ *              folder, and stops at WORKTREE_DEADLINE_MS (4500ms).
  *
  *              The events.jsonl scan itself is bounded by
  *              hooks/lib/stdin-guard.js's read path (same as
@@ -441,6 +450,12 @@ const TERMINAL_STOP_REASONS = new Set(['end_turn', 'stop_sequence', 'max_tokens'
 // still leaves headroom under the hook's 5s timeout (.claude/install.sh).
 const TRANSCRIPT_SETTLE_BUDGET_MS = 1000;
 const TRANSCRIPT_SETTLE_POLL_MS = 25;
+
+// resolveWorktree()'s git calls share the smaller of WORKTREE_GIT_TIMEOUT_MS
+// and what is left until WORKTREE_DEADLINE_MS after process start, so the row
+// is still written inside the hook's 5s timeout (.claude/install.sh).
+const WORKTREE_GIT_TIMEOUT_MS = 1500;
+const WORKTREE_DEADLINE_MS = 4500;
 
 /**
  * Claude Code's cwd->project-hash substitution scheme: every '/' becomes
@@ -525,8 +540,8 @@ function nonBlank(v) {
 /**
  * Read and parse a `.meta.json` sidecar, or null when absent, unreadable,
  * empty, or not a JSON object (never throws). Returns
- * `{toolUseId, agentType, model, description}`, each the sidecar's own
- * non-blank string or null.
+ * `{toolUseId, agentType, model, description, worktreePath}`, each the
+ * sidecar's own non-blank string or null.
  */
 function readSidecarFile(sidecarPath) {
   if (!sidecarPath) return null;
@@ -544,7 +559,56 @@ function readSidecarFile(sidecarPath) {
     agentType: nonBlank(obj.agentType),
     model: nonBlank(obj.model),
     description: nonBlank(obj.description),
+    worktreePath: nonBlank(obj.worktreePath),
   };
+}
+
+/** The commit Claude Code created the isolation folder at, or null. */
+function readClaudeBase(worktreePath) {
+  try {
+    const pointer = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(path.join(worktreePath, '.git'), 'utf8'));
+    const base = fs.readFileSync(path.join(path.resolve(worktreePath, pointer[1]), 'CLAUDE_BASE'), 'utf8').trim();
+    return /^[0-9a-f]{40,64}$/.test(base) ? base : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * What the agent's isolation folder held at this stop:
+ * `{path, branch?, head?, unchanged?}`. `unchanged` repeats the test Claude
+ * Code uses to delete the folder: a clean `git status` and no commit in
+ * `CLAUDE_BASE..HEAD`.
+ */
+function resolveWorktree(worktreePath) {
+  const out = { path: worktreePath };
+  const deadline = Math.min(performance.now() + WORKTREE_GIT_TIMEOUT_MS, WORKTREE_DEADLINE_MS);
+  const git = (args) => {
+    const timeout = Math.floor(deadline - performance.now());
+    if (timeout <= 0) throw new Error('no time left');
+    return execFileSync('git', ['--no-optional-locks', ...args], {
+      cwd: worktreePath, timeout, killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  };
+  try {
+    const lines = git(['status', '--porcelain=v2', '--branch', '--untracked-files=normal', '--ignore-submodules=dirty'])
+      .split('\n').filter(Boolean);
+    const header = (name) => {
+      const line = lines.find((l) => l.startsWith(`# branch.${name} `));
+      return line ? line.slice(`# branch.${name} `.length) : null;
+    };
+    const branch = header('head');
+    const head = header('oid');
+    if (branch && branch !== '(detached)') out.branch = branch;
+    if (head && head !== '(initial)') out.head = head;
+
+    const base = readClaudeBase(worktreePath);
+    if (base) {
+      const clean = lines.every((l) => l.startsWith('# '));
+      out.unchanged = clean && git(['rev-list', '--count', `${base}..HEAD`]).trim() === '0';
+    }
+  } catch (_) { /* the fields not yet set stay absent */ }
+  return out;
 }
 
 const TOKEN_BANDS = ['input', 'output', 'cache_creation', 'cache_read', 'cache_creation_5m', 'cache_creation_1h'];
@@ -1616,6 +1680,7 @@ async function run() {
 
     const tokens = scan && scan.tokens ? scan.tokens : null;
     const runTokens = scan && scan.runTokens ? scan.runTokens : null;
+    const worktree = sidecar && sidecar.worktreePath ? resolveWorktree(sidecar.worktreePath) : null;
     append({
       ts: nowIso,
       phase: 'hook',
@@ -1651,6 +1716,7 @@ async function run() {
         ...qaFields,
         ...calibrationFields,
         ...(calibrationNote ? { calibration_note: calibrationNote } : {}),
+        ...(worktree ? { worktree } : {}),
       },
     });
 
