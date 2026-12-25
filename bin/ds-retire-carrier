@@ -55,8 +55,9 @@ Public API (CLI):
   Hold-time pin: recording a hold on a detached carrier (automatic or
   `--hold`, never under `--dry-run`) first pins, on the same
   `carrier-pin/*` names, the maximal candidates (HEAD and the private
-  gitdir's names, or HEAD alone when the gitdir cannot be read) that a
-  local head, a branch reflog or `refs/remotes/origin/*` holds right now,
+  gitdir's names except FETCH_HEAD's, or HEAD alone when the gitdir cannot
+  be read) that a local head, a branch reflog or `refs/remotes/origin/*`
+  holds right now,
   minus commits the resolved base (`bin/_lib.py` `resolve_base_branch`; an
   unresolved base excludes nothing) or an existing pin contains. The record
   lists them under `pinned` and the HELD line as `pinned=`, so a later
@@ -405,15 +406,18 @@ def _read_lines(path: str, rel: str) -> List[str]:
         raise _unparseable(rel, str(exc))
 
 
-def _private_names(gitdir: str) -> List[str]:
+def _private_names(gitdir: str, fetched: bool = True) -> List[str]:
     """Every object id named by something that dies with the carrier's
     private gitdir: HEAD and every top-level `*_HEAD` file, every loose ref
     under `refs/`, a private `packed-refs`, and every reflog under `logs/`.
-    Deny-unknown: any such file that does not parse holds."""
+    Deny-unknown: any such file that does not parse holds. `fetched=False`
+    leaves out FETCH_HEAD, which lists what a fetch brought in."""
     names: List[str] = []
     for entry in sorted(os.listdir(gitdir)):
         path = os.path.join(gitdir, entry)
         if not os.path.isfile(path) or not (entry == "HEAD" or entry.endswith("_HEAD")):
+            continue
+        if entry == "FETCH_HEAD" and not fetched:
             continue
         for line in _read_lines(path, entry):
             if not line.strip() or line.startswith("ref: "):
@@ -447,9 +451,9 @@ def _private_names(gitdir: str) -> List[str]:
     return [sha for sha in names if set(sha) != {"0"}]
 
 
-def _candidates(cwd: str, gitdir: str, head: Optional[str]) -> List[str]:
+def _candidates(cwd: str, gitdir: str, head: Optional[str], fetched: bool = True) -> List[str]:
     cands: List[str] = [head] if head else []
-    cands.extend(_private_names(gitdir))
+    cands.extend(_private_names(gitdir, fetched))
     present = _existing_commits(cwd, cands)
     seen: Set[str] = set()
     result: List[str] = []
@@ -565,10 +569,11 @@ def _hold_time_pins(path: str, primary: str, common: str, head: Optional[str]) -
     """Pins the candidates a ref holds right now (local heads, branch reflogs,
     `refs/remotes/origin/*`) that neither the resolved base nor an existing
     carrier-pin contains, so deleting that ref later cannot strand a held
-    detached carrier. A commit no ref holds is left to `--pin`. An
-    unresolved base excludes nothing."""
+    detached carrier. A commit no ref holds is left to `--pin`, and one only
+    FETCH_HEAD names is not the carrier's own work; gate 7 still checks it
+    before removal. An unresolved base excludes nothing."""
     try:
-        candidates = _candidates(primary, _private_gitdir(path, common), head)
+        candidates = _candidates(primary, _private_gitdir(path, common), head, fetched=False)
     except Hold:
         candidates = sorted(_existing_commits(primary, [head])) if head else []
     if not candidates:

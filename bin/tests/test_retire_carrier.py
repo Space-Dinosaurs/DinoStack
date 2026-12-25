@@ -4,7 +4,7 @@ private gitdir validation, --pin re-verification, reftable, detached .agentic
 filtering, hidden skip-worktree/assume-unchanged edits, submodules, user
 status config, index untouched by inspection, carrier-keyed explicit holds,
 git resolved through PATH, relative worktree paths, changes during the
-phase-2 fetch) and nn-tt (hold-time pins on held detached carriers), one or
+phase-2 fetch) and nn-tt, vv, ww (hold-time pins on held detached carriers), one or
 more per gate or ledger rule. Every case
 builds disposable repos with a bare origin under pytest's tmp_path and never
 touches a live checkout. Every subprocess run of the tool goes through a git
@@ -1149,3 +1149,49 @@ def test_tt_partial_pin_failure_records_written_pins(fx: Fixture, capsys) -> Non
     assert last(fx)["kind"] == "hold" and last(fx)["pinned"] == written
     assert f"pinned={written[0]}" in out.out
     assert "not all of its ref-held commits were pinned" in out.err
+
+
+def _origin_only_branches(fx: Fixture, *names: str) -> list:
+    """Branches held only by refs/remotes/origin/*; returns their tips."""
+    tree = git(fx.repo, "rev-parse", "main^{tree}").stdout.strip()
+    tips = []
+    for name in names:
+        tips.append(git(fx.repo, "commit-tree", tree, "-p", "main", "-m", name).stdout.strip())
+        git(fx.repo, "push", "-q", "origin", f"{tips[-1]}:refs/heads/{name}")
+    return tips
+
+
+# vv. Tips that only the carrier's FETCH_HEAD names get no hold-time pin, and
+# removal still holds once origin drops them.
+def test_vv_fetched_tips_not_pinned_at_hold(fx: Fixture) -> None:
+    tips = _origin_only_branches(fx, "other/a", "other/b", "other/c")
+    wt = fx.add("det-vv")
+    git(wt, "fetch", "-q", "origin")
+    fetch_head = Path(git(wt, "rev-parse", "--absolute-git-dir").stdout.strip()) / "FETCH_HEAD"
+    assert all(sha in fetch_head.read_text() for sha in tips)
+    (wt / "x.out").write_text("o\n")
+    proc = fx.run(str(wt))
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    assert _pins(fx) == [] and "pinned" not in last(fx)
+    (wt / "x.out").unlink()
+    git(fx.origin, "branch", "-D", "other/a")
+    git(fx.repo, "fetch", "-q", "--prune", "origin")
+    proc = fx.run(str(wt))
+    assert proc.returncode == 3 and wt.exists(), proc.stdout + proc.stderr
+    assert tips[0][:8] in last(fx)["reason"]
+
+
+# ww. A commit FETCH_HEAD also lists is still pinned when it is the carrier's
+# own: its HEAD, or a fetched tip it checked out, held only by origin/*.
+def test_ww_own_commits_in_fetch_head_pinned_at_hold(fx: Fixture) -> None:
+    visited, _other = _origin_only_branches(fx, "other/visited", "other/unvisited")
+    wt = fx.add("det-ww")
+    git(wt, "checkout", "-q", "--detach", visited)
+    git(wt, "checkout", "-q", "--detach", "main")
+    own = commit(wt, "ww.txt")
+    git(wt, "push", "-q", "origin", "HEAD:refs/heads/feature/ww")
+    git(wt, "fetch", "-q", "origin")
+    (wt / "x.out").write_text("o\n")
+    proc = fx.run(str(wt))
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    assert _pins(fx) == sorted(f"refs/heads/carrier-pin/det-ww-{sha[:8]} {sha}" for sha in (visited, own))
