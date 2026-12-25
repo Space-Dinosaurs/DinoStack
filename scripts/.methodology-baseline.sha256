@@ -1,6 +1,6 @@
 # methodology baseline: one <basename> <sha256> line per content/sections/[0-9][0-9]-*.md
 01-activation-preflight.md b594c8596e542f53fd0a4fc7be1fe3dc8672f1a13d45a6cbc629046560091e39
-02-delegation.md 9d7db3b29b5aa726172ff183346a83c11e84e7325d68a1fa35ab218e183ccd3a
+02-delegation.md 42bcc08fa83ccb9d01dbf831499620777dff33e68f9d90015bdb345607881fd5
 03-planning-artifacts.md 295ba7991291ca0644130ac768ac2c615d656e72c608be8dcf5bd1b84fb54596
 04-risk-classification.md e107db02ec1a0267a574db4e48f89ed2cc7cfcd01af7b5b6c55e7581f79a1ce1
 05-qa-gate.md 1631b84a87bcda4c7aaa225f197011f00e6a3293c4036bb4805ceba7591e731f

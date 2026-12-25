@@ -191,6 +191,7 @@ REVIEWED_NOT_DISPOSABLE: Dict[str, str] = {
     ".chrome-for-testing-cache": "not-project: slide overflow checker browser cache",
     "slide-overflow-baseline.json": "not-project: scripts/ baseline file",
     "Agent": "not-project: tool name, not a file",
+    "deny-removed-worktree-resume": "not-project: hook name, not a file",
     "enforce-no-abdication": "not-project: hook name, not a file",
     "DS-45-SWEEP-HEAD": "not-project: sweep canary text, not a file",
 }

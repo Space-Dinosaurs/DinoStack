@@ -277,6 +277,23 @@ def test_f1_evidence_held_until_deleted(fx: Fixture) -> None:
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
+# f3. A wholly ignored .agentic/ (git lists it as one entry) is checked file by file.
+@pytest.mark.parametrize("files, code", [
+    (["events.jsonl"], 0),
+    (["events.jsonl", "plan.md"], 3),
+])
+def test_f3_wholly_ignored_agentic(fx: Fixture, files: list, code: int) -> None:
+    (fx.repo / ".gitignore").write_text(".agentic/\n")
+    git(fx.repo, "commit", "-q", "-am", "ignore .agentic")
+    wt = fx.add("br-f3", branch="feature/f3")
+    (wt / ".agentic").mkdir()
+    for name in files:
+        (wt / ".agentic" / name).write_text("x\n")
+    proc = fx.run(str(wt))
+    assert proc.returncode == code, proc.stdout + proc.stderr
+    assert wt.exists() == (code == 3)
+
+
 # f2. Strict polarity for detached carriers. `*.log` is on the strict
 # allowlist, so an ignored file outside it (`x.out`) is what separates them.
 def test_f2_detached_strict_branched_default(fx: Fixture) -> None:

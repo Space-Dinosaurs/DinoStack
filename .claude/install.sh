@@ -1533,6 +1533,33 @@ upsert_hook(
     "PreToolUse(Bash) guarded-rm guard hook",
 )
 
+# ---- PreToolUse removed-worktree resume guard (SendMessage matcher) ----
+# Refuses a message that would resume a finished agent whose isolation folder
+# is gone or being deleted. Fail-open. Kill-switch: AE_RESUME_GUARD_DISABLE=1.
+DENY_REMOVED_WORKTREE_RESUME_CMD = (
+    f"test -f {hooks_root}/hooks/deny-removed-worktree-resume.py && "
+    f"python3 {hooks_root}/hooks/deny-removed-worktree-resume.py || exit 0"
+)
+
+ptu_send_block = None
+for block in ptu_list:
+    if block.get("matcher") == "SendMessage":
+        ptu_send_block = block
+        break
+
+if ptu_send_block is None:
+    ptu_send_block = {"matcher": "SendMessage", "hooks": []}
+    ptu_list.append(ptu_send_block)
+
+ptu_send_block.setdefault("hooks", [])
+
+upsert_hook(
+    ptu_send_block["hooks"],
+    "deny-removed-worktree-resume.py",
+    {"type": "command", "command": DENY_REMOVED_WORKTREE_RESUME_CMD, "timeout": 5},
+    "PreToolUse(SendMessage) removed-worktree resume guard hook",
+)
+
 # ---- PermissionRequest prompt guard and prompt log (all tools) ----
 # In bypass mode, refuses a shell command the agent can fix by itself, and
 # logs each prompt left for the operator. The event fires only when Claude

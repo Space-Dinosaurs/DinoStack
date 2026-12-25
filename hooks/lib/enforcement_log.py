@@ -58,7 +58,9 @@ Public API (module-level function, no class):
               existed, and the canonical 4-field schema remains the shape a
               consumer may always assume. Callers must keep the contents
               small, bounded, and free of message content: booleans, small
-              integers, and short fixed-vocabulary labels only. Never a
+              integers, and short fixed-vocabulary labels only, except
+              that deny-removed-worktree-resume.py also writes an agent ID,
+              a folder path, a branch name and a commit. Never a
               transcript excerpt, a user message, or a regex match that can
               capture arbitrary text (an email address, a dollar amount) -
               this file has no PII boundary of its own beyond what callers
@@ -118,7 +120,9 @@ Downstream consumers: all sixteen enforce-*.py PreToolUse/Stop hooks that
                        action-only, by compact-skill-reload.py, as is every
                        deny by deny-subagent-bash-prompt.py, which also logs
                        a "prompt" row for each permission prompt it leaves
-                       to the operator.
+                       to the operator, and every deny by
+                       deny-removed-worktree-resume.py, which also calls
+                       resolve_primary_agentic_root().
                        enforce-turn-shape.py and enforce-no-abdication.py
                        are the two Stop-event consumers; the other fourteen are
                        PreToolUse.

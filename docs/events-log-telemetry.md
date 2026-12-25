@@ -165,7 +165,9 @@ above; instead it carries `data.requested_tier` and
 fable 4), each null when unknown. A `spawn_complete` paired to a
 `spawn_start` written before `requested_tier_source` existed carries
 `requested_tier` with `requested_tier_source` null (source unknown), so a
-null source does not always mean no tier was requested. See
+null source does not always mean no tier was requested. For an agent with an
+isolation folder it also carries `data.worktree` (`path`, `branch`, `head`,
+`unchanged`), the folder's state when the agent finished. See
 [content/references/events-log.md](../content/references/events-log.md) for
 the full schema and how consumers avoid double-counting the two variants.
 

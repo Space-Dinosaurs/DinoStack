@@ -43,6 +43,9 @@
  *         tokens wait for it (bounded, else a `partial` tokens_note);
  *         Skeptic/QA parse payload.last_assistant_message first, the
  *         transcript only when it is absent; sign-off drift forms.
+ *   Worktree  an isolated agent's row carries the folder's branch, commit and
+ *         whether it is unchanged since CLAUDE_BASE; a hanging git does not
+ *         cost a Skeptic its row.
  *
  * Run with: node hooks/tests/test-subagent-stop-spawn-emit-v2.js
  */
@@ -712,6 +715,41 @@ console.log('\nRace: sign-off drift forms');
   }
 }
 
+// ---------------------------------------------------------------------------
+console.log('\nWorktree: the state of an isolation folder at stop');
+function isolatedSandbox(id) {
+  const sb = sandbox(`sess-${id}`, true);
+  // The hook caches its ticket scan in the folder's .agentic/, ignored in real projects.
+  fs.writeFileSync(path.join(sb.main, '.git', 'info', 'exclude'), '.agentic/\n');
+  const rev = (ref) => git(sb.cwd, ['rev-parse', ref]).stdout.trim();
+  const setBase = (sha) => fs.writeFileSync(path.join(git(sb.cwd, ['rev-parse', '--absolute-git-dir']).stdout.trim(), 'CLAUDE_BASE'), sha);
+  const stop = () => {
+    writeSub(sb, id, [asst(5, 'm', { text: 'done', stop: 'end_turn' })],
+      { agentType: 'engineer', toolUseId: `toolu_${id}`, worktreePath: sb.cwd });
+    runStop(sb, id);
+    return last(eventsAt(sb.main), 'spawn_complete').data.worktree;
+  };
+  return { sb, rev, setBase, stop };
+}
+{
+  const { sb, rev, setBase, stop } = isolatedSandbox('awt');
+  const same = (got, want, label) => assert(JSON.stringify(got) === JSON.stringify(want), `${label} (got ${JSON.stringify(got)})`);
+  const first = rev('HEAD');
+  same(stop(), { path: sb.cwd, branch: 'wt', head: first }, 'no CLAUDE_BASE -> unchanged omitted');
+  setBase(first);
+  same(stop(), { path: sb.cwd, branch: 'wt', head: first, unchanged: true }, 'clean at the base -> unchanged true');
+  fs.writeFileSync(path.join(sb.cwd, 'new.txt'), 'x');
+  same(stop(), { path: sb.cwd, branch: 'wt', head: first, unchanged: false }, 'untracked file -> unchanged false');
+  git(sb.cwd, ['add', 'new.txt']);
+  git(sb.cwd, ['commit', '-q', '-m', 'work']);
+  const second = rev('HEAD');
+  same(stop(), { path: sb.cwd, branch: 'wt', head: second, unchanged: false }, 'new commit -> unchanged false');
+  setBase(second);
+  git(sb.cwd, ['checkout', '-q', '--detach', first]);
+  same(stop(), { path: sb.cwd, head: first, unchanged: true }, 'detached on a commit older than the base -> unchanged true, no branch');
+  cleanup(sb.tmp);
+}
+
 function runStopAsync(sb, agentId, extra, duringRun) {
   const payload = Object.assign({
     cwd: sb.cwd, session_id: sb.sessionId, agent_id: agentId, agent_type: 'engineer',
@@ -777,6 +815,27 @@ function runStopAsync(sb, agentId, extra, duringRun) {
     assert(u.complete === false && u.settleNote === 'partial (final assistant record not on disk after 100 ms)',
       'a trailing real user record leaves the transcript incomplete');
     cleanup(dir);
+  }
+
+  console.log('\nWorktree: a hanging git leaves the Skeptic row intact');
+  {
+    const { sb } = isolatedSandbox('askhang');
+    writeSub(sb, 'askhang', [
+      userText(30, 'Diff under review: HEAD~1..HEAD'), asst(20, 'm1', { tool: true, stop: 'tool_use' }), toolResult(15),
+    ], { agentType: 'skeptic', toolUseId: 'toolu_askhang', worktreePath: sb.cwd });
+    const bin = path.join(sb.tmp, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
+    const savedPath = process.env.PATH;
+    process.env.PATH = `${bin}${path.delimiter}${savedPath}`;
+    const r = await runStopAsync(sb, 'askhang', { agent_type: 'skeptic' });
+    process.env.PATH = savedPath;
+    const c = last(eventsAt(sb.main), 'spawn_complete');
+    assert(!!c && JSON.stringify(c.data.worktree) === JSON.stringify({ path: sb.cwd }) && r.ms < 5000,
+      `row written within 5 s, worktree has only its path (took ${r.ms} ms, got ${JSON.stringify(c && c.data.worktree)})`);
+    assert(!!c && /git diff resolution failed/.test(c.data.calibration_note),
+      `the diff_lines git call also hung (got ${JSON.stringify(c && c.data.calibration_note)})`);
+    cleanup(sb.tmp);
   }
 
   console.log('\nRole: the spawned agent\'s frontmatter model default');
