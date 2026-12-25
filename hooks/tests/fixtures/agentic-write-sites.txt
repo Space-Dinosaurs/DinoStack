@@ -134,6 +134,8 @@ hooks/lib/state-mark.js::const filePath = path.join(resolveAgenticCwd(cwd), '.ag
 # Read-only checks that the linked checkout is beneath the resolved project's worktree directory.
 hooks/lib/worker_reservation.py::or project / ".agentic/worktrees" not in checkout.parents):
 hooks/lib/worker_reservation.py::or Path(record["target_repo"]) / ".agentic/worktrees" not in checkout.parents
+# A reservation key under the verified project root; nothing is created there.
+hooks/lib/worker_reservation.py::checkout = str(project / ".agentic/documents" / token)
 hooks/lib/wrap-marker.js::return path.join(resolveAgenticCwd(cwd), '.agentic');
 hooks/post-tool-use-capture-nudge.js::const agenticDir = path.join(resolveAgenticCwd(cwd), '.agentic');
 hooks/post-tool-use-capture-nudge.js::const agenticDir = path.join(resolveAgenticCwd(cwd), '.agentic');#2

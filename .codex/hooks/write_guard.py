@@ -1,4 +1,4 @@
-"""Limit native Codex patches to conductor exemptions or a bound worker checkout."""
+"""Limit native Codex patches to conductor exemptions or a bound worker's checkout or documents."""
 
 import importlib.util
 import os
@@ -109,14 +109,18 @@ def load_if_reserved(deadline):
 
 
 def check_reservations(shared, event, child):
-    """Return whether the patch stays in this child's own checkout. Raise if a reservation forbids it."""
+    """Return whether the patch stays in this child's own checkout or documents. Raise if a reservation forbids it."""
     caller = shared.codex_caller(event)
     if child:
         try:
-            checkout = shared.worker_checkout(caller)
+            documents = shared.worker_documents(caller)
+            checkout = None if documents else shared.worker_checkout(caller)
         except (shared.Unknown, shared.Unreadable):
             pass
         else:
+            if documents:
+                shared.check_documents(documents[0], map(str, targets(event)), documents[1])
+                return True
             shared.check_worker_targets(checkout, map(str, targets(event)))
             return True
     if event.get("tool_target_is_remote"):  # It cannot reach a worktree on this machine.
@@ -205,4 +209,5 @@ def check_project(event, status, read_only, project_capture, child, linked):
                 or path.name in classifier["INSTRUCTION_LAYER_BASENAMES"]
                 or classifier["_is_ignored_untracked"](str(path), str(project))):
             continue
-        raise ValueError(f"delegate shippable edit {path} to an isolated engineer")
+        raise ValueError(f"delegate shippable edit {path} to an isolated engineer; "
+                         "for document work, reserve a worker with prepare-worker --document")

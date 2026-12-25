@@ -4,7 +4,7 @@ import json
 import runpy
 
 import pytest
-from test_codex_worker import DISPATCH, denied, event, git, prepare, run
+from test_codex_worker import DISPATCH, commit, denied, event, git, prepare, prepare_documents, run
 from test_codex_worker import project as project
 from test_codex_worker import ready as ready
 
@@ -127,3 +127,34 @@ def test_wrap_ticket_first_matching_log(ready):
     select(root, docs, custom, adr)
     (ready / "AGENTS.md").write_text(f"Decisions are recorded in `{custom}`.\n")
     select(custom, root, docs, adr)
+
+
+@pytest.mark.parametrize("state", ("committed", "no commits", "no Git"))
+def test_document_worker_writes_only_its_listed_files(project, tmp_path, state):
+    if state == "committed":
+        commit(project)
+    if state == "no Git":
+        project = tmp_path / "plain"
+        project.mkdir()
+    (project / "mine.md").write_text("local edit\n")
+    result = prepare_documents(project, "notes/a.md", "decks/a.md", "notes/r\u00e9sum\u00e9.md")
+    assert result.returncode == 0, result.stderr
+    for name in ("notes/A.md", "notes/re\u0301sume\u0301.md"):
+        denied(prepare_documents(project, name), "another worker holds")
+    pre = event(project, json.loads(result.stdout), "worker")
+    assert run(project, "claim-worker", event=pre).returncode == 0
+    post = dict(pre, hook_event_name="PostToolUse", tool_response=json.dumps({"agent_id": "child"}))
+    assert run(project, "bind-worker", event=post).returncode == 0
+    child = dict(session_id=pre["session_id"], agent_id="child", agent_type="worker")
+    patch(project, "*** Add File: notes/a.md\n+x\n*** Add File: decks/a.md\n+x", **child)
+    for name in ("mine.md", "code.py"):
+        with pytest.raises(ValueError, match="only write"):
+            patch(project, f"*** Add File: {name}\n+x", **child)
+    with pytest.raises(ValueError):
+        patch(project, "*** Add File: notes/a.md\n+x")
+    for name in ("code.py", "AGENTS.md", "AGENTS.override.md", "sub/CLAUDE.local.md", "gemini.md", "MEMORY.md",
+                 "a/SKILL.md", "Agents/x.md", "commands/x.md", "output-styles/x.md", "prompts/x.md", "skills/a/b.md",
+                 ".claude/a.md", "../outside.md"):
+        assert prepare_documents(project, name).returncode == 2, name
+    result = prepare_documents(project, "notes/claude-pricing.md")
+    assert result.returncode == 0, result.stderr

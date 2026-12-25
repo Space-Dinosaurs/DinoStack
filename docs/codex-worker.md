@@ -1,11 +1,13 @@
 # Preparing a Codex writer
 
 The conductor runs these steps automatically in the invoking project. Use the
-installed DinoStack dispatcher from that project. Follow the
-Codex skill's planning and worktree steps first. If the project has no commit or
-origin, stop and establish that baseline with the owner. The dispatcher picks the
-base branch without asking. If it refuses, follow its message.
-Keep the primary checkout out of the writer pool.
+installed DinoStack dispatcher from that project. Follow the Codex skill's
+planning and worktree steps first. Document work takes the [shorter route
+below](#document-work). Other work needs a commit; without one, stop and report
+it. A project with no remotes uses its local base branch, so skip the fetch,
+never ask for a remote and [merge locally](#deliver-without-a-remote). The
+dispatcher picks the base branch without asking. If it refuses, follow its
+message. Keep the primary checkout out of the writer pool.
 
 This procedure covers work in the project's own repository. For another
 repository, follow "Worker in another repository" in the
@@ -87,7 +89,8 @@ For a preseeded ticket or rework with an existing branch on origin, add
 be NAME and match the remote ticket tip, which must descend from the current
 remote base. For Elevated work on this path use a full review with
 `base_commit` set to that ticket tip. Without this option the required
-revision is the remote base itself.
+revision is the remote base itself. With no remotes, NAME is the local branch
+and `base_commit` its tip.
 
 Preparation checks the advertised revision against any approval before
 fetching, verifies a clean linked worktree on a dedicated branch at that
@@ -150,6 +153,52 @@ shell command as a patch only when Codex does: one `apply_patch` heredoc, alone
 or after a single `cd <folder> &&`. Any other form, such as several patches
 in one command, runs unchecked. For a worker's shell patch from another folder,
 DinoStack counts as on when it is on for that folder or for the chat's folder.
+
+## Document work
+
+Use this when the task meets the document-work definition in
+[Git Workflow](../content/rules/conventions.md). It needs no commit, remote,
+worktree or Git repository. The rules for the writer and the review are in
+[Document work](../content/references/worktree-lifecycle.md#document-work).
+Reserve the files the worker may write, in the project folder itself:
+
+```sh
+"$AE_REPO_DIR/bin/ds-codex-dispatch" prepare-worker \
+  --checkout "$AE_PROJECT_DIR" --role worker --task example-note --risk Elevated \
+  --document notes/example.md --document decks/example.md
+```
+
+Launch it like any other reserved worker, with `agent_type` set to `worker`,
+and put the file paths, the outcome rubric and the brief in `message`. The
+patch hook then lets that worker write those files and nothing else. The
+dispatcher accepts only text document formats inside the chat's own project. It
+refuses hidden files and folders, links, files another worker holds, names
+whose part before the first dot is `agents`, `claude`, `gemini`, `memory` or
+`skill`, and anything in an `agents`, `commands`, `output-styles`, `prompts` or
+`skills` folder. It does not recognize other instruction files, such as ones
+that instructions import or configuration names, or tell whether the task
+really is document work; those calls stay with the conductor. It takes no plan
+or review file, because a Skeptic reviews the finished documents. When the
+active profile requires a reviewed plan, as `strict` does, finish that review
+before reserving.
+
+## Deliver without a remote
+
+**Deliver without a remote.** When `git remote` prints nothing and the branch
+has passed every check its risk tier requires, run exactly this in the primary
+checkout, with the base branch checked out:
+
+`git merge --ff-only --no-autostash --no-overwrite-ignore <branch>`
+
+Keep both `--no-` flags: without them Git can replace an ignored local file or
+stash local edits. The merge is the delivery; there is no PR, and only
+committed files are delivered. If Git refuses, it has changed nothing. Never
+stash, commit, move or discard a local file to make it pass. If the base moved,
+send a fix pass in a new worktree from the new base that cherry-picks the
+branch's commits. If a local file is in the way, or another branch is checked
+out, leave the branch and report its name, the reason and the merge command.
+
+## Release
 
 When the worker has stopped or the launch has conclusively failed, release
 the reservation from any folder, including after an interrupted session.

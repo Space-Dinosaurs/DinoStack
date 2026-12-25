@@ -262,6 +262,7 @@ Every Skeptic spawn prompt MUST include the following block in this order, after
 | `/ds-ticket-triage` | the triage artifact's filename stem |
 | `/ds-init-project` | `init-project-<run id>-e<N>`: run id is 4 hex characters minted once at the start of the run, N the `edit` iteration (0 first) |
 | `/ds-wrap` (only when spawned as `skeptic`; the command specifies a general-purpose spawn, which the hook does not gate) | `wrap-<run id>` (4 hex characters minted once per run), plus `-memory` for the memory-curation review |
+| Document work (`content/references/worktree-lifecycle.md` §Document work) | `doc-<id>`: 4 hex characters minted once at classification |
 
 - If the composed KEY ends in `.` plus 1-5 letters or digits, append `-review`: the hook reads such an ending as a file extension.
 - Inside `/ds-implement-ticket`, `$UNIT_KEY` is this KEY for the review at hand: BASE for a whole-change review, BASE`-u-${unit_slug}` for a per-unit review, BASE`-single` for the single-review route's Phase 6.

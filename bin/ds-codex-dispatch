@@ -25,8 +25,9 @@ Failure modes: rejects traversal, absolute or escaping descriptors, descriptor
                type mismatches, invalid project roots, unsafe or mismatched
                installed Codex config roots, unresolved base-branch policy,
                missing resources, invalid maps, and unsupported legacy CLIs
-               with a nonzero actionable error. Worker preparation fetches origin
-               and reserves a checkout in the per-user store.
+               with a nonzero actionable error. Worker preparation fetches origin,
+               or uses the local base when the project has no remotes, and reserves
+               a checkout or named documents in the per-user store.
 
 Performance: constant-time path validation except for Git, network and evidence checks.
 """
@@ -395,10 +396,12 @@ def prepare_worker(shared: Any) -> None:
     parser.add_argument("--checkout", required=True)
     parser.add_argument("--role", required=True)
     parser.add_argument("--task", required=True)
-    parser.add_argument("--ticket-branch", help="existing remote branch for a preseeded ticket or rework")
+    parser.add_argument("--ticket-branch", help="existing branch for a preseeded ticket or rework: on origin, or local without remotes")
     parser.add_argument("--risk", choices=("Trivial", "Low", "Elevated"), required=True)
     parser.add_argument("--single-review", action="store_true",
                         help="attest no rework, cleanup or risk surface")
+    parser.add_argument("--document", action="append", dest="documents", metavar="FILE",
+                        help="document work: a file the worker may write in --checkout, the project folder; repeatable")
     for flag in ("--plan", "--review"):
         parser.add_argument(flag, type=lambda value: str(Path(value).absolute()))
     args = vars(parser.parse_args(sys.argv[2:]))

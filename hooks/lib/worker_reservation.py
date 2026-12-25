@@ -1,15 +1,17 @@
 """
-Purpose: Reserve one prepared Git worktree for one approved worker, and answer
-         which caller may write where. Holds the per-user reservation store, its
-         states and rules, and the evidence, base and checkout checks shared
-         with bin/ds-codex-dispatch. Adapters only translate their events.
+Purpose: Reserve one prepared Git worktree, or named documents in the project
+         folder, for one approved worker, and answer which caller may write
+         where. Holds the per-user reservation store, its states and rules,
+         and the evidence, base and checkout checks shared with
+         bin/ds-codex-dispatch. Adapters only translate their events.
          Retire it when harnesses provide cross-repository isolated launches
          with write limits.
 
-Public API: prepare, claim, bind, release, worker_checkout,
-            check_worker_targets and reserved_by_other. Refusals raise Refused;
-            a store that cannot be trusted or read raises Unreadable, and a
-            reservation that does not exist raises Unknown.
+Public API: prepare, claim, bind, release, worker_checkout, worker_documents,
+            check_worker_targets, check_documents and reserved_by_other.
+            Refusals raise Refused; a store that cannot be trusted or read
+            raises Unreadable, and a reservation that does not exist raises
+            Unknown.
             Supporting: launcher, claude_caller, codex_caller and guard_caller
             build identities, check_message matches a launch message to its
             reservation, check_claimed matches a launch result to its claim,
@@ -53,6 +55,7 @@ import stat
 import subprocess
 import threading
 import time
+import unicodedata
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Callable, NamedTuple, Optional
@@ -61,6 +64,10 @@ SCHEMA = 1
 GUARDED = {"claude", "codex"}
 # These harnesses have no installed-hook check: prepare asks for proof that this chat loaded its guard.
 LIVE_GUARDED = {"opencode"}
+DOCUMENT_SUFFIXES = {".md", ".markdown", ".txt", ".rst", ".adoc", ".org", ".tex", ".csv"}
+# The first part of the name, so AGENTS.override.md and CLAUDE.local.md count. Plugins load the folders at their root.
+INSTRUCTION_NAMES = {"agents", "claude", "gemini", "memory", "skill"}
+INSTRUCTION_FOLDERS = {"agents", "commands", "output-styles", "prompts", "skills"}
 CROSS_REPO_ROLE = "cross-repo-engineer"
 HARNESSES = ("claude", "codex", "gemini", "cursor", "kimi", "opencode", "copilot", "pi", "omp", "hermes", "openclaw")
 SESSION_VARIABLES = {"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID",
@@ -195,7 +202,24 @@ def _declared_branch(text: str) -> Optional[str]:
     return module._parse_base_branch_declaration(text)
 
 
+def _is_local(project: Path) -> bool:
+    """With no remotes at all, the project's own branches are the base. Another remote name is not that case."""
+    return not git(project, "remote")
+
+
+def _primary_checkout(project: Path) -> Path:
+    """Git lists a bare repository or a submodule's Git folder first, and neither is a checkout."""
+    main = _worktrees(project)[0][0]
+    if (main / ".git").exists():
+        return main
+    root, marker, _ = str(project).rpartition("/.agentic/worktrees/")
+    return Path(root) if marker else project
+
+
 def resolve_base_branch(project: Path) -> str:
+    local = _is_local(project)
+    if local:
+        project = _primary_checkout(project)
     remote = "refs/remotes/origin/"
 
     def exists(ref: str) -> bool:
@@ -214,6 +238,10 @@ def resolve_base_branch(project: Path) -> str:
         declared = _declared_branch(text)
         if declared:
             valid_branch(project, declared)
+            if local:
+                if exists(f"refs/heads/{declared}"):
+                    return declared
+                raise Refused(f"missing local base {declared}; the BASE_BRANCH line in AGENTS.md names it")
             if not exists(remote + declared):
                 # The clone may only lack the ref, so origin decides. If it cannot answer, prepare reports why.
                 listed = git_output(project, "ls-remote", "--heads", "origin", f"refs/heads/{declared}")
@@ -221,6 +249,11 @@ def resolve_base_branch(project: Path) -> str:
                     raise _missing_base(declared)
             return declared
 
+    if local:
+        current = git_output(project, "symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
+        if current and exists(f"refs/heads/{current}"):
+            return current
+        raise Refused("no local base; isolated work needs a checked-out branch with a commit")
     default = git_output(project, "symbolic-ref", "--quiet", f"{remote}HEAD").stdout.strip()
     candidates = [default[len(remote):]] if default.startswith(remote) else []
     candidates += [name for name in ("develop", "development") if exists(f"refs/heads/{name}")]
@@ -314,7 +347,8 @@ def verify_worker(project: Path, args: dict, harness: str, fetch: bool) -> dict:
     approval = check_evidence(project, args, harness)
     if git_output(project, "rev-parse", "--verify", "HEAD^{commit}").returncode:
         raise Refused("unborn or invalid HEAD; establish an approved initial commit before dispatch")
-    if "origin" not in git(project, "remote").splitlines():
+    local = _is_local(project)
+    if not local and "origin" not in git(project, "remote").splitlines():
         raise Refused(MISSING_ORIGIN)
     base = resolve_base_branch(project)
     ticket = args["ticket_branch"]
@@ -324,7 +358,9 @@ def verify_worker(project: Path, args: dict, harness: str, fetch: bool) -> dict:
             raise Refused("use a distinct ticket branch and the applicable full review for Elevated rework")
     target = ticket or base
     branches = [base, ticket] if ticket else [base]
-    if fetch:
+    where, tracking = ("", "refs/heads/") if local else ("origin/", "refs/remotes/origin/")
+    advertised = {}
+    if fetch and not local:
         refs = [f"refs/heads/{name}" for name in branches]
         result = git_output(project, "ls-remote", "--heads", "origin", *refs)
         if result.returncode:
@@ -344,13 +380,15 @@ def verify_worker(project: Path, args: dict, harness: str, fetch: bool) -> dict:
                             "origin", *specs)
         if result.returncode:
             raise Refused(f"fetch failed for origin/{target}; check access and connectivity: {result.stderr.strip()}")
-    revisions = {name: git(project, "rev-parse", "--verify", f"refs/remotes/origin/{name}^{{commit}}")
+    revisions = {name: git(project, "rev-parse", "--verify", f"{tracking}{name}^{{commit}}")
                  for name in branches}
     revision = revisions[target]
-    if fetch and any(advertised[f"refs/heads/{name}"] != sha for name, sha in revisions.items()):
+    if fetch and local and approval is not None and approval["base_commit"] != revision:
+        raise Refused(f"stale review for {target}; review the plan at {revision}")
+    if advertised and any(advertised[f"refs/heads/{name}"] != sha for name, sha in revisions.items()):
         raise Refused("origin tracking ref changed during preparation; retry after verifying the remote tips")
     if ticket and git_output(project, "merge-base", "--is-ancestor", revisions[base], revision).returncode:
-        raise Refused(f"origin/{ticket} must descend from origin/{base}; check the ticket branch and base")
+        raise Refused(f"{where}{ticket} must descend from {where}{base}; check the ticket branch and base")
     checkout = resolve_project(args["checkout"])
     trees, fields = _worktrees(project)
     if (checkout in (project, trees[0]) or checkout not in trees[1:]
@@ -366,12 +404,51 @@ def verify_worker(project: Path, args: dict, harness: str, fetch: bool) -> dict:
             # These flags turn off its fsmonitor and hooks. Clean filters stay on: Git needs them to judge cleanliness.
             or git(checkout, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
                    "status", "--porcelain", "--untracked-files=normal")):
-        raise Refused(f"use a clean dedicated worker branch at origin/{target}")
+        raise Refused(f"use a clean dedicated worker branch at {where}{target}")
     return dict(checkout=str(checkout), branch=branch, revisions=revisions, base=base, approval=approval,
                 gitdir=git(checkout, "rev-parse", "--absolute-git-dir"))
 
 
+def _name_key(name: str) -> str:
+    """Fold case, accents and invisible characters, because some file systems treat such names as one file."""
+    plain = "".join(char for char in unicodedata.normalize("NFD", name) if unicodedata.category(char) != "Cf")
+    return unicodedata.normalize("NFD", plain.casefold())
+
+
+def _same_document(one: str, other: str) -> bool:
+    """Compare without needing the files to exist. A folder reached by two paths counts as one folder."""
+    first, second = Path(one), Path(other)
+    for left, right in zip([first, *first.parents], [second, *second.parents]):
+        try:
+            if left.samefile(right):
+                return True
+        except OSError:
+            pass
+        if _name_key(left.name) != _name_key(right.name):
+            return False
+    return False
+
+
+def check_documents(project: Path, targets, allowed: Optional[list] = None) -> list:
+    """Return plain absolute document paths inside project, or refuse. With allowed, refuse any other file."""
+    names = [str(project / name) for name in targets]
+    check_worker_targets(project, names)
+    for name in names:
+        path = Path(name)
+        # Exact on purpose: where case counts, another spelling is another file.
+        if allowed is not None and name not in allowed:
+            raise Refused(f"this worker may only write: {', '.join(allowed)}")
+        parts = [_name_key(part) for part in path.relative_to(project).parts]
+        if (path.suffix.lower() not in DOCUMENT_SUFFIXES or parts[-1].split(".")[0] in INSTRUCTION_NAMES
+                or any(part.startswith(".") or part in INSTRUCTION_FOLDERS for part in parts)):
+            raise Refused(f"{name} is not a document; use an isolated worktree for it")
+    return names
+
+
 def recheck_worker(project: Path, record: dict, harness: str) -> None:
+    if record.get("documents"):
+        check_documents(project, record["documents"])
+        return
     current = verify_worker(project, record, harness, fetch=False)
     if current["approval"] != record["approval"]:
         raise Refused("review evidence changed after preparation; verify scope and prepare a new dispatch")
@@ -396,7 +473,9 @@ def _check_claim_speed(project: Path, record: dict, harness: str) -> None:
 
 
 def prefix(record: dict, token: str) -> str:
-    return (f"Work only in the pre-created worktree {record['checkout']}\n"
+    place = (f"Write only these files: {', '.join(record['documents'])}" if record.get("documents")
+             else f"Work only in the pre-created worktree {record['checkout']}")
+    return (f"{place}\n"
             f"DinoStack dispatch {token} task {record['task']} risk {record['risk']}")
 
 
@@ -756,15 +835,50 @@ def _known_role(role: str) -> bool:
         re.fullmatch(r"[a-z0-9_-]+", role) and (_source_root() / "content/agents" / f"{role}.md").is_file())
 
 
+def _own_folder(folder: Path) -> Path:
+    top = git_output(folder, "rev-parse", "--show-toplevel")
+    return folder if top.returncode else Path(top.stdout.rstrip("\n"))
+
+
+def _prepare_documents(args: dict, launcher: dict) -> dict:
+    """Reserve named documents in the project folder itself, which needs no commit, remote or Git."""
+    if launcher["harness"] != "codex" or args["role"] != "worker":
+        raise Refused("documents are reserved on codex, for the worker role")
+    if any(args.get(key) for key in ("plan", "review", "single_review", "ticket_branch")):
+        raise Refused("a document worker takes no plan, review or ticket branch; review the finished files")
+    project = Path(args["checkout"]).resolve(strict=True)
+    if not project.is_dir() or _own_folder(project) != project:
+        raise Refused(f"use the project root for --checkout: {_own_folder(project)}")
+    documents = check_documents(project, args["documents"])
+    token = secrets.token_hex(16)
+    # No file lives at this path, so the row never reserves a folder against anyone else.
+    checkout = str(project / ".agentic/documents" / token)
+    record = dict(args, launcher=launcher, target_repo=str(project), checkout=checkout, approval=None,
+                  documents=documents)
+    with _open(write=True, create=True) as db:
+        taken = next((held for held, text in db.execute("SELECT token, record FROM reservations")
+                      if any(_same_document(name, other) for name in json.loads(text).get("documents") or ()
+                             for other in documents)),
+                     _overlapping(db, checkout))
+        if taken:
+            raise Refused(f"another worker holds these files or this checkout; release dispatch {taken} first")
+        db.execute("INSERT INTO reservations(token, checkout, gitdir, state, record) VALUES (?,?,?,'prepared',?)",
+                   (token, checkout, checkout, json.dumps(record)))
+    return dict(dispatch_id=token, documents=documents, message_prefix=prefix(record, token),
+                task_name="ds_" + token, enforced=True)
+
+
 def prepare(args: dict, launcher: dict) -> dict:
+    if not args["task"].strip() or args["task"].splitlines() != [args["task"]]:
+        raise Refused("use a single nonempty task identifier")
+    if args.get("documents"):
+        return _prepare_documents(args, launcher)
     harness = launcher["harness"]
     cross_repo = args["role"] == CROSS_REPO_ROLE
     if not cross_repo and harness != "codex":
         raise Refused(f"only the {CROSS_REPO_ROLE} role can be prepared on {harness}")
     if not _known_role(args["role"]):
         raise Refused("unknown worker role")
-    if not args["task"].strip() or args["task"].splitlines() != [args["task"]]:
-        raise Refused("use a single nonempty task identifier")
     if cross_repo:
         if not args["target_repo"]:
             raise Refused("pass --target-repo with the repository path the operator approved")
@@ -825,7 +939,10 @@ def claim(token: str, caller: Caller, call: str) -> None:
     _match(record, caller)
     if state != "prepared":
         raise Refused("the reservation was already claimed by a launch; release it and prepare again")
-    if record["role"] != CROSS_REPO_ROLE:
+    if record.get("documents"):
+        if not caller.cwd or not _own_folder(Path(caller.cwd)).samefile(record["target_repo"]):
+            raise Refused("launch a document worker from the project given as --checkout")
+    elif record["role"] != CROSS_REPO_ROLE:
         try:
             own = _common_dir(Path(record["checkout"])).samefile(_common_dir(Path(str(caller.cwd))))
         except (OSError, Refused):
@@ -879,7 +996,7 @@ def release(token: str, session: Optional[str], force: bool) -> None:
 # Write rules
 
 
-def worker_checkout(caller: Caller) -> Path:
+def _bound(caller: Caller) -> dict:
     if not isinstance(caller.agent, str) or not caller.agent.strip():
         raise Unknown("no live reservation is linked to this worker")
     with _open() as db:
@@ -889,6 +1006,17 @@ def worker_checkout(caller: Caller) -> Path:
         raise Unknown("no live reservation is linked to this worker")
     _, record = _load(row)
     _match(record, caller)
+    return record
+
+
+def worker_documents(caller: Caller) -> Optional[tuple]:
+    """Return the project and files of a document worker, or None for a worker with a checkout."""
+    record = _bound(caller)
+    return (Path(record["target_repo"]), record["documents"]) if record.get("documents") else None
+
+
+def worker_checkout(caller: Caller) -> Path:
+    record = _bound(caller)
     checkout = resolve_project(record["checkout"])
     trees, fields = _worktrees(checkout)
     if (str(checkout) != record["checkout"] or checkout not in trees[1:]

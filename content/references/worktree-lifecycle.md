@@ -41,7 +41,10 @@ Purpose: Full reference for worktree and branch lifecycle command blocks
          when the launching tool call returns and outlives the agent's run,
          so closing it belongs to the spawning agent - referenced by the
          qa-gate boot pattern and the engineer/qa-engineer runtime
-         smoke-test caveats).
+         smoke-test caveats), the Document work section (how one writer
+         works in place in a repository kept for documents), and the
+         Repositories without a remote section (local base, fix passes and
+         delivery when `git remote` prints nothing).
 
 Public API: Read-only reference document. Cross-referenced from:
             content/sections/11-worktree-lifecycle.md (inline pointers replacing
@@ -53,7 +56,8 @@ Public API: Read-only reference document. Cross-referenced from:
             content/rules/conventions.md §Git Workflow (rework-vs-superseding
             bullet points here for the round-N mechanic; also the
             Implicit Trivial batching exception in the live-testing
-            paragraph, "Commit each fix immediately during testing"),
+            paragraph, "Commit each fix immediately during testing"; and its document-work
+            and no-remotes rules),
             content/sections/04-risk-classification.md §Trivial signals
             (pointer to the Implicit Trivial batching section),
             content/references/code-standards-detail.md (browser-verification
@@ -581,6 +585,35 @@ from the Trivial tier by the classifier (§Trivial signals in
 `content/sections/04-risk-classification.md`) and therefore never reach
 this mechanism.
 
+## Document work
+
+The definition is in `content/rules/conventions.md` §Git Workflow. Both halves must hold: the repository is kept for documents, and the task writes only documents. Helper scripts kept beside the documents do not make it a software repository, but a change to one is code. Agent instructions are never documents: `AGENTS.md`, `CLAUDE.md` and their variants, skills, commands, prompts, and any file the project's instructions import or its configuration names as a fallback. A repository that also holds software is mixed and keeps the isolated route for every task. This applies with or without a remote, before the first commit, and in a folder without Git.
+
+1. **Decide at classification**, from the folder listing and the project instructions, before any fetch, worktree or spawn. State it with the risk as `Document work doc-<id>: <files>`, where `<id>` is 4 hex characters minted once. Run no Git setup and ask no Git question.
+2. **Record the starting state.** In the project folder, save `find . -type f -not -path './.git/*' -not -path './.agentic/*' -exec shasum {} + | sort -k 2` to a private `mktemp -d` folder. It covers files that already had edits, and folders without Git.
+3. **One writer, at every tier.** Low only drops the Skeptic; the conductor still does not write the files itself. Spawn one general-purpose subagent without isolation (`general-purpose` on Claude Code; on Codex, a `worker` reserved with `--document`, `docs/codex-worker.md`). Name every file it may write, by absolute path. Give each file to one writer at a time. When a Skeptic will review, write an outcome rubric from the user's request, with each row typed `deterministic` or `judgment` (`content/references/planning-artifacts.md` §Brief template), and put it in both the writer's and the reviewer's brief.
+4. **Existing files.** The writer works from the file on disk, including uncommitted edits. Before changing one it copies it to its own `mktemp -d` folder and returns that path. It makes targeted edits, never a whole-file rewrite, and touches no other file. Neither the writer nor the conductor runs `git stash`, `checkout`, `restore`, `reset`, `clean`, `add` or `commit`.
+5. **Compare.** After the writer returns, run the command from item 2 again and `diff` the two lists. Report any changed file that was not named, and do not revert it: it may be the user's own edit.
+6. **Review.** Risk tier is unchanged: a research note or deck is Elevated. Its route is the one the active profile gives (`content/sections/04-risk-classification.md` §Elevated routes). On the full route, which `strict` always takes, the plan is reviewed before the writer is reserved or spawned. On either route a fresh Skeptic reviews the finished files with the document brief of `content/commands/ds-skeptic.md`, plus a check of cited sources. Field 6 is `doc-<id> | <files>` and names the saved copy of each file that existed before. A fix goes to a new writer under these same rules.
+7. **Deliver.** The files are already in place. Leave them uncommitted and say where they are. Commit, push or open a PR only when the operator or the project's instructions ask for it.
+
+If a file outside the list or any code turns out to be needed, the writer stops and the conductor reclassifies the task.
+
+## Repositories without a remote
+
+This covers code and every other isolated task when `git remote` prints nothing. A remote with another name is not this case.
+
+- **Base:** the declared `BASE_BRANCH`, else the branch checked out in the primary checkout, also when resolved from a linked worktree. Leftover branches named `develop` or `main` do not count. If the declared branch does not exist, or no branch is checked out, stop and report it. The worktree branches from the base and the diff is reviewed against it. The worker does not see uncommitted edits; name any that matter in the brief.
+- **Fix passes:** a new worker continues the unmerged local branch, in its worktree or in a new worktree on that branch, with no fetch or push. This replaces the `origin` steps of "Fix passes" (`content/sections/02-delegation.md`) and §Round-N rework mechanic. Git allows a branch in one worktree only, so before using a new one, retire the old one or run `git checkout --detach` in it. On Codex, reserve with `--ticket-branch <branch>`.
+- Without a commit, or without Git, an isolated worker cannot start. Report that and stop; creating the repository or its first commit is the operator's decision.
+- `/ds-implement-ticket` delivers by PR and still needs a remote.
+
+**Deliver without a remote.** When `git remote` prints nothing and the branch has passed every check its risk tier requires, run exactly this in the primary checkout, with the base branch checked out:
+
+`git merge --ff-only --no-autostash --no-overwrite-ignore <branch>`
+
+Keep both `--no-` flags: without them Git can replace an ignored local file or stash local edits. The merge is the delivery; there is no PR, and only committed files are delivered. If Git refuses, it has changed nothing. Never stash, commit, move or discard a local file to make it pass. If the base moved, send a fix pass in a new worktree from the new base that cherry-picks the branch's commits. If a local file is in the way, or another branch is checked out, leave the branch and report its name, the reason and the merge command.
+
 ## Session-start prune script
 
 Run at session start (conductor preflight) - ONCE per session, not before every subagent spawn:
@@ -975,7 +1008,7 @@ This is a deliberate absence from the small set of items a project MAY declare -
 
 ## Pre-spawn stash fallback
 
-Pre-spawn safety net (fallback, not a substitute for isolation): before any non-isolated spawn that the conductor cannot avoid, the conductor stashes its scaffolding to keep it out of the subagent's working tree. On Claude Code, a non-isolated spawn of `engineer`/`qa-engineer`/`release-orchestrator` is mechanically DENIED by `hooks/enforce-worktree-isolation-spawn.py`, so for those three roles this fallback is reachable only via that hook's kill-switch for the two documented emergency cases below. For any other role (e.g. `investigator`, `architect`), a non-isolated spawn is still permitted on Claude Code - and on any other adapter, which has no such hook at all and relies on the prose rule alone (Claude Code's legacy `Task` tool name is also unenforced by this hook - see that hook's own Trigger docstring note) - the fallback below applies directly:
+Pre-spawn safety net (fallback, not a substitute for isolation): before a non-isolated spawn of `engineer`, `qa-engineer` or `release-orchestrator` that the conductor cannot avoid, the conductor stashes its scaffolding to keep it out of the subagent's working tree. Use it only when every uncommitted file is the conductor's own; otherwise do not spawn. No other role uses it, and document work never does. On Claude Code, a non-isolated spawn of `engineer`/`qa-engineer`/`release-orchestrator` is mechanically DENIED by `hooks/enforce-worktree-isolation-spawn.py`, so for those three roles this fallback is reachable only via that hook's kill-switch for the two documented emergency cases below. Other adapters have no such hook and rely on this prose alone (Claude Code's legacy `Task` tool name is also unenforced by this hook - see that hook's own Trigger docstring note):
 
 ```bash
 git stash push --include-untracked --keep-index --message 'conductor-scaffolding-pre-spawn'

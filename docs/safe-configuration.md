@@ -272,8 +272,9 @@ parallel Workers from contaminating one shared tree. It scopes **git state**,
 and, as of `enforce-worktree-read.py`/`enforce-worktree-write.py`, a subagent's
 `Read` and `Write`/`Edit`/`MultiEdit` calls - it does not isolate any other
 host filesystem access (e.g. Bash) or the network. Leave isolation on; it is
-mandatory in the methodology and there is no in-place exception. On Claude
-Code, the mandate itself is mechanically backstopped at the spawn call by
+mandatory in the methodology for the three roles that edit shippable files, with
+no in-place exception. Document work uses none of them. On Claude Code, the mandate
+itself is mechanically backstopped at the spawn call by
 `enforce-worktree-isolation-spawn.py` (see §Hooks above), which denies a
 non-isolated `Agent` spawn of the three mandated roles outright; other
 adapters rely on the prose rule alone.

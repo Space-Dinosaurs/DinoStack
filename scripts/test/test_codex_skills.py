@@ -1573,6 +1573,7 @@ class CodexSkillGenerationTests(unittest.TestCase):
         execute(["git", "config", "user.name", "Test"], cwd=project)
         execute(["git", "commit", "--allow-empty", "-qm", "base"], cwd=project)
         (project / "AGENTS.md").write_text("BASE_BRANCH: release/integration\n", encoding="utf-8")
+        execute(["git", "remote", "add", "upstream", str(project / "none")], cwd=project)
         dispatcher = self.repo / "bin/agentic-codex-dispatch"
 
         def resolve(expected: int = 0) -> subprocess.CompletedProcess[str]:
@@ -3030,6 +3031,21 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             "(`agent_type`, `task_name`, `message`, and `fork_turns`)",
             preamble,
         )
+
+    def test_local_delivery_rule_is_loaded_and_has_one_wording(self) -> None:
+        rules = set()
+        for name in (
+            ".codex/skills/dinostack-codex/SKILL.md",
+            "docs/codex-worker.md",
+            "content/references/worktree-lifecycle.md",
+        ):
+            text = (self.repo / name).read_text(encoding="utf-8")
+            rule = re.search(r"\*\*Deliver without a remote\.\*\*.*?the\s+merge\s+command\.", text, re.DOTALL)
+            self.assertIsNotNone(rule, name)
+            assert rule is not None
+            rules.add(" ".join(rule[0].split()))
+        self.assertEqual(1, len(rules))
+        self.assertIn("`git merge --ff-only --no-autostash --no-overwrite-ignore <branch>`", rules.pop())
 
     def test_codex_stop_hook_manifest_describes_direct_non_atomic_write(self) -> None:
         leading = "\n".join(

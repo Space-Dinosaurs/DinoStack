@@ -57,6 +57,12 @@ def prepare(project, checkout="one", risk="Low", evidence=()):
                "--checkout", project / ".agentic/worktrees" / checkout, "--risk", risk, *evidence)
 
 
+def prepare_documents(project, *files, cwd=None):
+    flags = [value for name in files for value in ("--document", name)]
+    return run(cwd or project, "prepare-worker", "--checkout", project, "--role", "worker", "--task", "note",
+               "--risk", "Elevated", *flags)
+
+
 def event(project, reservation, role="engineer"):
     return dict(cwd=str(project), session_id="fixture", tool_use_id="call1", hook_event_name="PreToolUse", tool_name="collaborationspawn_agent",
                 tool_input=dict(agent_type=role, message=reservation["message_prefix"] + "\nImplement"))
@@ -73,6 +79,7 @@ def denied(result, reason):
 def test_baselines(project):
     denied(prepare(project), "unborn")
     commit(project)
+    git(project, "remote", "add", "upstream", "/none")
     denied(prepare(project), "missing origin")
     git(project, "remote", "add", "origin", str(project.parent / "missing"))
     denied(prepare(project), "fetch failed")
@@ -107,6 +114,81 @@ def test_refusal_commands_repair_an_unfetched_rename(ready, refusal):
         git(ready, *command.split())
     assert run(ready, "base-branch", ready).stdout.strip() == "trunk"
     assert prepare(ready).returncode == 0
+
+
+def test_documents_are_bound_to_the_project_root(project):
+    commit(project)
+    (project / "sub").mkdir()
+    denied(prepare_documents(project / "sub", "x.md"), "project root")
+    result = prepare_documents(project.parent, "elsewhere/x.md", cwd=project)
+    assert result.returncode == 0, result.stderr
+    denied(run(project, "claim-worker", event=event(project, json.loads(result.stdout), "worker")), "given as --checkout")
+
+
+def test_documents_and_reserved_worktree_exclude_each_other(project):
+    commit(project)
+    worktree = project / ".agentic/worktrees/one"
+    git(project, "worktree", "add", "-qb", "one", worktree)
+    reservation = json.loads(prepare(project).stdout)
+    denied(prepare_documents(worktree, "notes.md"), "another worker holds")
+    assert run(project, "release-worker", reservation["dispatch_id"]).returncode == 0
+    assert prepare_documents(worktree, "notes.md").returncode == 0
+    denied(prepare(project), "already reserved")
+
+
+def test_local_base_without_remotes(project):
+    agents = project / "AGENTS.md"
+    agents.write_text("# Fixture\n")
+    denied(run(project, "base-branch", project), "no local base")
+    commit(project)
+    git(project, "branch", "develop")
+    git(project, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.org",
+        "commit", "-q", "--allow-empty", "-m", "newer")
+    worktree = project / ".agentic/worktrees/one"
+    git(project, "worktree", "add", "-qb", "one", worktree)
+
+    def base():
+        found = [run(project, "base-branch", path) for path in (project, worktree)]
+        assert (found[0].returncode, found[0].stdout, found[0].stderr) == (
+            found[1].returncode, found[1].stdout, found[1].stderr)
+        return found[0]
+
+    assert base().stdout.strip() == "main"
+    agents.write_text("BASE_BRANCH: develop\n")
+    assert base().stdout.strip() == "develop"
+    agents.write_text("BASE_BRANCH: gone\n")
+    denied(base(), "missing local base gone")
+    agents.write_text("Uncommitted edit\n")
+    reservation = json.loads(prepare(project).stdout)
+    assert stored_base(project, reservation) == "main"
+    assert run(project, "claim-worker", event=event(project, reservation)).returncode == 0
+    assert agents.read_text() == "Uncommitted edit\n"
+    git(project, "checkout", "-q", "--detach")
+    denied(base(), "no local base")
+
+
+def stored_base(project, reservation):
+    with sqlite3.connect(store(project)) as db:
+        return json.loads(db.execute("SELECT record FROM reservations WHERE token=?",
+                                     (reservation["dispatch_id"],)).fetchone()[0])["base"]
+
+
+def test_local_review_and_fix_pass_without_remotes(project):
+    commit(project)
+    worktree = project / ".agentic/worktrees/one"
+    git(project, "worktree", "add", "-qb", "one", worktree)
+    plan, review = project.parent / "plan", project.parent / "review"
+    plan.write_text("Build the feature")
+    approval = signed_review(project, plan)
+    evidence = ["--plan", plan, "--review", review]
+    review.write_text(json.dumps(dict(approval, base_commit="obsolete")))
+    denied(prepare(project, risk="Elevated", evidence=evidence), "stale review")
+    git(worktree, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.org",
+        "commit", "-q", "--allow-empty", "-m", "first pass")
+    denied(prepare(project), "clean dedicated worker branch at main")
+    review.write_text(json.dumps(dict(approval, base_commit=git(worktree, "rev-parse", "HEAD"))))
+    result = prepare(project, risk="Elevated", evidence=[*evidence, "--ticket-branch", "one"])
+    assert result.returncode == 0, result.stderr
 
 
 def signed_review(ready, plan):
