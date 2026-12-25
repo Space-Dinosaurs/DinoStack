@@ -55,6 +55,7 @@ import stat
 import subprocess
 import threading
 import time
+import unicodedata
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Callable, NamedTuple, Optional
@@ -408,17 +409,38 @@ def verify_worker(project: Path, args: dict, harness: str, fetch: bool) -> dict:
                 gitdir=git(checkout, "rev-parse", "--absolute-git-dir"))
 
 
+def _name_key(name: str) -> str:
+    """Fold case, accents and invisible characters, because some file systems treat such names as one file."""
+    plain = "".join(char for char in unicodedata.normalize("NFD", name) if unicodedata.category(char) != "Cf")
+    return unicodedata.normalize("NFD", plain.casefold())
+
+
+def _same_document(one: str, other: str) -> bool:
+    """Compare without needing the files to exist. A folder reached by two paths counts as one folder."""
+    first, second = Path(one), Path(other)
+    for left, right in zip([first, *first.parents], [second, *second.parents]):
+        try:
+            if left.samefile(right):
+                return True
+        except OSError:
+            pass
+        if _name_key(left.name) != _name_key(right.name):
+            return False
+    return False
+
+
 def check_documents(project: Path, targets, allowed: Optional[list] = None) -> list:
     """Return plain absolute document paths inside project, or refuse. With allowed, refuse any other file."""
     names = [str(project / name) for name in targets]
     check_worker_targets(project, names)
     for name in names:
         path = Path(name)
+        # Exact on purpose: where case counts, another spelling is another file.
         if allowed is not None and name not in allowed:
             raise Refused(f"this worker may only write: {', '.join(allowed)}")
-        if (path.suffix.lower() not in DOCUMENT_SUFFIXES or path.name.casefold().split(".")[0] in INSTRUCTION_NAMES
-                or any(part.startswith(".") or part.casefold() in INSTRUCTION_FOLDERS
-                       for part in path.relative_to(project).parts)):
+        parts = [_name_key(part) for part in path.relative_to(project).parts]
+        if (path.suffix.lower() not in DOCUMENT_SUFFIXES or parts[-1].split(".")[0] in INSTRUCTION_NAMES
+                or any(part.startswith(".") or part in INSTRUCTION_FOLDERS for part in parts)):
             raise Refused(f"{name} is not a document; use an isolated worktree for it")
     return names
 
@@ -827,21 +849,22 @@ def _prepare_documents(args: dict, launcher: dict) -> dict:
     project = Path(args["checkout"]).resolve(strict=True)
     if not project.is_dir() or _own_folder(project) != project:
         raise Refused(f"use the project root for --checkout: {_own_folder(project)}")
+    documents = check_documents(project, args["documents"])
     token = secrets.token_hex(16)
     # No file lives at this path, so the row never reserves a folder against anyone else.
     checkout = str(project / ".agentic/documents" / token)
     record = dict(args, launcher=launcher, target_repo=str(project), checkout=checkout, approval=None,
-                  documents=check_documents(project, args["documents"]))
+                  documents=documents)
     with _open(write=True, create=True) as db:
-        names = {name.casefold() for name in record["documents"]}
         taken = next((held for held, text in db.execute("SELECT token, record FROM reservations")
-                      if names & {name.casefold() for name in json.loads(text).get("documents") or ()}),
+                      if any(_same_document(name, other) for name in json.loads(text).get("documents") or ()
+                             for other in documents)),
                      _overlapping(db, checkout))
         if taken:
             raise Refused(f"another worker holds these files or this checkout; release dispatch {taken} first")
         db.execute("INSERT INTO reservations(token, checkout, gitdir, state, record) VALUES (?,?,?,'prepared',?)",
                    (token, checkout, checkout, json.dumps(record)))
-    return dict(dispatch_id=token, documents=record["documents"], message_prefix=prefix(record, token),
+    return dict(dispatch_id=token, documents=documents, message_prefix=prefix(record, token),
                 task_name="ds_" + token, enforced=True)
 
 

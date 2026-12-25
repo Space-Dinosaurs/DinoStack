@@ -396,7 +396,7 @@ def prepare_worker(shared: Any) -> None:
     parser.add_argument("--checkout", required=True)
     parser.add_argument("--role", required=True)
     parser.add_argument("--task", required=True)
-    parser.add_argument("--ticket-branch", help="existing remote branch for a preseeded ticket or rework")
+    parser.add_argument("--ticket-branch", help="existing branch for a preseeded ticket or rework: on origin, or local without remotes")
     parser.add_argument("--risk", choices=("Trivial", "Low", "Elevated"), required=True)
     parser.add_argument("--single-review", action="store_true",
                         help="attest no rework, cleanup or risk surface")

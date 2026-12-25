@@ -60,7 +60,7 @@ def main() -> None:
     prepare.add_argument("--plan", type=absolute)
     prepare.add_argument("--review", type=absolute)
     prepare.add_argument("--single-review", action="store_true", help="attest no rework, cleanup or risk surface")
-    prepare.add_argument("--ticket-branch", help="existing remote branch for a preseeded ticket or rework")
+    prepare.add_argument("--ticket-branch", help="existing branch for a preseeded ticket or rework: on origin, or local without remotes")
     prepare.add_argument("--target-repo", type=absolute, help="repository path the operator approved")
     prepare.add_argument("--target-approval", help="operator:REF of the approving message")
     prepare.add_argument("--harness", help="harness that will launch the worker")

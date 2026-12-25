@@ -172,13 +172,15 @@ Launch it like any other reserved worker, with `agent_type` set to `worker`,
 and put the file paths, the outcome rubric and the brief in `message`. The
 patch hook then lets that worker write those files and nothing else. The
 dispatcher accepts only text document formats inside the chat's own project. It
-refuses hidden folders, links, files another worker holds, and the names agents
-load as instructions, such as `AGENTS.override.md`, `CLAUDE.local.md` or a
-`commands` or `prompts` folder. It cannot see files that instructions import or
-configuration names, or tell whether the task really is document work; those
-calls stay with the conductor. It takes no plan or review file, because a
-Skeptic reviews the finished documents. When the active profile requires a
-reviewed plan, as `strict` does, finish that review before reserving.
+refuses hidden files and folders, links, files another worker holds, names
+whose part before the first dot is `agents`, `claude`, `gemini`, `memory` or
+`skill`, and anything in an `agents`, `commands`, `output-styles`, `prompts` or
+`skills` folder. It does not recognize other instruction files, such as ones
+that instructions import or configuration names, or tell whether the task
+really is document work; those calls stay with the conductor. It takes no plan
+or review file, because a Skeptic reviews the finished documents. When the
+active profile requires a reviewed plan, as `strict` does, finish that review
+before reserving.
 
 ## Deliver without a remote
 

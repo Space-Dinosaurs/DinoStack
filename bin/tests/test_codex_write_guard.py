@@ -137,9 +137,10 @@ def test_document_worker_writes_only_its_listed_files(project, tmp_path, state):
         project = tmp_path / "plain"
         project.mkdir()
     (project / "mine.md").write_text("local edit\n")
-    result = prepare_documents(project, "notes/a.md", "decks/a.md")
+    result = prepare_documents(project, "notes/a.md", "decks/a.md", "notes/r\u00e9sum\u00e9.md")
     assert result.returncode == 0, result.stderr
-    denied(prepare_documents(project, "notes/A.md"), "another worker holds")
+    for name in ("notes/A.md", "notes/re\u0301sume\u0301.md"):
+        denied(prepare_documents(project, name), "another worker holds")
     pre = event(project, json.loads(result.stdout), "worker")
     assert run(project, "claim-worker", event=pre).returncode == 0
     post = dict(pre, hook_event_name="PostToolUse", tool_response=json.dumps({"agent_id": "child"}))
