@@ -249,6 +249,9 @@ MAX_LANES="${DS_LANE_MAX:-5}"
 # ends, then exits. 0 = wait indefinitely. DS_LANE_BG_CEILING_MS=default leaves the CLI default.
 BG_CEILING="${DS_LANE_BG_CEILING_MS:-0}"
 
+# Claude Code leaves Grep and Glob out of a session that has Bash unless they are named here.
+CLAUDE_ALLOWED_TOOLS="Grep,Glob"
+
 TAB_LOCK="${DS_LANE_TAB_LOCK:-/tmp/ds-lane-tab-$(id -u).lock}"
 
 # Sentinel poll may be fractional; `wait` poll is whole seconds.
@@ -678,7 +681,7 @@ launch() {
   env_extra=(-u CODEX_THREAD_ID -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE -u CLAUDE_CODE_EXECPATH -u CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS)
   if [[ "$CONFIG_ENV_SET" == 1 ]]; then env_extra+=("$CONFIG_VAR=$CONFIG_ENV"); else env_extra+=(-u "$CONFIG_VAR"); fi
   if [[ "$HARNESS" == claude ]]; then
-    args=(-p --input-format stream-json --output-format stream-json --verbose --permission-mode "$PERMISSION_MODE")
+    args=(-p --input-format stream-json --output-format stream-json --verbose --allowedTools "$CLAUDE_ALLOWED_TOOLS" --permission-mode "$PERMISSION_MODE")
     [[ -z "$sid" ]] || args+=(--resume "$sid")
     if [[ -n "$(meta_get "$name" max_budget_usd)" ]]; then
       left="$(python3 "$RUNTIME_HELPER" budget-left "$RUN_DIR/$name.meta" "$(meta_get "$name" max_budget_usd)")" || exit 1
@@ -1862,7 +1865,7 @@ cmd_resume_hint() {
     while IFS= read -r override; do printf -- '-c %q ' "$override"; done < <(jq -r '.codex_context | fromjson | .overrides[]' <<< "$RUNTIME")
     printf 'resume %q\n' "$sid"
   else
-    printf -- '--permission-mode %q --resume %q\n' "$PERMISSION_MODE" "$sid"
+    printf -- '--allowedTools %s --permission-mode %q --resume %q\n' "$CLAUDE_ALLOWED_TOOLS" "$PERMISSION_MODE" "$sid"
   fi
 }
 

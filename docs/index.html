@@ -1734,7 +1734,7 @@
       <div class="rel-card" style="margin-top: 12px;">
         <h4 style="color: var(--green);">Diagnosis and Security Agents</h4>
         <ul>
-          <li><strong>debugger</strong> - given a failing test or stack trace, forms and tests hypotheses to find the root cause. Returns a diagnosis plus a fix brief. Does NOT implement the fix - the engineer does that. If confidence is Low, escalates to human rather than guessing.</li>
+          <li><strong>debugger</strong> - given a failing test or stack trace, forms and tests hypotheses to find the root cause. Returns a diagnosis plus a fix brief that lists other places with the same fault. Does NOT implement the fix - the engineer does that. If confidence is Low, escalates to human rather than guessing.</li>
           <li><strong>security-auditor</strong> - applies OWASP Top 10 and CWE-category analysis. Assumes a capable attacker. Produces a structured findings report with severity ratings, specific code locations, and remediation guidance. Used in addition to (not instead of) the Skeptic.</li>
         </ul>
       </div>

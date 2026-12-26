@@ -53,8 +53,8 @@ For a compound command: ds-heavy bash -c 'build && test'
 - Wrap full test suites and builds, not a run of a few affected test files.
 - Never wrap a dev server (it would hold the slot) or an agent-browser command
   (the browser reaper could then no longer close it).
-- If the wait plus the run may pass your tool's time limit, start it in the
-  background. Never start a second copy.
+- If the wait plus the run may pass 4 minutes, start it in the background.
+  Never start a second copy.
 - Nested use is safe: a ds-heavy inside a ds-heavy command runs directly.
 - The slot frees when the command exits, even if it left children running.
   Stop those yourself. After TERM, HUP or INT it frees once the command's

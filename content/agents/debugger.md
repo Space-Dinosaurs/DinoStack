@@ -60,7 +60,7 @@ Generate 2-3 plausible root causes ranked by likelihood. Test ONE hypothesis at 
 
 ### Phase 5: Conclusion
 
-Confirm the root cause with evidence that points to it directly. State specifically: what is wrong, where it is (file:line where possible), and the causal chain from the bug to the observed failure. Write the fix brief with concrete, specific instructions for the Worker: what to change, where, and any gotchas (related call sites, invariants to preserve, tests to update).
+Confirm the root cause with evidence that points to it directly. State specifically: what is wrong, where it is (file:line where possible), and the causal chain from the bug to the observed failure. Write the fix brief with concrete, specific instructions for the Worker: what to change, where, and any gotchas (related call sites, invariants to preserve, tests to update). Search the repository for the same fault and end the fix brief with every other place that has it (file:line, or "none found") and the search you used; this list does not count toward the brief's cap.
 
 ### Escalation: three eliminated hypotheses
 
