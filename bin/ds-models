@@ -38,8 +38,8 @@ Downstream consumers: bin/ds-configure (TUI; uses --json);
                       (--resolve-tier, the tier fallback rule).
 
 Failure modes: invalid argument -> exit 2. No network I/O; cannot fail due
-               to connectivity. Empty model list -> suggestions with
-               primary=None for every role; always exits 0.
+               to connectivity. Empty or Fable-only model list ->
+               suggestions with primary=None for every role; always exits 0.
                --resolve-tier: unreadable settings files and tier maps
                are skipped (a tier map with a warning), and a settings
                or AWS file that is not a regular file of at most 1 MiB
@@ -70,32 +70,23 @@ from typing import Any
 # Heuristics for per-role ranking. These are *hints*, not opinions -- the
 # model name is what determines the final pick, the score just orders them.
 ROLE_HINTS: dict[str, dict[str, int]] = {
-    # "fable" (DS-226) is the Claude tier above Opus (alias "fable" or a full
-    # id like claude-fable-5-1). Scored above opus for architect/skeptic/
-    # security-auditor (the Tier-3-mandated review/authoring roles); equal to
-    # opus everywhere else, so it never ranks below opus on any role.
-    "conductor":          {"opus": 5, "fable": 5, "sonnet": 2, "haiku": -3, "gpt-5": 3, "gemini-2.5-pro": 2},
+    "conductor":          {"opus": 5, "sonnet": 2, "haiku": -3, "gpt-5": 3, "gemini-2.5-pro": 2},
     "investigator":       {"haiku": 3, "sonnet": 2, "gpt-5": 1, "kimi-k2.5": 2, "kimi-k2.6": 3},
-    "architect":          {"opus": 6, "fable": 7, "gpt-5": 4, "gemini-2.5-pro": 3, "sonnet": 2},
-    "orchestration-planner": {"opus": 5, "fable": 5, "gpt-5": 4, "sonnet": 2, "haiku": -2},
-    "engineer":           {"sonnet": 5, "haiku": 3, "opus": 3, "fable": 3, "gpt-5": 3, "kimi-k2.6": 3, "kimi-k2.7": 3},
-    "debugger":           {"sonnet": 4, "opus": 3, "fable": 3, "gpt-5": 3, "haiku": 2, "kimi-k2.5-thinking": 4},
-    "qa-engineer":        {"haiku": 4, "sonnet": 3, "opus": 1, "fable": 1},
-    "skeptic":            {"opus": 6, "fable": 7, "gpt-5": 4, "gemini-2.5-pro": 3, "sonnet": 2, "kimi-k2.7": 3},
-    "security-auditor":   {"opus": 7, "fable": 8, "gpt-5": 5, "gemini-2.5-pro": 4, "sonnet": 2},
+    "architect":          {"opus": 6, "gpt-5": 4, "gemini-2.5-pro": 3, "sonnet": 2},
+    "orchestration-planner": {"opus": 5, "gpt-5": 4, "sonnet": 2, "haiku": -2},
+    "engineer":           {"sonnet": 5, "haiku": 3, "opus": 3, "gpt-5": 3, "kimi-k2.6": 3, "kimi-k2.7": 3},
+    "debugger":           {"sonnet": 4, "opus": 3, "gpt-5": 3, "haiku": 2, "kimi-k2.5-thinking": 4},
+    "qa-engineer":        {"haiku": 4, "sonnet": 3, "opus": 1},
+    "skeptic":            {"opus": 6, "gpt-5": 4, "gemini-2.5-pro": 3, "sonnet": 2, "kimi-k2.7": 3},
+    "security-auditor":   {"opus": 7, "gpt-5": 5, "gemini-2.5-pro": 4, "sonnet": 2},
 }
 
 # Reviewer pool candidates -- the list the distinct-from-author / round-robin
 # strategies can draw from. We bias toward capable but cheaper models so the
 # antagonist is plausibly as good as the author without spending the most
 # expensive model on every review. Substring match is case-insensitive.
-# "fable" (DS-226) is scored BELOW "opus" here, not above it (unlike
-# ROLE_HINTS) - this table's own bias is toward cheaper-but-capable, so
-# scoring fable >= opus would make the reviewer pool default to the most
-# expensive model on a tie-break (alphabetical: "claude-fable..." sorts
-# before "claude-opus..."), contradicting the comment above (round-2 fix).
 REVIEWER_POOL_HINTS: dict[str, int] = {
-    "opus": 4, "fable": 3, "sonnet": 2, "haiku": -1,
+    "opus": 4, "sonnet": 2, "haiku": -1,
     "gpt-5.5": 5, "gpt-5.4": 4, "gpt-5.3-codex": 3, "gpt-5": 4,
     "gemini-2.5-pro": 4, "gemini-3-pro-preview": 5, "gemini-2.5-flash": 2,
     "kimi-k2.7": 5, "kimi-k2.6": 4, "kimi-k2.5-thinking": 5, "kimi-latest": 3,
@@ -120,7 +111,10 @@ def _score(model: str, hints: dict[str, int]) -> int:
 
 
 def _rank(models: list[str], hints: dict[str, int]) -> list[tuple[str, int]]:
-    return sorted(((m, _score(m, hints)) for m in models), key=lambda t: (-t[1], t[0]))
+    # Fable is never suggested. Dropping its hints is not enough: it would still
+    # score 0 and beat a model with a negative hint, or win a tie by name.
+    return sorted(((m, _score(m, hints)) for m in models if "fable" not in m.lower()),
+                  key=lambda t: (-t[1], t[0]))
 
 
 def _suggestions(models: list[str]) -> dict[str, Any]:
@@ -138,7 +132,7 @@ def _suggestions(models: list[str]) -> dict[str, Any]:
     return out
 
 
-CLAUDE_TIER_MODELS: dict[int, str] = {1: "haiku", 2: "sonnet", 3: "opus", 4: "fable"}
+CLAUDE_TIER_MODELS: dict[int, str] = {1: "haiku", 2: "sonnet", 3: "opus"}
 
 MANAGED_DIR = (
     Path("/Library/Application Support/ClaudeCode") if sys.platform == "darwin"
@@ -150,7 +144,7 @@ MANAGED_DIR = (
 # claude-3-opus-20240229, anthropic.claude-opus-4-6-v1. `opusplan` and other
 # names that merely contain a family word do not match.
 _FAMILY_ID_RE = re.compile(
-    r"(?:^|[./:])claude-(?:\d+(?:-\d+)*-)?(haiku|sonnet|opus|fable)(?=-|$)")
+    r"(?:^|[./:])claude-(?:\d+(?:-\d+)*-)?(haiku|sonnet|opus)(?=-|$)")
 
 
 def _entry_family(entry: str) -> tuple[str | None, bool]:
@@ -173,10 +167,10 @@ def _canon_id(entry: str) -> str:
 
 
 def _placeable(model_id: str) -> bool:
-    """Whether an id names a family with an optional version (claude-fable,
-    claude-fable-5-1, claude-3-opus-20240229), so other ids can extend it. An
-    id such as claude-fable-latest names no version and is not modelled."""
-    return re.fullmatch(r"claude-(?:\d+(?:-\d+)*-)?(?:haiku|sonnet|opus|fable)(?:-\d+)*",
+    """Whether an id names a family with an optional version (claude-opus,
+    claude-opus-5-5, claude-3-opus-20240229), so other ids can extend it. An
+    id such as claude-opus-latest names no version and is not modelled."""
+    return re.fullmatch(r"claude-(?:\d+(?:-\d+)*-)?(?:haiku|sonnet|opus)(?:-\d+)*",
                         _canon_id(model_id)) is not None
 
 
@@ -196,10 +190,10 @@ def _covers(denied_id: str, model_id: str) -> bool:
 
 def _one_version(denies: list[str]) -> bool:
     """Whether the family's version denies all name the same single version
-    in any spelling: claude-fable-5-1, claude-fable-5-0, a dated id such as
-    claude-fable-5-20260101 or claude-3-opus-20240229. A deny naming more than
-    one version (claude-fable-5, claude-fable) or an id the resolver cannot
-    place (claude-fable-latest) is not one version."""
+    in any spelling: claude-opus-5-5, claude-opus-5-0, a dated id such as
+    claude-opus-5-20260101 or claude-3-opus-20240229. A deny naming more than
+    one version (claude-opus-5, claude-opus) or an id the resolver cannot
+    place (claude-opus-latest) is not one version."""
     keys = set()
     for d in denies:
         c = _canon_id(d)
@@ -219,23 +213,22 @@ SUBSTITUTING_PROVIDERS = ("anthropic", "anthropic-aws")
 # and the Bedrock, Mantle and Agent Platform model ID formats; read
 # 2026-11-30). It tracks the docs and goes stale when an alias moves;
 # ANTHROPIC_DEFAULT_<FAMILY>_MODEL overrides it. Bedrock ids take a
-# cross-region inference-profile prefix (_bedrock_prefix). Fable resolves to
-# Fable 5 in Claude apps gateway sessions, which the resolver does not detect.
+# cross-region inference-profile prefix (_bedrock_prefix).
 _ALIAS_MODELS: dict[str, dict[str, str]] = {
     "anthropic": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
-                  "haiku": "claude-haiku-5-5", "fable": "claude-fable-5-2"},
+                  "haiku": "claude-haiku-5-5"},
     "anthropic-aws": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-4-6",
-                      "haiku": "claude-haiku-4-5", "fable": "claude-fable-5-2"},
+                      "haiku": "claude-haiku-4-5"},
     "anthropic-google-cloud": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
-                               "haiku": "claude-haiku-4-5", "fable": "claude-fable-5-2"},
+                               "haiku": "claude-haiku-4-5"},
     "bedrock": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-4-5",
-                "haiku": "claude-haiku-4-5", "fable": "claude-fable-5-2"},
+                "haiku": "claude-haiku-4-5"},
     "mantle": {"opus": "anthropic.claude-opus-5-5", "sonnet": "anthropic.claude-sonnet-5",
-               "haiku": "anthropic.claude-haiku-4-5", "fable": "anthropic.claude-fable-5-2"},
+               "haiku": "anthropic.claude-haiku-4-5"},
     "vertex": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
-               "haiku": "claude-haiku-4-5@20251001", "fable": "claude-fable-5-2"},
+               "haiku": "claude-haiku-4-5@20251001"},
     "foundry": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
-                "haiku": "claude-haiku-4-5", "fable": "claude-fable-5-2"},
+                "haiku": "claude-haiku-4-5"},
 }
 
 
@@ -291,7 +284,7 @@ def _permits(model: str, allowlist: list[str] | None,
     model (`pins`, else _ALIAS_MODELS) and no deny does: an entry equal to
     the pin, its family entry, unless an entry naming a specific model in the
     family disables that wildcard, or a version entry matching the usual
-    model id. A deny naming no version (claude-fable-latest) is not modelled. Only on the
+    model id. A deny naming no version (claude-opus-latest) is not modelled. Only on the
     Anthropic API and Claude Platform on AWS does Claude Code run a blocked
     alias on the newest permitted version of its family: then any un-denied
     version entry permits it, and with the family entry a deny of one version
@@ -768,9 +761,9 @@ def main(argv: list[str]) -> int:
                          "deniedModels entry does. On anthropic and anthropic-aws a "
                          "blocked alias runs the newest permitted version, so any "
                          "un-denied version entry (claude-opus-4-6) permits it, and a "
-                         "deny of one Fable version (claude-fable-5-2) leaves fable "
-                         "permitted while a broader one (claude-fable-5, claude-fable) "
-                         "steps fable down to opus unless an un-denied Fable version is "
+                         "deny of one Opus version (claude-opus-5-5) leaves opus "
+                         "permitted while a broader one (claude-opus-5, claude-opus) "
+                         "steps opus down to sonnet unless an un-denied Opus version is "
                          "allowlisted; elsewhere a blocked alias steps down. An entry "
                          "equal to the pinned model always permits its alias. Other "
                          "entries must carry the provider form of the alias's id: on "
@@ -781,7 +774,7 @@ def main(argv: list[str]) -> int:
                          "else us-east-1); a modelOverrides key for the alias's model "
                          "makes the bare Anthropic id the one matched; "
                          "and a deniedModels id naming no version "
-                         "(claude-fable-latest) is not modelled and is ignored")
+                         "(claude-opus-latest) is not modelled and is ignored")
     ap.add_argument("--floor", type=int, choices=range(1, 5), metavar="N",
                     help="with --resolve-tier: exit 3 when the result is below tier N")
     ap.add_argument("--harness", choices=("claude", "codex", "gemini"),
@@ -823,10 +816,7 @@ def main(argv: list[str]) -> int:
     if args.all_suggestions:
         for role in ROLES:
             print(f"{role}:")
-            for m, s in sorted(
-                ((m, _score(m, ROLE_HINTS[role])) for m in models),
-                key=lambda t: (-t[1], t[0]),
-            )[:5]:
+            for m, s in _rank(models, ROLE_HINTS[role])[:5]:
                 print(f"  {s:+d}  {m}")
         return 0
     _print_human(payload)

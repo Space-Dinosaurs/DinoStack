@@ -7,10 +7,10 @@ Purpose: PreToolUse hook that backstops the METHODOLOGY §Risk-Classification
          frontmatter default to model: opus, so OMITTING the model param
          already yields Tier 3. The only way to get a sub-Tier-3 review is an
          explicit downgrade param - so this hook gates on "explicit
-         sub-Tier-3 model param" (anything not matching TIER3_OR_ABOVE_MARKERS
-         - "opus" or "fable", per DS-226), the precise, low-false-positive
-         signal. Escalate-only: it never blocks the omit-the-param
-         (role-default) path, and never touches non-review agents.
+         sub-Tier-3 model param" (anything not matching TIER3_OR_ABOVE_MARKERS),
+         the precise, low-false-positive signal. Escalate-only: it never
+         blocks the omit-the-param (role-default) path, and never touches
+         non-review agents.
 
          As of DS-77, the hook ALSO backstops the "Plan+ADR-tier authoring
          floor" rule for AUTHORING roles (architect,
@@ -67,7 +67,7 @@ Failure modes:
       launches Claude Code, or remove the hook from ~/.claude/settings.json.
     - Non-Task/Agent tool_name: passthrough (exit 0).
     - Non-review, non-authoring subagent_type, absent model param, or any
-      Tier-3-or-above (opus/fable) model: allow.
+      Tier-3-or-above model: allow.
     - Coverage gap (documented, intentional; scoped to the REVIEW-role /
       `_MARKERS` path only - see the separate authoring-roles carve-out below
       for the authoring-role path): the "novel architecture constraining
@@ -110,7 +110,7 @@ import os
 import re
 import sys
 
-# Agents whose review quality is mandated Tier 3 or above (opus/fable). Source of truth:
+# Agents whose review quality is mandated Tier 3 or above. Source of truth:
 # content/references/risk-config-and-tiers.md Role-default tier table.
 MANDATED_TIER3 = {"skeptic", "security-auditor"}
 
@@ -124,9 +124,8 @@ MANDATED_TIER3 = {"skeptic", "security-auditor"}
 MANDATED_TIER3_AUTHOR = {"architect", "adr-generator", "product-discovery"}
 
 # Tier-3-or-above model markers (case-insensitive substrings of the model
-# param). Opus and Fable (the tier above Opus) both satisfy Tier 3 or above;
-# this is a floor WIDENING (DS-226) - every existing sonnet/haiku/other deny
-# path is unchanged.
+# param). DinoStack only ever asks for Opus; Fable is accepted because an
+# operator may choose it explicitly and it is not a downgrade.
 TIER3_OR_ABOVE_MARKERS = ("opus", "fable")
 
 # Tier-3 escalation markers (case-insensitive, word-boundary anchored) tracking
@@ -271,8 +270,8 @@ def would_deny(data):
         if not isinstance(model, str) or not model.strip():
             return None
 
-        # Any Tier-3-or-above model (alias "opus"/"fable" or a full id like
-        # claude-opus-4-8 / claude-fable-5-1) -> allow.
+        # Any Tier-3-or-above model (alias or full id like claude-opus-4-8)
+        # -> allow.
         model_lower = model.lower()
         if any(marker in model_lower for marker in TIER3_OR_ABOVE_MARKERS):
             return None
@@ -291,7 +290,7 @@ def would_deny(data):
                 "security-auditor spec mandates Tier 3 (Opus or above) unconditionally "
                 "(METHODOLOGY.md Risk-Classification: Mandatory Tier-3 review "
                 "escalation + Role-default tier table). Fix: omit the model "
-                "param to use the Opus role default, or pass model: opus (or fable). "
+                "param to use the Opus role default, or pass model: opus. "
                 "To disable this guard: set AE_TIER_GUARD_DISABLE=1 and restart "
                 "Claude Code."
             )
@@ -315,7 +314,7 @@ def would_deny(data):
                     "Plan+ADR-tier unit MUST be Tier 3 (Opus or above); "
                     "model_profile: budget never downgrades it. Fix: omit the "
                     "model param to use the Opus role default, or pass model: "
-                    "opus (or fable). To disable this guard: set "
+                    "opus. To disable this guard: set "
                     "AE_TIER_GUARD_DISABLE=1 and restart Claude Code."
                 )
             return None
@@ -331,7 +330,7 @@ def would_deny(data):
                 "escalation), a Skeptic reviewing a security/irreversible/"
                 "high-blast-radius/release unit MUST be Tier 3 (Opus or above). Fix: "
                 "omit the model param to use the Opus role default, or pass "
-                "model: opus (or fable). If this unit is genuinely not Tier-3 and you intend "
+                "model: opus. If this unit is genuinely not Tier-3 and you intend "
                 "a budget review, set AE_TIER_GUARD_DISABLE=1 and restart."
             )
 

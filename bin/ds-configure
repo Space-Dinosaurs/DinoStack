@@ -163,7 +163,7 @@ def _gather_roles(suggestions: dict, non_interactive: bool) -> dict:
     roles: dict = {}
     for role in ROLES:
         info = suggestions.get("roles", {}).get(role, {}) if suggestions else {}
-        default = info.get("primary", "sonnet") if info else "sonnet"
+        default = info.get("primary") or "sonnet"
         if non_interactive:
             # store bare scalar (matches pre-refactor behavior for effort==''&&reasoning=='')
             roles[role] = default
