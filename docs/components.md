@@ -4,7 +4,7 @@
 - Code standards - documentation evidence, tool selection, code comments, reuse, quality gates, resource use, and dependencies (per-language defaults, browser verification, and detailed procedures load on trigger from `code-standards-detail.md`)
 - Conventions - writing style, project structure, session context, git workflow
 
-**Reference docs** (53 .md docs plus 3 example .yml files; `content/references/` is the authoritative list) - detailed protocol specs loaded on trigger:
+**Reference docs** (54 .md docs plus 3 example .yml files; `content/references/` is the authoritative list) - detailed protocol specs loaded on trigger:
 - Skeptic protocol - adversarial review loop, findings classification, sign-off format
 - Subagent protocol - parallel spawning, worktree isolation, task decomposition
 - Agent team - roles, composed flows, decision rules, spawn requirements
@@ -48,6 +48,7 @@
 - Subagent return contract - the attention test that classifies every subagent return field as MECHANICAL or ADVISORY
 - Memory shard convention - git-tracked per-fact shard directory a project's root MEMORY.md compiles from, and the split/regenerate round-trip guards
 - Runbook conductor - optional cross-session conductor that watches the ticket sessions opened for triage lanes, or starts them itself as headless lanes via `bin/ds-lane`, and relays operator rulings and stoppages
+- ds-update procedure - the steps `/ds-update` follows, read from its installed copy when that command runs
 
 **Agents** (19) - named specialist roles:
 adr-drift-detector, adr-generator, architect, cross-repo-engineer, debugger, dependency-auditor, engineer, goal-condition-evaluator, investigator, learning-extractor, learnings-agent, orchestration-planner, perf-analyst, product-discovery, qa-engineer, release-orchestrator, security-auditor, skeptic, wrap-ticket
