@@ -236,8 +236,9 @@ installed separately:
   and `MEMORY.md` and, only when root `CLAUDE.md` carries the line
   `<!-- dinostack:memory-main-only -->`, adds `MEMORY.md` (or its head plus
   a directive to Read the rest in full when small, else grep on demand) to the
-  main session's context. Prints `{}`
-  otherwise, including when any `CLAUDE.md` still imports `MEMORY.md`.
+  main session's context. Prints nothing when the payload has a non-empty
+  `agent_id` (a subagent compacting), and `{}` otherwise, including when any
+  `CLAUDE.md` still imports `MEMORY.md`.
 - [`compact-skill-reload.py`](../hooks/compact-skill-reload.py)
   - Runs after a compaction (Claude Code and Codex SessionStart with source
   `compact`, Pi `session_compact`) and on PreToolUse (Claude Code and Codex).

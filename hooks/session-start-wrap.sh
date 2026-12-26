@@ -196,9 +196,10 @@ if [[ -z "$cwd" ]]; then
   cwd="${PWD:-.}"
 fi
 
-# --- Extract another top-level string field the same way ---
-# The fallback pattern requires an unescaped `"source"` key, so a `\"source\"`
-# inside another string value cannot match it.
+# --- Extract a top-level string field with jq ---
+# Only when jq is missing or fails, grep for the key instead. That pattern
+# requires an unescaped `"source"` key, so a `\"source\"` inside another string
+# value cannot match it, but a key of the same name in a nested object can.
 extract_field() {
   local json="$1"
   local key="$2"
@@ -206,10 +207,7 @@ extract_field() {
   if [[ -z "$json" ]]; then
     return 0
   fi
-  if command -v jq >/dev/null 2>&1; then
-    val="$(printf '%s' "$json" | jq -r --arg key "$key" '.[$key] // empty' 2>/dev/null || true)"
-  fi
-  if [[ -z "$val" ]]; then
+  if ! val="$(printf '%s' "$json" | jq -r --arg key "$key" '.[$key] // empty' 2>/dev/null)"; then
     val="$(printf '%s' "$json" \
       | grep -o "\"$key\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" \
       | head -n1 \
