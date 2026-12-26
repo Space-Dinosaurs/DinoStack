@@ -3,9 +3,9 @@
 Purpose: SessionStart hook that delivers a repo's root MEMORY.md to the main
          session only. A repo opts in by replacing the `@MEMORY.md` import in
          its root CLAUDE.md with the MARKER line: an @-import loads the file
-         into every subagent too, while SessionStart additionalContext
-         reaches the main session alone, at startup, resume, compact and
-         clear.
+         into every subagent too, while this hook speaks only to the main
+         session, at startup, resume, compact and clear. SessionStart also
+         runs when a subagent compacts; that payload carries `agent_id`.
 
 Catch (failure prevented): the conductor silently losing MEMORY.md once the
        `@MEMORY.md` import is removed from root CLAUDE.md.
@@ -18,7 +18,8 @@ Retirement: delete this hook, its .claude/install.sh registration, its
 
 Public API: python3 hooks/session-start-memory.py
             (reads the SessionStart JSON payload on stdin; prints one JSON
-             object on stdout; always exits 0.)
+             object on stdout, or nothing when the payload has a non-empty
+             `agent_id`; always exits 0.)
             MARKER - the single source of the opt-in marker literal.
             CAP    - the additionalContext budget, measured as
                      len(json.dumps(ctx, ensure_ascii=True)).
@@ -258,6 +259,8 @@ def _emit_ctx(ctx):
 def main():
     try:
         payload = json.loads(sys.stdin.read())
+        if payload.get("agent_id"):
+            return
         cwd = os.path.abspath(payload.get("cwd") or os.getcwd())
         root = os.path.abspath(_resolve_root(cwd))
         path = os.path.join(root, "MEMORY.md")

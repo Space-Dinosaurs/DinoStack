@@ -3,7 +3,7 @@
 Tests for hooks/session-start-memory.py.
 
 Every case runs the hook as a subprocess against a scratch git repo, the
-way the Claude Code hook runner does. After the T1-T17 pass against the
+way the Claude Code hook runner does. After the T1-T18 pass against the
 real hook, each named mutation (a)-(r) is applied to a copy of the hook and
 the test it targets is run against that copy; the suite fails if the
 mutation does not redden it.
@@ -95,10 +95,10 @@ def run_hook(stdin_text):
     return r.stdout
 
 
-def run_payload(cwd, source="startup"):
+def run_payload(cwd, source="startup", **extra):
     return run_hook(json.dumps({
         "session_id": "s", "transcript_path": "/dev/null", "cwd": cwd,
-        "hook_event_name": "SessionStart", "source": source,
+        "hook_event_name": "SessionStart", "source": source, **extra,
     }))
 
 
@@ -390,6 +390,12 @@ def t17_longer_prefix_fits_with_shorter_directive():
     assert (last, rest) == (n_head + 2, READ_BUDGET), (last, n_head + 2, rest)
 
 
+def t18_subagent_is_silent():
+    root = make_repo("t18", migrated(), "CANARY_T18\n")
+    assert run_payload(root, "compact", agent_id="child") == b""
+    assert "CANARY_T18" in ctx_of(run_payload(root, "compact"))
+
+
 TESTS = [
     ("T1", t1_small_file_full), ("T2", t2_large_file_head),
     ("T3", t3_import_line_suppresses), ("T4", t4_no_marker),
@@ -400,6 +406,7 @@ TESTS = [
     ("T13", t13_threshold_boundary), ("T14", t14_first_line_too_long_large_file),
     ("T15", t15_long_line_cluster), ("T16", t16_invalid_utf8_counts_raw_bytes),
     ("T17", t17_longer_prefix_fits_with_shorter_directive),
+    ("T18", t18_subagent_is_silent),
 ]
 
 # (tag, old, new, test that must redden)

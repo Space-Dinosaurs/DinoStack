@@ -40,9 +40,11 @@
 #          Claude registers this alongside session-start-memory.py and
 #          memory_discovery.py. Only this wrapper runs the version check.
 # Public API: bash hooks/session-start-wrap.sh
-#             (reads the SessionStart JSON payload on stdin, extracts `cwd`
-#              and `source`;
-#              writes a single JSON object to stdout; always exits 0.)
+#             (reads the SessionStart JSON payload on stdin, extracts `cwd`,
+#              `source` and `agent_id`;
+#              writes a single JSON object to stdout; always exits 0. A
+#              non-empty `agent_id` (a subagent compacting) exits at once:
+#              no output, no writes, no launches.)
 # Upstream deps: hooks/session-start-version-check.sh (version notice),
 #                hooks/lib/hooks-staleness-core.sh (hooks-snapshot staleness
 #                  nudge),
@@ -51,8 +53,8 @@
 #                  raw payload cwd; empty output on resolution failure and
 #                  every guarded block SKIPS its write rather than falling
 #                  back to $cwd),
-#                jq OR a grep/sed fallback (extract `cwd` and `source` from
-#                  stdin),
+#                jq OR a grep/sed fallback (extract `cwd`, `source` and
+#                  `agent_id` from stdin),
 #                node + hooks/wrap-daemon.js (detached daemon launch),
 #                .agentic/config.json (`deferred_wrap_daemon` toggle),
 #                AGENTIC_WRAP_DAEMON env var (loop-guard),
@@ -194,28 +196,36 @@ if [[ -z "$cwd" ]]; then
   cwd="${PWD:-.}"
 fi
 
-# --- Extract `source` (startup / resume / clear / compact) the same way ---
+# --- Extract another top-level string field the same way ---
 # The fallback pattern requires an unescaped `"source"` key, so a `\"source\"`
 # inside another string value cannot match it.
-extract_source() {
+extract_field() {
   local json="$1"
+  local key="$2"
   local val=""
   if [[ -z "$json" ]]; then
     return 0
   fi
   if command -v jq >/dev/null 2>&1; then
-    val="$(printf '%s' "$json" | jq -r '.source // empty' 2>/dev/null || true)"
+    val="$(printf '%s' "$json" | jq -r --arg key "$key" '.[$key] // empty' 2>/dev/null || true)"
   fi
   if [[ -z "$val" ]]; then
     val="$(printf '%s' "$json" \
-      | grep -o '"source"[[:space:]]*:[[:space:]]*"[^"]*"' \
+      | grep -o "\"$key\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" \
       | head -n1 \
       | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/' 2>/dev/null || true)"
   fi
   printf '%s' "$val"
 }
 
-session_source="$(extract_source "$payload")"
+# SessionStart also runs when a subagent compacts; everything below is
+# main-session work.
+if [[ -n "$(extract_field "$payload" agent_id)" ]]; then
+  exit 0
+fi
+
+# startup / resume / clear / compact
+session_source="$(extract_field "$payload" source)"
 
 # --- Resolve the repo root ONCE, immediately after cwd is known ---
 # Anchors every .agentic/ read/write below to the repo root instead of the

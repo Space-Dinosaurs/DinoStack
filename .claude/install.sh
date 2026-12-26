@@ -1206,7 +1206,8 @@ upsert_hook(
 
 # Main-session-only MEMORY.md delivery for repos whose root CLAUDE.md carries
 # the hook's MARKER line in place of an `@MEMORY.md` import. SessionStart
-# fires for the main session only, at startup, resume, compact and clear.
+# fires at startup, resume, compact and clear, and also when a subagent
+# compacts; the hook stays silent for a subagent.
 # Guarded form for the same reason as enforce-turn-shape.py above.
 SESSION_START_MEMORY_CMD = (
     f"test -f {hooks_root}/hooks/session-start-memory.py && "
