@@ -3,6 +3,17 @@
 
 # Changelog
 
+## 2026-12-25
+
+### Features
+
+- **#1191** [support document repositories and repositories without a remote](https://github.com/Space-Dinosaurs/DinoStack/pull/1191) - tyson-solara6
+
+### Fixes
+
+- **#1193** [stop a held worktree pinning every fetched branch](https://github.com/Space-Dinosaurs/DinoStack/pull/1193) - tyson-solara6
+- **#1192** [refuse to resume an agent whose isolation folder was removed](https://github.com/Space-Dinosaurs/DinoStack/pull/1192) - tyson-solara6
+
 ## 2026-12-23
 
 ### Features
@@ -2471,9 +2482,6 @@
 - **#72** [SWE-bench fixture seeding](https://github.com/Space-Dinosaurs/DinoStack/pull/72) - tyson-solara6
 - **#69** [7 condition spec YAMLs for 8-condition eval matrix](https://github.com/Space-Dinosaurs/DinoStack/pull/69) - tyson-solara6
 - **#68** [runner + scoring for 8-condition eval matrix](https://github.com/Space-Dinosaurs/DinoStack/pull/68) - tyson-solara6
-- **#67** [frozen task corpus - 12 SWE-bench-lite tasks](https://github.com/Space-Dinosaurs/DinoStack/pull/67) - tyson-solara6
-- **#66** [add engineer component manifest and scorer](https://github.com/Space-Dinosaurs/DinoStack/pull/66) - tyson-solara6
-- **#65** [aggregator + config_discovery for 8-condition matrix](https://github.com/Space-Dinosaurs/DinoStack/pull/65) - tyson-solara6
 
 ### Fixes
 
