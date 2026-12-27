@@ -81,18 +81,20 @@ mkdir -p "$STUB" "$OSA_DIR" "$LOG"
 
 cat > "$STUB/claude-stub.sh" << 'EOF'
 [[ "${1:-}" == -p ]] || exit 71
-mode="" sid=""
+mode="" sid="" tools=""
 prev=""
 for a in "$@"; do
   case "$prev" in
     --permission-mode) mode="$a" ;;
     --resume) sid="$a" ;;
     --input-format|--output-format) [[ "$a" == stream-json ]] || exit 72 ;;
+    --allowedTools) tools="$a" ;;
     --max-budget-usd) ;;
-    *) case "$a" in -p|--verbose|--input-format|--output-format|--permission-mode|--resume|--max-budget-usd) ;; *) exit 73 ;; esac ;;
+    *) case "$a" in -p|--verbose|--input-format|--output-format|--permission-mode|--resume|--max-budget-usd|--allowedTools) ;; *) exit 73 ;; esac ;;
   esac
   prev="$a"
 done
+[[ "$tools" == Grep,Glob ]] || exit 74
 printf '%s ' "$@" >> "$STUB_LOG_DIR/claude-args"
 echo >> "$STUB_LOG_DIR/claude-args"
 printf '%s|%s|%s\n' "${CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS-unset}" "${CLAUDE_CONFIG_DIR-unset}" "$PWD" >> "$STUB_LOG_DIR/claude-runtime"
@@ -519,9 +521,9 @@ lane stop sb > /dev/null
 check "stopped shebang lane goes down" wait_until 10 lane_down sb
 
 out="$(cd "$PRIMARY" && env -u CLAUDE_CONFIG_DIR "$TOOL" resume-hint a)"
-check "resume-hint ignores caller config removal and uses saved executable/config" eq "$out" "cd $(printf '%q' "$PRIMARY") && CLAUDE_CONFIG_DIR=$(printf '%q' "$CLAUDE_CONFIG_DIR") $(printf '%q' "$STUB/claude") --permission-mode bypassPermissions --resume $(init_field a session_id)"
+check "resume-hint ignores caller config removal and uses saved executable/config" eq "$out" "cd $(printf '%q' "$PRIMARY") && CLAUDE_CONFIG_DIR=$(printf '%q' "$CLAUDE_CONFIG_DIR") $(printf '%q' "$STUB/claude") --allowedTools Grep,Glob --permission-mode bypassPermissions --resume $(init_field a session_id)"
 out="$(lane resume-hint a)"
-check "resume-hint names CLAUDE_CONFIG_DIR when set" contains "$out" "&& CLAUDE_CONFIG_DIR=$(printf '%q' "$CLAUDE_CONFIG_DIR") $(printf '%q' "$STUB/claude") --permission-mode bypassPermissions --resume "
+check "resume-hint names CLAUDE_CONFIG_DIR when set" contains "$out" "&& CLAUDE_CONFIG_DIR=$(printf '%q' "$CLAUDE_CONFIG_DIR") $(printf '%q' "$STUB/claude") --allowedTools Grep,Glob --permission-mode bypassPermissions --resume "
 
 # --- the lane inherits the caller's CLAUDE_CONFIG_DIR as set or unset, never the resolved default ---
 mkdir -p "$TMP/home/.claude" "$TMP/home/.codex"
@@ -534,7 +536,7 @@ lane close cu > /dev/null
 wait_until 10 lane_down cu
 lane resume cu 'STUB-FINISH unset' > /dev/null 2>&1
 check "resume keeps CLAUDE_CONFIG_DIR unset despite a caller value" eq "$(claude_config_env)" unset
-check "resume-hint unsets CLAUDE_CONFIG_DIR when the caller had none" contains "$(lane resume-hint cu)" "&& env -u CLAUDE_CONFIG_DIR $(printf '%q' "$STUB/claude") --permission-mode "
+check "resume-hint unsets CLAUDE_CONFIG_DIR when the caller had none" contains "$(lane resume-hint cu)" "&& env -u CLAUDE_CONFIG_DIR $(printf '%q' "$STUB/claude") --allowedTools Grep,Glob --permission-mode "
 lane stop cu > /dev/null
 wait_until 10 lane_down cu
 CLAUDE_CONFIG_DIR="$TMP/config-link" lane start cs "$PROMPT" > /dev/null 2>&1
@@ -575,7 +577,7 @@ sleep 0.5
 check "the interactive-claude decoy is still alive" kill -0 "$decoy"
 kill "$decoy" 2> /dev/null
 sleep 1.1
-decoy="$( (sleep 60 | "$STUB/claude" -p --input-format stream-json > /dev/null 2>&1 & echo $!) )"
+decoy="$( (sleep 60 | "$STUB/claude" -p --input-format stream-json --allowedTools Grep,Glob > /dev/null 2>&1 & echo $!) )"
 wait_until 5 args_have "$decoy" "$STUB/claude -p "
 reuse_pid "$decoy"
 out="$(lane stop r)"
