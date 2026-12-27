@@ -171,7 +171,7 @@ console.log('\nQA 8: worktree-rooted session sees primary-root spawn rows');
   // The in-session nudge runs first: the Stop hook's own backstop advances
   // the shared capture-gap cursor past the event once it fires.
   const nudge = spawnSync('node', [nudgePath], {
-    input: JSON.stringify({ cwd: wt, session_id: S, tool_name: 'Agent', tool_response: { status: 'async_launched' } }),
+    input: JSON.stringify({ cwd: wt, session_id: S, tool_name: 'Agent', tool_response: { status: 'completed' } }),
     env, encoding: 'utf8', timeout: 20000,
   });
   let out = null;

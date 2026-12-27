@@ -147,8 +147,6 @@ If the user asks a question while tasks are running, the main agent answers dire
 
 **Phase breadcrumb convention** - The identity line of a turn that has one carries a `[phase: label]` marker (`content/references/conductor-turn-format.md` §4). No turn is written to carry a marker, so a `Waiting:`-only message has none. After a crash, the spawns and returns in the transcript and the loop-state files show where work stood.
 
-Marker lines a command prescribes at a step (`[phase: tracker-writeback | ...]`, `[loop: ...]`) are printed at that step, while work continues, never in the message that ends the turn.
-
 Format: `[phase: label]`. Add parenthetical detail when it aids recovery (round number, pending finding count, Worker progress).
 
 **Phase vocabulary:**

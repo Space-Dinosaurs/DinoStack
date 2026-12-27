@@ -17,7 +17,8 @@
  *   2. dedup-suppresses-repeat:       second identical spawn -> no second emit
  *   3. no-fire-when-no-worthy-event:  empty events.jsonl -> no emit
  *   4. no-fire-when-wrong-tool:       tool_name is a non-spawn tool (Bash) -> no emit
- *   5. no-fire-when-not-async-launched: status !== "async_launched" -> no emit
+ *   5. silent-on-async-launch:        investigator launch -> no emit, no dedup row;
+ *                                     the later completed result still nudges
  *   6. soft-fail-on-malformed-stdin:  non-JSON stdin -> exit 0, no emit, no throw
  *   7. residualOnly-wording:          unrelated guardrail -> residual nudge text
  *   8. fires-when-tool-name-Agent:    REGRESSION (CC Task->Agent rename) -
@@ -162,7 +163,7 @@ function taskPayload(cwd, sessionId, overrides = {}) {
     cwd,
     session_id: sessionId,
     tool_name: 'Task',
-    tool_response: { status: 'async_launched' },
+    tool_response: { status: 'completed' },
   }, overrides);
 }
 
@@ -301,21 +302,41 @@ console.log('\nTest 4: no-fire-when-wrong-tool');
 }
 
 // ---------------------------------------------------------------------------
-// Test 5: no-fire-when-not-async-launched
+// Test 5: silent-on-async-launch
+// The launch payload has the fields Claude Code records for a background Agent
+// call. The hook-emitted spawn_start is the launch's own row.
 // ---------------------------------------------------------------------------
-console.log('\nTest 5: no-fire-when-not-async-launched');
+console.log('\nTest 5: silent-on-async-launch');
 {
   const cwd = makeTempProject();
   const sessionId = 'ptu-session-005';
   fs.writeFileSync(
     path.join(cwd, '.agentic', 'events.jsonl'),
-    makeEvent(sessionId, 'spawn_complete', 'debugger') + '\n', 'utf8'
+    makeEvent(sessionId, 'spawn_start', 'investigator', { source: 'hook' }) + '\n', 'utf8'
   );
-  // tool_response.status is "completed" (foreground), not "async_launched".
-  const payload = taskPayload(cwd, sessionId, { tool_response: { status: 'completed' } });
-  const { stdout, status } = runHook(payload, cwd);
+  const launch = taskPayload(cwd, sessionId, {
+    tool_name: 'Agent',
+    tool_response: {
+      isAsync: true,
+      status: 'async_launched',
+      agentId: 'a0123456789abcdef',
+      description: 'Trace the cause',
+      resolvedModel: 'claude-opus-5-6',
+      prompt: 'Trace the cause',
+      outputFile: '/tmp/a0123456789abcdef.output',
+      canReadOutputFile: true,
+      canContinueAgent: true,
+    },
+  });
+  const { stdout, status } = runHook(launch, cwd);
   assert(status === 0, 'hook exits 0');
-  assert(stdout.trim() === '', 'no nudge emitted when status !== async_launched');
+  assert(stdout.trim() === '', 'a background launch emits nothing');
+  assert(
+    !fs.existsSync(path.join(cwd, '.agentic', '.capture-gap-surfaced')),
+    'a background launch records no dedup row'
+  );
+  const done = runHook(taskPayload(cwd, sessionId, { tool_name: 'Agent' }), cwd);
+  assert(done.stdout.includes('CAPTURE-NUDGE'), 'a later completed result still nudges');
   cleanup(cwd);
 }
 

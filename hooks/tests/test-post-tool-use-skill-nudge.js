@@ -172,7 +172,7 @@ function runHook(payload, cwd) {
 }
 
 /**
- * Build a standard PostToolUse(Task) async_launched payload.
+ * Build a standard PostToolUse(Task) completed payload.
  * @param {string} cwd
  * @param {string} sessionId
  * @param {object} overrides
@@ -183,7 +183,7 @@ function taskPayload(cwd, sessionId, overrides) {
     cwd,
     session_id: sessionId,
     tool_name: 'Task',
-    tool_response: { status: 'async_launched' },
+    tool_response: { status: 'completed' },
   }, overrides || {});
 }
 

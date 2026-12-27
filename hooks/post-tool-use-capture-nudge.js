@@ -2,7 +2,8 @@
 
 /**
  * Purpose: Claude Code PostToolUse(Task/Agent) hook. Runs two independent advisory
- *          nudges on every background subagent spawn (async_launched):
+ *          nudges when a subagent call returns a finished result (completed).
+ *          A background launch (async_launched) carries no result, so it is silent:
  *
  *          1. Capture-gap nudge (always active): when a learning-worthy event exists
  *             but no learning has been captured yet, emits a CAPTURE-NUDGE so the
@@ -54,7 +55,7 @@
  * Failure modes: Fully soft-fail. The entire body is wrapped in try/catch and
  *                always process.exit(0) - the hook NEVER blocks a spawn, never
  *                writes to stderr, never emits non-JSON to stdout. Malformed
- *                stdin, a non-Task/Agent tool, a non-async_launched response, an absent
+ *                stdin, a non-Task/Agent tool, a non-completed response, an absent
  *                dedup tracker, a detector error, or a tracker-write failure all
  *                resolve to a silent exit 0. Both dedup trackers are fail-open: a
  *                missing or unreadable tracker is treated as "not yet surfaced"
@@ -275,16 +276,17 @@ async function run() {
       process.exit(0);
     }
 
-    // --- 2. Gate on tool_name in {"Task","Agent"} && tool_response.status === "async_launched" ---
-    // Background subagent spawns (which this methodology mandates) fire PostToolUse at
-    // LAUNCH with status "async_launched"; the subagent output is not yet available,
-    // so the signal source is events.jsonl via detectCaptureGap, not tool_response.
+    // --- 2. Gate on tool_name in {"Task","Agent"} && tool_response.status === "completed" ---
+    // A background spawn fires PostToolUse once, at LAUNCH, with status "async_launched".
+    // Its own spawn_start row already counts as learning-worthy for an investigator or
+    // debugger, so nudging there asks for a learning before the agent has run. Its
+    // completion never reaches this hook; the Stop-hook backstop covers that event.
     // Claude Code renamed the spawn tool from "Task" to "Agent"; accept both names so
     // the nudge keeps firing across CC versions (install.sh wires both matchers).
     const toolName = payload && payload.tool_name;
     const toolResponse = (payload && payload.tool_response) || {};
     if (toolName !== 'Task' && toolName !== 'Agent') process.exit(0);
-    if (toolResponse.status !== 'async_launched') process.exit(0);
+    if (toolResponse.status !== 'completed') process.exit(0);
 
     // --- 3. Resolve cwd + session_id (top-level fields on the PostToolUse payload) ---
     const cwd = (typeof payload.cwd === 'string' && payload.cwd.trim())
@@ -334,7 +336,7 @@ async function run() {
 /**
  * Skill-candidate Layer-2 nudge path. Runs independently after the capture-gap
  * path (which may have already exited). Called from run() only when the capture-gap
- * path determines the tool/response is a valid async_launched Task/Agent spawn.
+ * path determines the tool/response is a completed Task/Agent result.
  *
  * Gating: both skill_candidate_detection !== false AND skill_candidate_nudge === true
  * must hold. Out-of-the-box the nudge is SILENT (nudge defaults false).

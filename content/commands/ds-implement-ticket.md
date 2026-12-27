@@ -482,7 +482,7 @@ Skip unless `batch-state.json.open_goal.active` is `true`. Read `$REPO_DIR/conte
 
 Skipped when open-goal `dry_run` is true (go to Phase 12). **Full route:** fires when Phase 6 exited clean, `qa_criteria` exists, `qa_skip == null` and `scenarios[]` is non-empty. **Low and single-review routes:** fires after the change (single-review: after Phase 6) whenever the change has user-visible UI behavior, with the ticket's acceptance text or the operator's request as the criteria; the Elevated, `qa_criteria` and Phase 6 triggers are waived. A `qa_skip` outside `pure-backend-library`, `config-only`, `type-only-refactor`, `dep-bump-no-runtime-change`, `docs-only` becomes null with `WARNING: qa_skip value '<X>' is not a valid enum. Treating as null; QA will fire.` qa.md supplements, never gates. QA cap 3, separate from the Skeptic cap.
 
-**Skipped:** record the rationale in the status update and set `QA_STATUS="skipped:<rationale>"`.
+**Skipped:** set `QA_STATUS="skipped:<rationale>"`.
 
 **Per-ticket, in-flow** (`qa-gate.md`): never defer QA to a batch-end sweep. A missing dev-server env file: print the §"Conductor preflight before any qa-engineer spawn" message and wait. QA that cannot run is `qa_blocked`: provide the input, accept INCONCLUSIVE (`qa_unverified=true`), or abandon. Concurrent PASS (Phase 6 Step 1) skips to Phase 7. Otherwise continue here. Parallel PRs get one per worktree on `PORT=$((3000 + N))`.
 
