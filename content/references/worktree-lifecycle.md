@@ -797,7 +797,7 @@ Closing what you spawned is therefore the spawning agent's responsibility: the h
 
 Two rules make closing possible:
 
-- **Record the pid at launch.** Save `$!` in the same Bash call that starts a background process, and kill that pid at teardown. Before killing, confirm it is still your process (`ps -p <pid> -o command=` matches what you launched); if not, do not kill it. A name pattern (`pkill -f`) can match a process you did not start. A launcher that forks its server (`npm run dev`) leaves the child running when only the recorded pid dies, so kill its children first (`pkill -P <pid>`, then `kill <pid>`).
+- **Record the pid at launch.** Start a background process with `bash -c 'set -m; <cmd> & echo $!'`, which gives it its own process group, and stop it at teardown with `kill -TERM -<pid>`. That also ends its children, which killing only the pid leaves running (`npm run dev` forks its server). First run `ps -p <pid> -o command=`: if it shows a command you did not launch, do not kill it. A name pattern (`pkill -f`) can match a process you did not start.
 - **Close each chrome-devtools page you created.** Every `new_page` you call gets a matching `close_page` before you return. Never close a page you did not open: the operator and other agents share that Chrome, and its pages are theirs.
 
 Treat "restarted and verified" from an agent as a claim about the moment it was verified, never as a promise of availability afterward: the process does survive the run, and closing it stays the booting agent's job.
