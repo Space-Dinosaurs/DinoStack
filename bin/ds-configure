@@ -26,7 +26,7 @@ Downstream consumers: content/commands/ds-init-project.md (Step 6g reuses the
                       same seed-on-first-run logic for install-time).
 
 Failure modes: File exists -> exit 0 without modifying unless --force.
-               --models ranking failure -> roles are left unset
+               --models ranking failure -> stderr note, roles left unset
                (non-fatal; user can type model names by hand).
                team shim: delegates to ds-team configure, propagates
                exit code.
@@ -64,6 +64,7 @@ ROLES = [
     "conductor", "investigator", "architect", "orchestration-planner",
     "engineer", "debugger", "qa-engineer", "skeptic", "security-auditor",
 ]
+REVIEWER_ROLES = ("skeptic", "security-auditor")
 
 BANNER = (
     "ds-configure: first-time role-model setup\n"
@@ -114,7 +115,7 @@ def _emit_yaml(roles: dict) -> str:
     lines.append("  strategy: distinct-from-author")
     lines.append("  pool:")
     seen: set[str] = set()
-    for role in ("skeptic", "security-auditor"):
+    for role in REVIEWER_ROLES:
         spec = roles.get(role)
         if isinstance(spec, str) and spec and spec not in seen:
             lines.append(f"    - {spec}")
@@ -163,7 +164,8 @@ def _gather_roles(suggestions: dict, non_interactive: bool) -> dict:
     roles: dict = {}
     for role in ROLES:
         info = suggestions.get("roles", {}).get(role, {}) if suggestions else {}
-        default = info.get("primary") if suggestions else "sonnet"
+        fallback = "opus" if role in REVIEWER_ROLES else "sonnet"
+        default = info.get("primary") if suggestions else fallback
         if non_interactive:
             # store bare scalar (matches pre-refactor behavior for effort==''&&reasoning=='')
             roles[role] = default
@@ -257,7 +259,10 @@ def main(argv: list[str]) -> int:
 
     suggestions: dict = {}
     if args.models:
-        suggestions = _models_suggestions(args.models) or {"roles": {}}
+        suggestions = _models_suggestions(args.models)
+        if not suggestions:
+            print("ds-configure: roles left unset because ds-models failed", file=sys.stderr)
+            suggestions = {"roles": {}}
 
     roles = _gather_roles(suggestions, non_interactive=args.non_interactive)
 
