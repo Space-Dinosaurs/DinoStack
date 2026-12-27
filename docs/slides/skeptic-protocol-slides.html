@@ -1157,7 +1157,7 @@ in a human or automated review (H&lt;n&gt;). Determine whether each is resolved:
 [M1: No error handling on payment callback]
 </code></pre>
 <p><strong>Inside the persistence loop:</strong> the preflight list is backed by <code>findings_log</code> - a structured in-context accumulator tracking every finding across all iterations (<code>id</code>, <code>description</code>, <code>severity</code>, <code>first_raised</code>, <code>status</code>, <code>re_raised</code>); the brief carries id and description only. When the Skeptic re-raises an addressed finding it uses <code>[PREV: &lt;id&gt;]</code> so the conductor can mechanically detect it and update <code>re_raised: true</code>.</p>
-<p><strong>Auto-close rule:</strong> an entry the Skeptic marks CLOSED closes that round; on sign-off (zero new findings), ALL remaining <code>status: open</code> or <code>status: addressed</code> entries close. The absence of re-raise is an implicit confirmation that all fixes were accepted.</p>
+<p><strong>Auto-close rule:</strong> an entry the Skeptic marks CLOSED closes that round; on sign-off (zero new findings), ALL remaining <code>open</code> or <code>addressed</code> entries close. Not re-raising a finding confirms its fix was accepted.</p>
 <div class="callout">
 Fresh context for independence. Preflight list for efficiency. findings_log for accountability across iterations.
 </div>

@@ -323,7 +323,7 @@ in a human or automated review (H<n>). Determine whether each is resolved:
 
 **Inside the persistence loop:** the preflight list is backed by `findings_log` - a structured in-context accumulator tracking every finding across all iterations (`id`, `description`, `severity`, `first_raised`, `status`, `re_raised`); the brief carries id and description only. When the Skeptic re-raises an addressed finding it uses `[PREV: <id>]` so the conductor can mechanically detect it and update `re_raised: true`.
 
-**Auto-close rule:** an entry the Skeptic marks CLOSED closes that round; on sign-off (zero new findings), ALL remaining `status: open` or `status: addressed` entries close. The absence of re-raise is an implicit confirmation that all fixes were accepted.
+**Auto-close rule:** an entry the Skeptic marks CLOSED closes that round; on sign-off (zero new findings), ALL remaining `open` or `addressed` entries close. Not re-raising a finding confirms its fix was accepted.
 
 <div class="callout">
 Fresh context for independence. Preflight list for efficiency. findings_log for accountability across iterations.
