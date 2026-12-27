@@ -76,7 +76,12 @@
 #                  fallback), python3 (bin/ds-cleanup-worktrees is a Python CLI;
 #                  also hashes the sweep log name),
 #                ~/.agentic/worktree-reap/<repo>-<sha1(root)[:8]>.log (the
-#                  sweep's append-only log; its mtime is the 6 h rate stamp).
+#                  sweep's append-only log; its mtime is the 6 h rate stamp),
+#                ~/.agentic/session-notices/{version,deferred-<repo>-
+#                  <sha1(root)[:8]>} (local date the notice was last shown;
+#                  see notice_due/notice_shown),
+#                CLAUDE_CODE_SESSION_ATTENDED, CLAUDE_CODE_ENTRYPOINT (tell a
+#                  start the operator sees from a headless one).
 # Downstream consumers: Claude Code SessionStart hook, wired via
 #                       ~/.claude/settings.json by .claude/install.sh.
 # Failure modes: ALWAYS exits 0 (fail-open). A missing field, missing jq,
@@ -532,7 +537,22 @@ fi
 # empty, emit a bare suppressOutput object. AGENTIC_QUIET=1 suppresses the
 # user-facing message but still satisfies the SessionStart JSON contract.
 combined=""
+version_stamp=""
+defer_stamp=""
 if [[ "${AGENTIC_QUIET:-}" != "1" ]]; then
+  # --- Once a day: the version notice machine-wide, the deferred-work notice
+  # per project. A stamp holds the local date its notice was last shown; one
+  # that is missing or unreadable means "not shown yet". ---
+  notice_dir="$HOME/.agentic/session-notices"
+  today="$(date +%Y-%m-%d || true)"
+  notice_due() {
+    [[ "$(cat "$1" 2>/dev/null || true)" != "$today" ]]
+  }
+  if [[ -n "$version_msg" ]]; then
+    version_stamp="$notice_dir/version"
+    notice_due "$version_stamp" || version_msg=""
+  fi
+
   # --- Deferred-work open-count nudge (4th contributor). Resolved via
   # hooks/lib/repo-dir-fallback.sh's resolve_ae_repo_dir_with_fallback
   # (shared with hooks/lib/version-check-core.sh; tries scripts/lib/
@@ -564,6 +584,12 @@ if [[ "${AGENTIC_QUIET:-}" != "1" ]]; then
     defer_count="$("$DS_DEFER_BIN" count --repo "$cwd" --status open 2>/dev/null || true)"
     if [[ "$defer_count" =~ ^[0-9]+$ ]] && [[ "$defer_count" -gt 0 ]]; then
       defer_msg="${defer_count} deferred-work item(s) pending in this project - see .agentic/deferred-work.jsonl or run \`ds-defer list --repo .\`."
+      defer_root="${resolved_root:-$cwd}"
+      defer_id="$(python3 -c 'import hashlib, sys; print(hashlib.sha1(sys.argv[1].encode()).hexdigest()[:8])' "$defer_root" 2>/dev/null || true)"
+      if [[ -n "$defer_id" ]]; then
+        defer_stamp="$notice_dir/deferred-$(basename "$defer_root")-$defer_id"
+        notice_due "$defer_stamp" || defer_msg=""
+      fi
     fi
   fi
 
@@ -674,11 +700,28 @@ if rows:
   fi
 fi
 
+# Record a notice as shown today, but only when the operator sees this start.
+# Claude Code sets CLAUDE_CODE_SESSION_ATTENDED=0 for `claude -p` (lanes, the
+# wrap daemon) and the SDK; the entrypoint covers versions that do not set it.
+notice_shown() {
+  if [[ "${CLAUDE_CODE_SESSION_ATTENDED:-1}" != "1" ]] ||
+    [[ "${CLAUDE_CODE_ENTRYPOINT:-}" == sdk-* ]] ||
+    [[ "${AGENTIC_WRAP_DAEMON:-}" == "1" ]]; then
+    return 0
+  fi
+  { mkdir -p "$(dirname "$1")" && printf '%s\n' "$today" >"$1.tmp.$$" && mv -f "$1.tmp.$$" "$1"; } 2>/dev/null || true
+}
+
 if [[ -n "$combined" ]]; then
-  python3 -c "
+  if python3 -c "
 import json, sys
 print(json.dumps({'systemMessage': sys.argv[1], 'suppressOutput': True}))
-" "$combined" 2>/dev/null || printf '{"suppressOutput": true}\n'
+" "$combined" 2>/dev/null; then
+    [[ -z "$version_msg" ]] || notice_shown "$version_stamp"
+    [[ -z "${defer_msg:-}" ]] || [[ -z "$defer_stamp" ]] || notice_shown "$defer_stamp"
+  else
+    printf '{"suppressOutput": true}\n'
+  fi
 else
   printf '{"suppressOutput": true}\n'
 fi

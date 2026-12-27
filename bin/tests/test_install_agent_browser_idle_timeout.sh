@@ -29,6 +29,8 @@
 #            A4 - CLAUDE_CONFIG_DIR redirected to $home/.claude-alt, operator
 #                 accepts -> the key lands in .claude-alt/settings.json and is
 #                 absent from $home/.claude/settings.json
+#            C1, C2 - the same for CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS: a
+#                 yes adds only that key, an existing value is kept unasked
 #            S1 - static: one AE_BROWSER_IDLE_TIMEOUT_MS_VALUE assignment, its
 #                 numeral nowhere else outside a comment, no spelled-out
 #                 duration on a non-comment line of the idle block, and every
@@ -73,7 +75,7 @@
 #                reddens
 #            (k) take the compared stat from the path after the read instead of
 #                from the descriptor the read came through -> B6 reddens
-#            (l) the idle block reads and writes $HOME/.claude/settings.json
+#            (l) the env-key functions use $HOME/.claude/settings.json
 #                instead of $SETTINGS                     -> A4 reddens
 #            (m) hardcode the value in the writer's call  -> S1 reddens
 #            (n) spell "10 minutes" in a printed line     -> S1 reddens
@@ -87,8 +89,8 @@
 #          The ae_confirm prompt reads /dev/tty, so the installer cases run
 #          under a real pseudo-terminal (python3 pty.fork) with the answer
 #          written once the prompt text is observed. Every other prompt in
-#          install.sh is seeded away (Seeds 1-4 below), so exactly one prompt is
-#          live per installer case. Seed 5 is what suppresses the prompt in a
+#          install.sh is seeded away (Seeds 1-4 below), except the auto-background
+#          one, which run_install declines unless the case answers it. Seed 5 is what suppresses the prompt in a
 #          case that must NOT reach it: it seeds the key itself.
 #
 # Public API: ./bin/tests/test_install_agent_browser_idle_timeout.sh
@@ -107,7 +109,7 @@
 #                git shim below can escape its sandbox and mutate the live
 #                primary checkout's pre-commit hook symlink - see Seed 6.
 #
-# Performance: 9 install runs (four cases plus five installer-level mutation
+# Performance: 11 install runs (six cases plus five installer-level mutation
 #              runs), ~65 s on a warm tree. Every other case runs the extracted
 #              writer directly, at negligible cost, as do the writer halves of
 #              (b)-(f) and (i).
@@ -124,6 +126,8 @@ MUTATION_GLOB="$REPO_DIR/.claude/.mutation-install-$$-*"
 IDLE_KEY="AGENT_BROWSER_IDLE_TIMEOUT_MS"
 IDLE_DEFAULT="600000"
 PROMPT_NEEDLE="Set $IDLE_KEY in"
+BG_KEY="CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS"
+BG_NEEDLE="Set $BG_KEY in"
 COST_NEEDLE="loses its browser session mid-run"
 
 PASS=0
@@ -299,7 +303,12 @@ run_install() {
 import json, os, pty, select, sys, time
 
 script, home, answers_json = sys.argv[1:4]
-answers = [(n.encode(), a.encode()) for n, a in json.loads(answers_json)]
+# The auto-background prompt is declined unless a case answers it itself, so
+# the cases about the idle timeout need not mention it.
+BG = "Set CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS in"
+answers = {BG: "n\n"}
+answers.update(json.loads(answers_json))
+answers = [(n.encode(), a.encode()) for n, a in answers.items()]
 
 # AE_TEST_CLAUDE_CONFIG_DIR, when set, is passed through as CLAUDE_CONFIG_DIR
 # instead of unsetting it, so a case can drive the redirected-config-dir path.
@@ -602,6 +611,51 @@ PYEOF
 }
 
 # ---------------------------------------------------------------------------
+# C1/C2: the main-session auto-background timeout goes through the same prompt
+# and writer: added only on a yes (A1 and A2 decline it and compare the whole
+# env object), and an existing value is neither asked about nor changed.
+# ---------------------------------------------------------------------------
+case_install_auto_background_accepted() {
+  local script="$1" out rc
+  local home="$TMP_ROOT/c1-home"
+  mkdir -p "$home"
+  seed_home "$home" "900000"
+  out="$(run_install "$script" "$home" "[[\"$BG_NEEDLE\", \"y\n\"]]")"
+  rc=$?
+  if [[ "$rc" -ne 0 ]] || ! grep -qF "$BG_NEEDLE" <<< "$out"; then
+    _fail "C1: install exited $rc or never asked"
+    tail -20 <<< "$out" >&2
+    return 1
+  fi
+  if ! python3 -c '
+import json, sys
+env = json.load(open(sys.argv[1], encoding="utf-8"))["env"]
+assert env == {"DISABLE_AUTOUPDATER": "1", "AGENT_BROWSER_IDLE_TIMEOUT_MS": "900000", sys.argv[2]: "30000"}, env
+' "$home/.claude/settings.json" "$BG_KEY"; then
+    _fail "C1: the accepted key is missing, or another env value changed"
+    return 1
+  fi
+}
+
+case_install_auto_background_kept() {
+  local script="$1" out rc
+  local home="$TMP_ROOT/c2-home"
+  mkdir -p "$home"
+  seed_home "$home" "900000"
+  sed -i.bak "s/\"DISABLE_AUTOUPDATER\": \"1\"/\"DISABLE_AUTOUPDATER\": \"1\", \"$BG_KEY\": \"5000\"/" "$home/.claude/settings.json"
+  out="$(run_install "$script" "$home" "[]")"
+  rc=$?
+  if [[ "$rc" -ne 0 ]] || grep -qF "$BG_NEEDLE" <<< "$out"; then
+    _fail "C2: install exited $rc or asked about a key that is already set"
+    return 1
+  fi
+  if ! grep -qF "\"$BG_KEY\": \"5000\"" "$home/.claude/settings.json"; then
+    _fail "C2: the operator's value was changed"
+    return 1
+  fi
+}
+
+# ---------------------------------------------------------------------------
 # S1: the timeout value and its duration wording are single-sourced. Static,
 # against the installer under test: exactly one AE_BROWSER_IDLE_TIMEOUT_MS_VALUE
 # assignment; its numeral appears nowhere else except in a comment; inside the
@@ -678,9 +732,9 @@ extract_heredoc() {
 extract_writer() {
   {
     extract_heredoc "$1" SHARED
-    extract_heredoc "$1" IDLE
+    extract_heredoc "$1" ENV
   } > "$2"
-  if ! grep -qF 'env["AGENT_BROWSER_IDLE_TIMEOUT_MS"] = value' "$2" ||
+  if ! grep -qF 'env[key] = value' "$2" ||
     ! grep -qF 'os.replace(tmp_path, target)' "$2"; then
     _fail "could not extract the shipped idle-timeout writer block from $1 (anchor line moved?)"
     return 1
@@ -769,7 +823,7 @@ case_writer_preserves_bytes() {
   # mkstemp temp file is 0600 whatever the operator's file was.
   chmod 640 "$home/settings.json"
 
-  ( AE_SETTINGS_PATH="$home/settings.json" python3 "$py" "$IDLE_DEFAULT" ) >/dev/null 2>"$home/err.txt"
+  ( AE_SETTINGS_PATH="$home/settings.json" python3 "$py" "$IDLE_KEY" "$IDLE_DEFAULT" label ) >/dev/null 2>"$home/err.txt"
   rc=$?
   if [[ "$rc" -ne 0 ]]; then
     _fail "B1: the writer exited $rc on the canonical fixture"
@@ -824,7 +878,7 @@ case_writer_refuses_shape() {
   esac
   cp "$home/settings.json" "$before"
 
-  ( AE_SETTINGS_PATH="$home/settings.json" python3 "$py" "$IDLE_DEFAULT" ) >/dev/null 2>"$home/err.txt"
+  ( AE_SETTINGS_PATH="$home/settings.json" python3 "$py" "$IDLE_KEY" "$IDLE_DEFAULT" label ) >/dev/null 2>"$home/err.txt"
   rc=$?
   if [[ "$rc" == "0" ]]; then
     _fail "$shape: the writer accepted a container it cannot edit surgically (exit 0)"
@@ -873,7 +927,7 @@ case_writer_concurrent() {
   write_settings_fixture "$home/settings.json" ""
   : > "$home/err.txt"
 
-  ( AE_SETTINGS_PATH="$home/settings.json" python3 "$py.delayed" "$IDLE_DEFAULT" 2>"$home/err.txt" ) &
+  ( AE_SETTINGS_PATH="$home/settings.json" python3 "$py.delayed" "$IDLE_KEY" "$IDLE_DEFAULT" label 2>"$home/err.txt" ) &
   wpid=$!
   if ! wait_for_path "$home"/.settings.json.* "$wpid"; then
     kill -9 "$wpid" 2>/dev/null
@@ -927,7 +981,7 @@ case_writer_interrupted() {
   write_settings_fixture "$home/settings.json" ""
   cp "$home/settings.json" "$home/before.json"
 
-  ( AE_SETTINGS_PATH="$home/settings.json" python3 "$py.delayed" "$IDLE_DEFAULT" ) >/dev/null 2>&1 &
+  ( AE_SETTINGS_PATH="$home/settings.json" python3 "$py.delayed" "$IDLE_KEY" "$IDLE_DEFAULT" label ) >/dev/null 2>&1 &
   pid=$!
   if ! wait_for_path "$home"/.settings.json.* "$pid"; then
     kill -9 "$pid" 2>/dev/null
@@ -971,7 +1025,7 @@ case_writer_read_window() {
   write_settings_fixture "$home/settings.json" ""
   : > "$home/err.txt"
 
-  ( AE_SETTINGS_PATH="$home/settings.json" python3 "$py.delayed" "$IDLE_DEFAULT" 2>"$home/err.txt" ) &
+  ( AE_SETTINGS_PATH="$home/settings.json" python3 "$py.delayed" "$IDLE_KEY" "$IDLE_DEFAULT" label 2>"$home/err.txt" ) &
   wpid=$!
   if ! wait_for_path "$home/settings.json.read" "$wpid"; then
     kill -9 "$wpid" 2>/dev/null
@@ -1096,6 +1150,13 @@ run_case "A4: the key lands in the redirected settings.json and not in \$HOME/.c
   case_install_redirected_config_dir "$INSTALL_SH"
 
 echo ""
+echo "=== C1/C2: the auto-background timeout ==="
+run_case "C1: a yes adds the key and changes no other env value" \
+  case_install_auto_background_accepted "$INSTALL_SH"
+run_case "C2: an existing value is kept and not asked about" \
+  case_install_auto_background_kept "$INSTALL_SH"
+
+echo ""
 echo "=== S1: the value and its duration wording are single-sourced ==="
 run_case "S1: one definition, no duration literal outside a comment, comments agree" \
   case_single_source "$INSTALL_SH"
@@ -1153,7 +1214,7 @@ expect_mutation_fails 's|^        with os.fdopen(fd, "w", encoding="utf-8") as f
 expect_mutation_fails 's|json.dumps(data, indent=2, ensure_ascii=False)|json.dumps(data, indent=2)|' \
   "ensure-ascii-restored" "$INSTALL_SH" case_writer_preserves_bytes "re-encoded as escapes"
 # (g)
-expect_mutation_fails 's|print("set" if "AGENT_BROWSER_IDLE_TIMEOUT_MS" in env else "absent")|print("absent")|' \
+expect_mutation_fails 's|print("set" if sys.argv\[1\] in env else "absent")|print("absent")|' \
   "already-set-classified-absent" "$INSTALL_SH" case_install_already_set "offered the prompt again"
 # (h) the prompt is still asked and still printed; only its answer stops
 # deciding anything.
@@ -1170,12 +1231,12 @@ expect_mutation_fails 's|^  echo "  The cost: .*$|  true|' \
 # between is compared against itself and the writer clobbers it.
 expect_mutation_fails 's|^        before = os.fstat(f.fileno())$|        before = os.stat(target)|' \
   "read-window-stat" "$INSTALL_SH" case_writer_read_window "the writer accepted a target that changed"
-# (l) the idle block's classifier and writer read and write $HOME/.claude
+# (l) the env-key classifier and writer read and write $HOME/.claude
 # instead of the resolved $SETTINGS.
-expect_mutation_fails "s|^  AE_SETTINGS_PATH=\"\\\$SETTINGS\" python3 - <<'PYEOF' 2>/dev/null\$|  AE_SETTINGS_PATH=\"\\\$HOME/.claude/settings.json\" python3 - <<'PYEOF' 2>/dev/null|;s|} \\| AE_SETTINGS_PATH=\"\\\$SETTINGS\" python3 - \"\\\$AE_BROWSER_IDLE_TIMEOUT_MS_VALUE\"|} \\| AE_SETTINGS_PATH=\"\\\$HOME/.claude/settings.json\" python3 - \"\\\$AE_BROWSER_IDLE_TIMEOUT_MS_VALUE\"|" \
+expect_mutation_fails 's#^  AE_SETTINGS_PATH="$SETTINGS" python3 - "$1"#  AE_SETTINGS_PATH="$HOME/.claude/settings.json" python3 - "$1"#;s#} | AE_SETTINGS_PATH="$SETTINGS" python3 - "$@"#} | AE_SETTINGS_PATH="$HOME/.claude/settings.json" python3 - "$@"#' \
   "idle-block-home-claude" "$INSTALL_SH" case_install_redirected_config_dir "A4:"
 # (m) the writer is handed a hardcoded value instead of the single definition.
-expect_mutation_fails 's#python3 - "\$AE_BROWSER_IDLE_TIMEOUT_MS_VALUE"#python3 - "600000"#' \
+expect_mutation_fails 's#ae_settings_env_write AGENT_BROWSER_IDLE_TIMEOUT_MS "\$AE_BROWSER_IDLE_TIMEOUT_MS_VALUE"#ae_settings_env_write AGENT_BROWSER_IDLE_TIMEOUT_MS "600000"#' \
   "value-hardcoded-in-writer" "$INSTALL_SH" case_single_source "outside its single definition"
 # (n) a printed duration spelled out instead of derived from the value.
 expect_mutation_fails 's#(\$AE_BROWSER_IDLE_TIMEOUT_MIN minutes) makes#(10 minutes) makes#' \

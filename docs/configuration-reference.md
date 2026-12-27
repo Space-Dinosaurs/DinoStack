@@ -291,6 +291,15 @@ Key points:
   is reported and left as it is, whatever it is, so raising it is a durable
   change rather than one the next install undoes. Cost, and the way back, are
   in [`.claude/README.md`](../.claude/README.md) under Recommended Tools.
+- It offers `env.CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS` = `"30000"` the same way:
+  Claude Code then moves a main-session command that runs longer than 30 seconds
+  to the background, so your next message does not wait for it. Subagent commands
+  are not affected. The prompt defaults to declining, an existing value is kept,
+  and removing the key reverses it.
+- At session start the "newer version available" notice shows at most once a day,
+  and the deferred-work notice at most once a day per project. Headless and
+  `AGENTIC_QUIET=1` starts do not count. Dates are kept in
+  `~/.agentic/session-notices/`.
 
 ---
 

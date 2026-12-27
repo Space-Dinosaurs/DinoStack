@@ -409,7 +409,7 @@ Detail for the "Operator decisions go last in the turn" kernel rule (`content/se
 
 **Why the literal heading.** `## Operator decisions` is required verbatim, not `## Decisions` - the latter is a common heading in project instruction files and would collide with anything that later matches on that string.
 
-**Item content.** Keep each item to the recommended action, one line of why, and the reversal offer.
+**Item content.** Keep each item to the recommended action, one line of why, one concrete example of what the choice changes, and the reversal offer.
 
 **Warrant - what earns an item its place.** The kernel rule states the admission test (a stop condition, criteria 1-6) and the four exclusions; this is the worked reading of them.
 

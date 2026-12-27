@@ -4,6 +4,14 @@
 
 <!-- One or two sentences on the motivation and the change. -->
 
+## Limits we accept
+
+<!-- Known gaps nobody will act on. Delete this section if there are none. -->
+
+## Someone must do this
+
+<!-- Work left for a person after merge: who, and what. Delete this section if there is none. -->
+
 ## North Star alignment
 
 <!-- Required when this PR touches a methodology-shaping path. See the canonical trigger

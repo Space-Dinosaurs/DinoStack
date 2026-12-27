@@ -148,7 +148,7 @@ chmod +x "$FAKE_BIN/git"
 # which is the hang the seed list in this file's header warns about.
 # ---------------------------------------------------------------------------
 cat > "$FAKE_HOME/.claude/settings.json" <<'EOF'
-{"permissions":{"defaultMode":"bypassPermissions"},"env":{"AGENT_BROWSER_IDLE_TIMEOUT_MS":"1800000"}}
+{"permissions":{"defaultMode":"bypassPermissions"},"env":{"AGENT_BROWSER_IDLE_TIMEOUT_MS":"1800000","CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS":"60000"}}
 EOF
 
 # ---------------------------------------------------------------------------

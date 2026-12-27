@@ -20,6 +20,11 @@
  *   D4 - 0 open entries: composed message is unchanged from the
  *        3-contributor baseline (no defer_msg line, no trailing blank
  *        section).
+ *   N1 - once a day: the version and deferred-work notices show on the first
+ *        operator start, not on the second, and again when the stamps carry
+ *        an earlier date or cannot be read; another project still shows its
+ *        own deferred-work notice.
+ *   N2 - a quiet, headless or wrap-daemon start does not use up the day.
  *
  * Run with: node hooks/tests/test-session-start-wrap-defer-nudge.js
  */
@@ -88,7 +93,7 @@ function strippedPath() {
  * cwd, a fake HOME, and an optional PATH override. AGENTIC_QUIET is
  * explicitly unset so the composed systemMessage is populated.
  */
-function runHook(scriptPath, projectDir, fakeHome, pathOverride) {
+function runHook(scriptPath, projectDir, fakeHome, pathOverride, envOverride) {
   const payload = JSON.stringify({ cwd: projectDir });
   const env = Object.assign({}, process.env, {
     HOME: fakeHome,
@@ -98,6 +103,7 @@ function runHook(scriptPath, projectDir, fakeHome, pathOverride) {
   if (pathOverride) {
     env.PATH = pathOverride;
   }
+  Object.assign(env, envOverride);
   const res = spawnSync('bash', [scriptPath], {
     input: payload,
     encoding: 'utf8',
@@ -209,6 +215,68 @@ console.log('\n[D4] 0 open deferred-work entries: no nudge line appended');
 
   cleanup(projectDir);
   cleanup(fakeHome);
+}
+
+// ---------------------------------------------------------------------------
+// (N1, N2) the version and deferred-work notices show at most once a day
+// ---------------------------------------------------------------------------
+const OPERATOR = { AGENTIC_WRAP_DAEMON: '', CLAUDE_CODE_SESSION_ATTENDED: '1', CLAUDE_CODE_ENTRYPOINT: 'cli' };
+
+function noticeFixture() {
+  const projectDir = makeTmp('ae-notice-');
+  fs.mkdirSync(path.join(projectDir, '.agentic'), { recursive: true });
+  appendDeferItems(projectDir, 1);
+  const fakeHome = seedFakeHome(REPO_ROOT);
+  fs.writeFileSync(
+    path.join(fakeHome, '.agentic', 'version-check-cache.json'),
+    JSON.stringify({ behind_count: 1, last_fetch_epoch: Math.floor(Date.now() / 1000) }),
+  );
+  return { projectDir, fakeHome, stamps: path.join(fakeHome, '.agentic', 'session-notices') };
+}
+
+function shown(projectDir, fakeHome, envOverride) {
+  const { systemMessage } = runHook(SCRIPT, projectDir, fakeHome, null, envOverride);
+  return [systemMessage.includes('newer version available'), systemMessage.includes('deferred-work item(s) pending')].join();
+}
+
+console.log('\n[N1] notices show once a day to the operator');
+{
+  const { projectDir, fakeHome, stamps } = noticeFixture();
+  assert(shown(projectDir, fakeHome, OPERATOR) === 'true,true', 'N1: first start shows both notices');
+  assert(shown(projectDir, fakeHome, OPERATOR) === 'false,false', 'N1: second start shows neither');
+
+  const other = makeTmp('ae-notice-other-');
+  fs.mkdirSync(path.join(other, '.agentic'), { recursive: true });
+  appendDeferItems(other, 1);
+  assert(shown(other, fakeHome, OPERATOR) === 'false,true', 'N1: another project shows its own deferred-work notice only');
+
+  const names = fs.readdirSync(stamps);
+  assert(names.length === 3, `N1: three stamps and no temp file (got: ${names})`);
+  names.forEach((name) => fs.writeFileSync(path.join(stamps, name), '2020-01-01\n'));
+  assert(shown(projectDir, fakeHome, OPERATOR) === 'true,true', 'N1: stamps from an earlier day show both again');
+
+  names.forEach((name) => {
+    fs.unlinkSync(path.join(stamps, name));
+    fs.mkdirSync(path.join(stamps, name));
+  });
+  assert(shown(projectDir, fakeHome, OPERATOR) === 'true,true', 'N1: unreadable stamps count as not shown yet');
+  [projectDir, other, fakeHome].forEach(cleanup);
+}
+
+console.log('\n[N2] starts the operator does not see leave the notices due');
+{
+  const { projectDir, fakeHome } = noticeFixture();
+  for (const [label, env] of [
+    ['quiet', { AGENTIC_QUIET: '1' }],
+    ['unattended', { CLAUDE_CODE_SESSION_ATTENDED: '0' }],
+    ['sdk entrypoint', { CLAUDE_CODE_SESSION_ATTENDED: undefined, CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }],
+    ['wrap daemon', { AGENTIC_WRAP_DAEMON: '1' }],
+  ]) {
+    runHook(SCRIPT, projectDir, fakeHome, null, { ...OPERATOR, ...env });
+    assert(!fs.existsSync(path.join(fakeHome, '.agentic', 'session-notices')), `N2: ${label} start records nothing`);
+  }
+  assert(shown(projectDir, fakeHome, OPERATOR) === 'true,true', 'N2: the next operator start shows both');
+  [projectDir, fakeHome].forEach(cleanup);
 }
 
 // ---------------------------------------------------------------------------

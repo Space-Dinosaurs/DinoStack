@@ -552,7 +552,7 @@ Skip when QA was skipped or Trivial, `QA_SCREENSHOT_PATHS` is empty, or `gh`/`jq
 
 **Tracker reference block:** Linear `## Linear` / `Closes [[TICKET_PREFIX]-NNN](https://linear.app/[LINEAR_WORKSPACE]/issue/[TICKET_PREFIX]-NNN)`; Jira `## Jira` / `Closes [[TICKET_PREFIX]-NNN]([JIRA_BASE_URL]/browse/[TICKET_PREFIX]-NNN)`; `none`: omit it and drop the `[TICKET_PREFIX]-NNN:` title prefix.
 
-**Free text (binding):** start from the Phase 6-reviewed draft. Summary at most 5 single-line bullets, result first, no review-round narration (`conventions.md` §Writing Style, `conventions-detail.md` §Assembled PR bodies). **`## North Star alignment`**: never leave `[pillar]` literal; with no `docs/overview/vision.md` write `N/A - no docs/overview/vision.md in this repository`, else the plan's pillars, those cutting against the change included. It must be in the body at create time (`--body-file` bypasses the PR template). The `Model:` line reads `author_model` from this ticket's engineer claims. Set `DELIVERY_RECORD_OWNER` to the PR owner. Open as draft; reviewers come at Phase 10b.
+**Free text (binding):** start from the Phase 6-reviewed draft. Summary at most 5 single-line bullets, result first, no review-round narration (`conventions.md` §Writing Style, `conventions-detail.md` §Assembled PR bodies). After it, `## Limits we accept` and, separately, `## Someone must do this` (who, what); omit if empty. **`## North Star alignment`**: never leave `[pillar]` literal; without `docs/overview/vision.md` write `N/A - no docs/overview/vision.md in this repository`, else the plan's pillars for and against. Required at create time (`--body-file` bypasses the PR template). `Model:` is the engineer claims' `author_model`. Set `DELIVERY_RECORD_OWNER` to the PR owner. Open as draft; reviewers come at Phase 10b.
 
 ```bash
 DEVELOPER=${DEVELOPER:-$(ds-identity show 2>/dev/null | awk '/^developer_id:/{print $NF}')}
@@ -627,7 +627,7 @@ Track draft identity. Keep on failure. On success apply `conventions.md` §Temp-
 Runs after the PR opens on every path, Trivial included. The script skips it when `REWORK_DETECTION` is false or `TICKET_ID` is empty, derives `pr_number` live from the branch, and appends one line; `unit_count` is the count of distinct `task_id`s for this ticket in `.agentic/tasks.jsonl` under the task-state fold (1 without the file). Soft-fail.
 
 ```bash
-# Phase 9: ticket-rework ledger write (soft-fail; every path, Trivial included)
+# Phase 9: ticket-rework ledger write
 "$REPO_DIR/bin/ds-ticket-finish" ledger --repo "$REPO" --ticket "$TICKET_ID" --branch "$BRANCH_NAME" \
   --gh-repo "$GH_REPO" --loop-key "$LOOP_KEY" --rework-detection "$REWORK_DETECTION" \
   --risk-class "$RISK_CLASS" --skeptic-rounds "$SKEPTIC_ROUNDS" --qa-status "$QA_STATUS"

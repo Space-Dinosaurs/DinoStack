@@ -369,7 +369,7 @@ seed_home() {
   local home="$1"
   mkdir -p "$home/.claude"
   printf '{"skill_auto_load": false}\n' > "$home/.claude/agentic-engineering.json"
-  printf '{"permissions":{"defaultMode":"bypassPermissions"},"env":{"AGENT_BROWSER_IDLE_TIMEOUT_MS":"1800000"}}\n' > "$home/.claude/settings.json"
+  printf '{"permissions":{"defaultMode":"bypassPermissions"},"env":{"AGENT_BROWSER_IDLE_TIMEOUT_MS":"1800000","CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS":"60000"}}\n' > "$home/.claude/settings.json"
 }
 
 # ---------------------------------------------------------------------------
