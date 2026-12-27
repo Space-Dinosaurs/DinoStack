@@ -72,7 +72,7 @@ printf '{"skill_auto_load": false}\n' > "$HOME_DIR/.claude/agentic-engineering.j
 cat > "$HOME_DIR/.claude.json" <<'EOF'
 {"mcpServers":{"chrome-devtools":{"type":"stdio","command":"npx","args":["chrome-devtools-mcp@latest","--headless","--isolated"],"env":{}},"mcp-atlassian":{}}}
 EOF
-printf '{"permissions":{"defaultMode":"bypassPermissions"},"env":{"AGENT_BROWSER_IDLE_TIMEOUT_MS":"1800000"}}\n' \
+printf '{"permissions":{"defaultMode":"bypassPermissions"},"env":{"AGENT_BROWSER_IDLE_TIMEOUT_MS":"1800000","CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS":"60000"}}\n' \
   > "$HOME_DIR/.claude/settings.json"
 SETTINGS="$HOME_DIR/.claude/settings.json"
 

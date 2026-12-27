@@ -436,9 +436,9 @@ The following findings were raised earlier or by a human review. For each:
 [paste the id and description of each open or addressed entry]
 ```
 
-Add the engineer's `fix_pass` (the Skeptic re-runs each `check:` before closing). Format re-invocations (up to 3, `skeptic-protocol.md` Section 11) are not iterations. Add the draft PR body free text (Summary, North Star, Test plan) to the Worker output on iteration 1, updated when a round changes what it describes; apply `Comment discipline:` findings on that draft yourself.
+Add the engineer's `fix_pass` (the Skeptic re-runs each `check:` before closing). Format re-invocations (up to 3, `skeptic-protocol.md` Section 11) are not iterations. Add the draft PR body free text (Summary, Limits we accept, Someone must do this, North Star, Test plan) to the Worker output on iteration 1, then keep it current; apply `Comment discipline:` findings on it yourself.
 
-**Step 2.** Update `findings_log` (durable record - log every finding, every severity, including all-Minor/sign-off rounds): slug `id`, `description` (verbatim, `check:` included), `severity`, `first_raised`, `status: open`; `[PREV: <id>]` sets `re_raised: true`; a CLOSED entry becomes `closed`. Mark every `Beyond AC:` Minor `deferred`; other out-of-scope Minors may be deferred (never `Scope drift:`); deferred Minors are documented in the PR description. A Major is deferred only on operator approval or the cap ship decision. Overwrite `.agentic/loop-state-$LOOP_KEY.json`. After each Worker return, surface unrecorded Critical/Major `meta_review_complete` misses from `.agentic/events.jsonl` as `META-DIVERGENCE: ...` lines and record their ids in `.agentic/.meta-divergence-surfaced` (`skeptic-protocol.md` Section 14).
+**Step 2.** Update `findings_log` (durable record - log every finding, every severity, including all-Minor/sign-off rounds): slug `id`, `description` (verbatim, `check:` included), `severity`, `first_raised`, `status: open`; `[PREV: <id>]` sets `re_raised: true`; a CLOSED entry becomes `closed`. Mark every `Beyond AC:` Minor `deferred`; other out-of-scope Minors may be deferred (never `Scope drift:`); list deferred Minors under `## Limits we accept`. A Major is deferred only on operator approval or the cap ship decision. Overwrite `.agentic/loop-state-$LOOP_KEY.json`. After each Worker return, surface unrecorded Critical/Major `meta_review_complete` misses from `.agentic/events.jsonl` as `META-DIVERGENCE: ...` lines and record their ids in `.agentic/.meta-divergence-surfaced` (`skeptic-protocol.md` Section 14).
 
 **Step 3. Termination check:**
 - **Single-review:** no open Critical: one Steps 4-5 pass on all open findings but deferred Minors, then the clean exit (no re-review); fixed Majors stay `addressed` and `SKEPTIC_ROUNDS` is the rounds run. A round-1 Critical: Steps 4-5, round 2, then Escalate if still open.
@@ -482,7 +482,7 @@ Skip unless `batch-state.json.open_goal.active` is `true`. Read `$REPO_DIR/conte
 
 Skipped when open-goal `dry_run` is true (go to Phase 12). **Full route:** fires when Phase 6 exited clean, `qa_criteria` exists, `qa_skip == null` and `scenarios[]` is non-empty. **Low and single-review routes:** fires after the change (single-review: after Phase 6) whenever the change has user-visible UI behavior, with the ticket's acceptance text or the operator's request as the criteria; the Elevated, `qa_criteria` and Phase 6 triggers are waived. A `qa_skip` outside `pure-backend-library`, `config-only`, `type-only-refactor`, `dep-bump-no-runtime-change`, `docs-only` becomes null with `WARNING: qa_skip value '<X>' is not a valid enum. Treating as null; QA will fire.` qa.md supplements, never gates. QA cap 3, separate from the Skeptic cap.
 
-**Skipped:** record the rationale in the status update and set `QA_STATUS="skipped:<rationale>"`.
+**Skipped:** set `QA_STATUS="skipped:<rationale>"`.
 
 **Per-ticket, in-flow** (`qa-gate.md`): never defer QA to a batch-end sweep. A missing dev-server env file: print the §"Conductor preflight before any qa-engineer spawn" message and wait. QA that cannot run is `qa_blocked`: provide the input, accept INCONCLUSIVE (`qa_unverified=true`), or abandon. Concurrent PASS (Phase 6 Step 1) skips to Phase 7. Otherwise continue here. Parallel PRs get one per worktree on `PORT=$((3000 + N))`.
 
@@ -546,7 +546,7 @@ Skip when QA was skipped or Trivial, `QA_SCREENSHOT_PATHS` is empty, or `gh`/`jq
 
 **Tracker reference block:** Linear `## Linear` / `Closes [[TICKET_PREFIX]-NNN](https://linear.app/[LINEAR_WORKSPACE]/issue/[TICKET_PREFIX]-NNN)`; Jira `## Jira` / `Closes [[TICKET_PREFIX]-NNN]([JIRA_BASE_URL]/browse/[TICKET_PREFIX]-NNN)`; `none`: omit it and drop the `[TICKET_PREFIX]-NNN:` title prefix.
 
-**Free text (binding):** start from the Phase 6-reviewed draft. Summary at most 5 single-line bullets, result first, no review-round narration (`conventions.md` §Writing Style, `conventions-detail.md` §Assembled PR bodies). **`## North Star alignment`**: never leave `[pillar]` literal; with no `docs/overview/vision.md` write `N/A - no docs/overview/vision.md in this repository`, else the plan's pillars, those cutting against the change included. It must be in the body at create time (`--body-file` bypasses the PR template). The `Model:` line reads `author_model` from this ticket's engineer claims. Set `DELIVERY_RECORD_OWNER` to the PR owner. Open as draft; reviewers come at Phase 10b.
+**Free text (binding):** start from the Phase 6-reviewed draft. Summary at most 5 single-line bullets, result first, no review-round narration (`conventions.md` §Writing Style, `conventions-detail.md` §Assembled PR bodies). After it, `## Limits we accept` and, separately, `## Someone must do this` (who, what); omit if empty. **`## North Star alignment`**: never leave `[pillar]` literal; without `docs/overview/vision.md` write `N/A - no docs/overview/vision.md in this repository`, else the plan's pillars for and against. Required at create time (`--body-file` bypasses the PR template). `Model:` is the engineer claims' `author_model`. Set `DELIVERY_RECORD_OWNER` to the PR owner. Open as draft; reviewers come at Phase 10b.
 
 ```bash
 DEVELOPER=${DEVELOPER:-$(ds-identity show 2>/dev/null | awk '/^developer_id:/{print $NF}')}
@@ -621,7 +621,7 @@ Track draft identity. Keep on failure. On success apply `conventions.md` §Temp-
 Runs after the PR opens on every path, Trivial included. The script skips it when `REWORK_DETECTION` is false or `TICKET_ID` is empty, derives `pr_number` live from the branch, and appends one line; `unit_count` is the count of distinct `task_id`s for this ticket in `.agentic/tasks.jsonl` under the task-state fold (1 without the file). Soft-fail.
 
 ```bash
-# Phase 9: ticket-rework ledger write (soft-fail; every path, Trivial included)
+# Phase 9: ticket-rework ledger write
 "$REPO_DIR/bin/ds-ticket-finish" ledger --repo "$REPO" --ticket "$TICKET_ID" --branch "$BRANCH_NAME" \
   --gh-repo "$GH_REPO" --loop-key "$LOOP_KEY" --rework-detection "$REWORK_DETECTION" \
   --risk-class "$RISK_CLASS" --skeptic-rounds "$SKEPTIC_ROUNDS" --qa-status "$QA_STATUS"

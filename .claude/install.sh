@@ -6,11 +6,13 @@
 #          scripts/lib/hooks-snapshot.sh) and wires hooks in
 #          ~/.claude/settings.json to point there instead of the checkout;
 #          writes activation mode + risk profile; optionally configures
-#          permissions, MCPs, developer identity, and the agent-browser
-#          daemon idle timeout (env.AGENT_BROWSER_IDLE_TIMEOUT_MS in the
-#          active config dir's settings.json); wires the agent-browser
-#          reaper hook (hooks/reap-agent-browsers.py) on SubagentStop and
-#          SessionEnd, never Stop; writes repo_dir to
+#          permissions, MCPs, developer identity, the agent-browser daemon
+#          idle timeout and the main-session command auto-background timeout
+#          (env.AGENT_BROWSER_IDLE_TIMEOUT_MS and
+#          env.CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS in the active config
+#          dir's settings.json); wires the agent-browser reaper hook
+#          (hooks/reap-agent-browsers.py) on SubagentStop and SessionEnd,
+#          never Stop; writes repo_dir to
 #          ~/.agentic/agentic-engineering-config.json with a clobber-guard
 #          (never overwrites a valid different repo_dir).
 #
@@ -55,8 +57,8 @@
 #     existing value is preserved. Only absent/invalid/same values are written.
 #   - Every optional step falls back to its default when no prompt can be
 #     answered. The ae_confirm prompts - agent-browser's idle timeout,
-#     chrome-devtools MCP, mcp-atlassian MCP, CLI tools, developer identity -
-#     read /dev/tty rather than stdin, so a `curl | bash` run driven from a real
+#     command auto-background, chrome-devtools MCP, mcp-atlassian MCP, CLI
+#     tools, developer identity - read /dev/tty rather than stdin, so a `curl | bash` run driven from a real
 #     terminal still asks; with no readable /dev/tty they decline (default
 #     "no") and the option is skipped, and the line below is printed. Only the
 #     skill_auto_load prompt (fresh install only) defaults to yes ([Y/n], blank
@@ -1603,8 +1605,9 @@ upsert_hook(
 )
 
 # ---- PostToolUse capture-nudge hook -----------------------------------------
-# Surfaces an in-session capture-gap nudge when a subagent spawn launches and the
-# session has a learning-worthy event with no learning captured yet. Claude Code
+# Surfaces a capture-gap nudge when a subagent call returns a finished result and
+# the session has a learning-worthy event with no learning captured yet, and the
+# opt-in skill-candidate nudge when a background subagent launches. Claude Code
 # renamed the spawn tool from "Task" to "Agent", so we wire BOTH matcher names
 # (same dual Task/Agent block pattern as the PreToolUse hooks above), each
 # find-or-create idempotent. Claude-Code-only (consistent with deferred-wrap hooks).
@@ -1926,8 +1929,7 @@ PYEOF
 # Shared settings write
 #
 # Three writers below land a JSON document in a file Claude Code also writes:
-# the agent-browser idle timeout in ~/.claude/settings.json, and the
-# chrome-devtools and mcp-atlassian registrations in ~/.claude.json. All three
+# the env-key writer for ~/.claude/settings.json, and the chrome-devtools and mcp-atlassian registrations in ~/.claude.json. All three
 # went through the same shape - a same-directory temp file, the operator's mode
 # carried onto it, a re-stat that refuses a target that moved under them, and
 # os.replace - so it is written once here and spliced in ahead of each writer's
@@ -1990,6 +1992,108 @@ PYEOF_SHARED
 }
 
 # ---------------------------------------------------------------------------
+# One key in settings.json's env object
+#
+# ae_settings_env_state <key> prints set, absent, unreadable, not-json-object or
+# env-not-object. ae_settings_env_write <key> <value> <label> sets the key into
+# the existing env object; it exits non-zero without writing when it cannot.
+# ---------------------------------------------------------------------------
+ae_settings_env_state() {
+  AE_SETTINGS_PATH="$SETTINGS" python3 - "$1" <<'PYEOF' 2>/dev/null
+import json, os, sys
+
+path = os.environ["AE_SETTINGS_PATH"]
+try:
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+except FileNotFoundError:
+    print("absent")
+    sys.exit(0)
+except (OSError, ValueError, RecursionError):
+    print("unreadable")
+    sys.exit(0)
+
+# Both container shapes are named rather than coerced: an env key forced onto a
+# document that is not an object drops the operator's own keys, and an env that
+# is not an object has no key to set in the first place.
+if not isinstance(data, dict):
+    print("not-json-object")
+    sys.exit(0)
+if "env" in data and not isinstance(data["env"], dict):
+    print("env-not-object")
+    sys.exit(0)
+env = data.get("env") or {}
+print("set" if sys.argv[1] in env else "absent")
+PYEOF
+}
+
+ae_settings_env_write() {
+  { ae_json_write_helper; cat <<'PYEOF_ENV'
+import json, os, sys
+
+target = os.environ["AE_SETTINGS_PATH"]
+key, value, label = sys.argv[1:4]
+
+
+def refuse(reason, remedy):
+    sys.stderr.write(reason + "\n" + remedy + "\n")
+    sys.exit(1)
+
+
+try:
+    with open(target, encoding="utf-8") as f:
+        data = json.load(f)
+        # fstat on the descriptor the document was read through, never os.stat
+        # on the path: a write landing between the read and a later stat is
+        # invisible to the comparison below, which would then clobber it with
+        # this pre-write document.
+        before = os.fstat(f.fileno())
+except FileNotFoundError:
+    data = {}
+    before = None
+except (OSError, ValueError, RecursionError):
+    refuse("  ! " + target + " could not be read as JSON, so nothing was written.",
+           "    Fix that file by hand and re-run this installer.")
+
+if not isinstance(data, dict):
+    refuse("  ! " + target + ": the file's top level is not a JSON object, so nothing was written.",
+           "    Fix that value by hand and re-run this installer.")
+if "env" in data and not isinstance(data["env"], dict):
+    refuse("  ! " + target + ": env is not a JSON object, so nothing was written.",
+           "    Fix that value by hand (or remove it) and re-run this installer.")
+
+# The env object belongs to the operator - it can carry values this installer
+# knows nothing about - so the key is set INTO it. Replacing the object, or the
+# document, would drop those values.
+env = data.setdefault("env", {})
+env[key] = value
+
+
+def on_conflict():
+    refuse(
+        target + " changed while this installer was preparing its update, so nothing was written.",
+        "    Set it by hand: add \"" + key + "\": \"" + value
+        + "\" to that file's env object.")
+
+
+# The trailing newline is this writer's: it is what the operator's settings.json
+# ends with, and the other two writers' files do not. ensure_ascii=False keeps
+# the keys this write does not touch from being re-encoded - the default
+# escapes each non-ASCII character, rewriting unrelated values all over the
+# operator's file.
+write_json_atomically(
+    target,
+    json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+    ".settings.json.",
+    before,
+    on_conflict)
+
+print("  + " + label + " set in " + target)
+PYEOF_ENV
+  } | AE_SETTINGS_PATH="$SETTINGS" python3 - "$@"
+}
+
+# ---------------------------------------------------------------------------
 # agent-browser daemon idle timeout (DS-254 U8)
 #
 # agent-browser detaches its daemon, so a browser an agent opens outlives the
@@ -2044,34 +2148,7 @@ PYEOF_SHARED
 # ---------------------------------------------------------------------------
 AE_BROWSER_IDLE_TIMEOUT_MS_VALUE="600000"
 AE_BROWSER_IDLE_TIMEOUT_MIN=$((AE_BROWSER_IDLE_TIMEOUT_MS_VALUE / 60000))
-AE_BROWSER_IDLE_STATE="$(
-  AE_SETTINGS_PATH="$SETTINGS" python3 - <<'PYEOF' 2>/dev/null
-import json, os, sys
-
-path = os.environ["AE_SETTINGS_PATH"]
-try:
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
-except FileNotFoundError:
-    print("absent")
-    sys.exit(0)
-except (OSError, ValueError, RecursionError):
-    print("unreadable")
-    sys.exit(0)
-
-# Both container shapes are named rather than coerced: an env key forced onto a
-# document that is not an object drops the operator's own keys, and an env that
-# is not an object has no key to set in the first place.
-if not isinstance(data, dict):
-    print("not-json-object")
-    sys.exit(0)
-if "env" in data and not isinstance(data["env"], dict):
-    print("env-not-object")
-    sys.exit(0)
-env = data.get("env") or {}
-print("set" if "AGENT_BROWSER_IDLE_TIMEOUT_MS" in env else "absent")
-PYEOF
-)" || AE_BROWSER_IDLE_STATE="undetermined"
+AE_BROWSER_IDLE_STATE="$(ae_settings_env_state AGENT_BROWSER_IDLE_TIMEOUT_MS)" || AE_BROWSER_IDLE_STATE="undetermined"
 
 case "$AE_BROWSER_IDLE_STATE" in
 set)
@@ -2108,75 +2185,45 @@ env-not-object)
     # settings file this block cannot edit surgically is not a reason to fail
     # the whole install.
     AE_BROWSER_IDLE_RC=0
-    { ae_json_write_helper; cat <<'PYEOF_IDLE'
-import json, os, sys
-
-target = os.environ["AE_SETTINGS_PATH"]
-value = sys.argv[1]
-
-
-def refuse(reason, remedy):
-    sys.stderr.write(reason + "\n" + remedy + "\n")
-    sys.exit(1)
-
-
-try:
-    with open(target, encoding="utf-8") as f:
-        data = json.load(f)
-        # fstat on the descriptor the document was read through, never os.stat
-        # on the path: a write landing between the read and a later stat is
-        # invisible to the comparison below, which would then clobber it with
-        # this pre-write document.
-        before = os.fstat(f.fileno())
-except FileNotFoundError:
-    data = {}
-    before = None
-except (OSError, ValueError, RecursionError):
-    refuse("  ! " + target + " could not be read as JSON, so nothing was written.",
-           "    Fix that file by hand and re-run this installer.")
-
-if not isinstance(data, dict):
-    refuse("  ! " + target + ": the file's top level is not a JSON object, so nothing was written.",
-           "    Fix that value by hand and re-run this installer.")
-if "env" in data and not isinstance(data["env"], dict):
-    refuse("  ! " + target + ": env is not a JSON object, so nothing was written.",
-           "    Fix that value by hand (or remove it) and re-run this installer.")
-
-# The env object belongs to the operator - it can carry values this installer
-# knows nothing about - so the key is set INTO it. Replacing the object, or the
-# document, would drop those values.
-env = data.setdefault("env", {})
-env["AGENT_BROWSER_IDLE_TIMEOUT_MS"] = value
-
-
-def on_conflict():
-    refuse(
-        target + " changed while this installer was preparing its update, so nothing was written.",
-        "    Set it by hand: add \"AGENT_BROWSER_IDLE_TIMEOUT_MS\": \"" + value
-        + "\" to that file's env object.")
-
-
-# The trailing newline is this writer's: it is what the operator's settings.json
-# ends with, and the other two writers' files do not. ensure_ascii=False keeps
-# the keys this write does not touch from being re-encoded - the default
-# escapes each non-ASCII character, rewriting unrelated values all over the
-# operator's file.
-write_json_atomically(
-    target,
-    json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-    ".settings.json.",
-    before,
-    on_conflict)
-
-print("  + agent-browser daemon idle timeout set in " + target)
-PYEOF_IDLE
-    } | AE_SETTINGS_PATH="$SETTINGS" python3 - "$AE_BROWSER_IDLE_TIMEOUT_MS_VALUE" || AE_BROWSER_IDLE_RC=$?
+    ae_settings_env_write AGENT_BROWSER_IDLE_TIMEOUT_MS "$AE_BROWSER_IDLE_TIMEOUT_MS_VALUE" "agent-browser daemon idle timeout" || AE_BROWSER_IDLE_RC=$?
     if [[ "$AE_BROWSER_IDLE_RC" -ne 0 ]]; then
       echo "  - agent-browser daemon idle timeout left unchanged"
     fi
   else
     echo "  - skipped the agent-browser daemon idle timeout"
   fi
+  ;;
+esac
+
+# ---------------------------------------------------------------------------
+# Main-session command auto-background
+#
+# A foreground command holds the main session, so the operator's message waits
+# until it ends. Claude Code moves such a command to the background once it
+# passes CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS; the variable is unset by
+# default, covers the main conversation only and has a minimum of 2000.
+# ---------------------------------------------------------------------------
+AE_AUTO_BACKGROUND_MS_VALUE="30000"
+AE_AUTO_BACKGROUND_STATE="$(ae_settings_env_state CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS)" || AE_AUTO_BACKGROUND_STATE="undetermined"
+
+case "$AE_AUTO_BACKGROUND_STATE" in
+set)
+  echo "  = command auto-background timeout already set in $SETTINGS - left as it is"
+  ;;
+absent)
+  echo "  A long command in the main session keeps your next message waiting until it ends. Setting"
+  echo "  CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS to $AE_AUTO_BACKGROUND_MS_VALUE makes Claude Code move a main-session"
+  echo "  command to the background after $((AE_AUTO_BACKGROUND_MS_VALUE / 1000)) seconds. Subagent commands are not affected."
+  echo "  To reverse this, unset it in $SETTINGS."
+  if ae_confirm "  Set CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS in $SETTINGS? [y/N] "; then
+    ae_settings_env_write CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS "$AE_AUTO_BACKGROUND_MS_VALUE" "command auto-background timeout" ||
+      echo "  - command auto-background timeout left unchanged"
+  else
+    echo "  - skipped the command auto-background timeout"
+  fi
+  ;;
+*)
+  echo "  ! $SETTINGS has no env block this installer can edit - command auto-background timeout not offered"
   ;;
 esac
 

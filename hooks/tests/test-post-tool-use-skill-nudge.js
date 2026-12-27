@@ -22,6 +22,8 @@
  *   (f) peek-read-only:              hook run does not alter tally mtime. Asserts
  *                                     that peekActiveCandidates() is read-only: the
  *                                     tally file mtime is unchanged after the hook.
+ *   (g) launch-skill-not-capture:    a launch with a capture gap and a skill
+ *                                     candidate -> skill nudge only.
  *
  * All tests use temp dirs under os.tmpdir(). NEVER touch real ~/.claude or .agentic/.
  *
@@ -350,6 +352,28 @@ console.log('\nTest (f): peek-read-only (tally mtime unchanged after hook)');
     cursorExistedAfter === cursorExistedBefore,
     'cursor file presence unchanged - peekActiveCandidates did not create/write cursor'
   );
+  cleanup(cwd);
+}
+
+// ---------------------------------------------------------------------------
+// Test (g): launch-skill-not-capture
+// ---------------------------------------------------------------------------
+console.log('\nTest (g): launch-skill-not-capture');
+{
+  const cwd = makeTempProject();
+  const sessionId = 'skill-nudge-session-g';
+  writeConfig(cwd, { skill_candidate_detection: true, skill_candidate_nudge: true });
+  writeTally(cwd, 'git-workaround', 3);
+  fs.writeFileSync(path.join(cwd, '.agentic', 'events.jsonl'), JSON.stringify({
+    ts: new Date().toISOString(),
+    event: 'spawn_start',
+    agent: 'investigator',
+    data: { session_uuid: sessionId, source: 'hook' },
+  }) + '\n', 'utf8');
+
+  const { stdout } = runHook(taskPayload(cwd, sessionId, { tool_name: 'Agent' }), cwd);
+  assert(stdout.includes('SKILL-CANDIDATE-NUDGE'), 'a launch gives the skill nudge');
+  assert(!stdout.includes('CAPTURE-NUDGE'), 'a launch gives no capture nudge');
   cleanup(cwd);
 }
 

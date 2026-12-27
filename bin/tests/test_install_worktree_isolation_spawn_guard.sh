@@ -164,7 +164,7 @@ chmod +x "$FAKE_BIN/git"
 # makes this run block on the prompt whenever /dev/tty is a real terminal.
 # ---------------------------------------------------------------------------
 cat > "$FAKE_HOME/.claude/settings.json" <<'EOF'
-{"permissions":{"defaultMode":"bypassPermissions"},"env":{"AGENT_BROWSER_IDLE_TIMEOUT_MS":"1800000"}}
+{"permissions":{"defaultMode":"bypassPermissions"},"env":{"AGENT_BROWSER_IDLE_TIMEOUT_MS":"1800000","CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS":"60000"}}
 EOF
 
 # ---------------------------------------------------------------------------

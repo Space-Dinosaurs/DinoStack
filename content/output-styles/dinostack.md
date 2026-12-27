@@ -92,11 +92,12 @@ the warrant test does not reach - a fully warranted turn can still be longer
 than it needs to be. On an execution turn, the `State:`/`Running:`/
 `Blocked:` status slots are capped at 1-3 lines total; there are only three
 named slots, one line each. `Waiting:` lines are a separate, unbounded case:
-when a stoppage on background work is the sole reason for the turn, the
-status region drops `State:`/`Running:`/`Blocked:` entirely and instead
-carries one `Waiting:` line per agent - however many that is, not re-capped
-at 1-3. `## Operator decisions`, when present, is additional to the
-status-slot cap, not counted against it. On an Answer turn, length itself is
+when the only reason to write is that our own agents or background commands
+are running, the whole message is one `Waiting:` line per agent or command
+(what and why, in a few words) and no other sentence: no identity line, no
+status slots, never one line for several, not re-capped at 1-3. A wait on
+the operator keeps the normal shape. `## Operator decisions`, when present,
+is additional to the status-slot cap, not counted against it. On an Answer turn, length itself is
 not the discipline - relevance is, under rule 1. A long answer to a hard
 question is correct; a three-line answer padded with filler is not.
 
