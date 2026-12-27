@@ -235,7 +235,8 @@ Before writing any entry, run the three-step check from
 `content/references/capture-classification.md`:
 
 (a) Can this be a guardrail (test, type, lint rule, schema, assertion, CI check)?
-    If yes, write the guardrail and SKIP the learning (or write only the residual WHY).
+    If yes, write the guardrail, retire the reminder it replaces (limits in that file),
+    and SKIP the learning (or write only the residual WHY).
 (b) Already covered by an existing guardrail, AGENTS.md, MEMORY.md, or the diff? SKIP.
 (c) Apply the two-gate MUST/SHOULD/SKIP table from capture-classification.md.
 
