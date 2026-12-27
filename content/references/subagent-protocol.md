@@ -77,7 +77,7 @@ The principles are system-agnostic and apply to any orchestration agent capable 
 
 A foreground subagent blocks the main agent entirely. The main agent cannot respond to the user, cannot process other completions, and cannot provide progress updates while a foreground task is running. This is the most severe violation of the protocol — it converts the conductor into a blocked implementer.
 
-Background tasks free the main agent immediately. The main agent gives the user an upfront status update, stays available for follow-up questions, and reads the task's output when the completion notification arrives or when the result is needed.
+Background tasks free the main agent immediately. The main agent stays available for follow-up questions, and reads the task's output when the completion notification arrives or when the result is needed.
 
 ### Rule 2 — Parallel by default
 
@@ -139,20 +139,17 @@ Full specification of The Skeptic Protocol: `~/DinoStack/.claude/skills/dinostac
 
 **When background tasks are running, the main agent stays visible and responsive.**
 
-When spawning background tasks, the main agent immediately tells the user:
-- What is being worked on
-- Approximately how long it will take
-- What the main agent can answer right now without waiting
+After spawning, the main agent keeps working. When nothing is left but background work, it ends the turn with one `Waiting:` line per agent or command and nothing else (`content/references/conductor-turn-format.md` §7).
 
 When a background task completes, the main agent is notified, proactively reads its output, and presents a clear synthesis to the user. The main agent does not wait for the user to ask "is it done yet?" - it monitors and reports.
 
 If the user asks a question while tasks are running, the main agent answers directly from context. It does not defer with "waiting for the subagent to finish." Background work and foreground conversation are independent.
 
-**Phase breadcrumb convention** — At each natural orchestration boundary, include a `[phase: label]` marker in the status update to the user. These labels are emitted inline in conversation (not written to files), so they remain in the transcript on any termination - normal or abnormal. On normal session end they are also captured in context.md, which aids handoff. The transcript is the primary crash-recovery source; context.md is a bonus. This makes orchestration state crash-recoverable without any extra infrastructure.
+**Phase breadcrumb convention** - The identity line of a turn that has one carries a `[phase: label]` marker (`content/references/conductor-turn-format.md` §4). No turn is written to carry a marker, so a `Waiting:`-only message has none. After a crash, the spawns and returns in the transcript and the loop-state files show where work stood.
 
-Emit a phase label at: after spawning any agent, after any agent returns, after escalation, at task completion. When the same turn also carries an `## Operator decisions` block (see `content/sections/02-delegation.md`), the breadcrumb is emitted before that heading - it is never satisfied by placement after it.
+Marker lines a command prescribes at a step (`[phase: tracker-writeback | ...]`, `[loop: ...]`) are printed at that step, while work continues, never in the message that ends the turn.
 
-Format: `[phase: label]` — one line, no surrounding prose required. Add parenthetical detail when it aids recovery (round number, pending finding count, Worker progress).
+Format: `[phase: label]`. Add parenthetical detail when it aids recovery (round number, pending finding count, Worker progress).
 
 **Phase vocabulary:**
 
@@ -179,8 +176,6 @@ Format: `[phase: label]` — one line, no surrounding prose required. Add parent
 | `releasing` | Release orchestrator is executing the release sequence |
 | `dep-auditing` | Dependency auditor is scanning lockfiles and running vulnerability tools |
 | `complete` | All work done, synthesizing results |
-
-Example status update: "Skeptic spawned for round 1 review. [phase: skeptic-review (round 1)]"
 
 **Loop breadcrumb examples:**
 - `[loop: skeptic | iteration 1/3 | open findings: 2 Critical, 1 Major]`
@@ -293,7 +288,7 @@ No subagent - named or `general-purpose` - can spawn further subagents; the main
 
 **Default: background.**
 
-**Absolute rule:** All delegated tasks run in background by default. Foreground is permitted only for the direct-action cases listed in Rule 7. If you need the result of a background task, spawn it in background, give the user a status update, and wait for the completion notification rather than blocking inline.
+**Absolute rule:** All delegated tasks run in background by default. Foreground is permitted only for the direct-action cases listed in Rule 7. If you need the result of a background task, spawn it in background and wait for the completion notification rather than blocking inline.
 
 | Condition | Run mode |
 |---|---|
@@ -313,7 +308,7 @@ The standard orchestration sequence:
 1. **Decompose** - break the user's request into atomic units. Each unit should be a single concern that one focused Worker can implement correctly without needing context from other units' implementation details. "One agent, one task, one prompt."
 2. **Classify risk per unit** - each atomic unit gets its own risk classification. Some may be Low (no Skeptic), some Elevated (Worker + Skeptic).
 3. **Spawn in parallel** - launch all independent Workers simultaneously (background). Sequence units that depend on each other's output.
-4. **Stay available** - tell the user what is running and what to expect; answer any follow-up questions directly.
+4. **Stay available** - answer any follow-up questions directly.
 5. **Review with appropriate scope** - apply "decompose implementation, not review" (see below).
 6. **Synthesize** - when Workers and Skeptics return, combine outputs into a clear summary.
 
@@ -520,7 +515,7 @@ Two track agents spawned in parallel in the same directory. Track A checks out i
 
 **"Looks simple" rationalization** — Classifying work as Low risk to avoid delegation on genuinely risky work. Simple-looking tasks are where The Skeptic Protocol is most often skipped and where unreviewed errors accumulate. "Looks simple" is not a Low signal — apply the uncertainty rule and classify as Elevated when any doubt exists.
 
-**Deferring synthesis** — Waiting for all background tasks to complete before responding to the user at all. The main agent should give an upfront status update immediately after spawning, and answer follow-up questions from context while tasks run.
+**Deferring synthesis** - Waiting for all background tasks to complete before responding to the user at all. The main agent answers follow-up questions from context while tasks run.
 
 **Softening adversarial briefs** — When passing a domain adversarial brief to a Worker (for The Skeptic Protocol), the main agent must pass it verbatim. Summarizing or softening the brief degrades adversarial independence.
 

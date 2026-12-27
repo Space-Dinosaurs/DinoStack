@@ -414,7 +414,7 @@ Skeptic reviews ──> sign-off? ──> Phase 6b ──>  QA verifies ──> 
 - **Escalation reasons**: `cap_reached`, `convergence_failure`, `blocked`
 
 <div class="callout">
-The loop is a named protocol primitive - not ad-hoc re-routing. Every iteration emits a breadcrumb: <code>[loop: skeptic | iteration 3/3 | open findings: 1 Critical]</code>
+The loop is a named protocol primitive - not ad-hoc re-routing. Each iteration prints a marker while work continues: <code>[loop: skeptic | iteration 3/3 | open findings: 1 Critical]</code>
 </div>
 
 <div class="callout">
