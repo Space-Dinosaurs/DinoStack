@@ -180,17 +180,15 @@ def test_agentic_configure_models_symlink_resolves_agentic_models() -> None:
     """Regression for DS-66 line ~134 (agentic-configure._models_suggestions).
 
     `--help` alone gives this site NO teeth: _models_suggestions is only
-    reached when --models is supplied, and its failure mode is SILENT -
+    reached when --models is supplied, and its failure mode is non-fatal -
     `if not agentic_models.is_file(): return {}` - so a broken sibling
-    resolution does not raise, error, or change the exit code. It just
-    makes the CLI quietly ignore the requested --models ranking and fall
-    back to the hardcoded 'sonnet' default for every role. Asserting
-    exit 0 alone cannot distinguish "resolved the sibling and ranked
-    opus" from "silently failed to resolve it and fell back to sonnet" -
-    both exit 0. Instead assert the concrete positive signal: with
+    resolution does not raise or change the exit code. It just makes the
+    CLI print a stderr note and leave every role unset. Asserting exit 0 alone
+    cannot distinguish "resolved the sibling and ranked opus" from
+    "failed to resolve it" - both exit 0. Instead assert the concrete positive signal: with
     --models opus, the skeptic role must resolve to 'opus' (verified
-    against the unbroken CLI - see class docstring); if it silently
-    falls back it resolves to the 'sonnet' default instead.
+    against the unbroken CLI - see class docstring); if resolution
+    fails the role is absent instead.
     """
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
@@ -212,8 +210,8 @@ def test_agentic_configure_models_symlink_resolves_agentic_models() -> None:
         assert output_path.is_file(), f"expected {output_path} to be written"
         text = output_path.read_text()
         assert "skeptic: opus" in text, (
-            "agentic-configure --models opus invoked through a PATH symlink silently "
-            "fell back to the sonnet default (sibling agentic-models binary not "
+            "agentic-configure --models opus invoked through a PATH symlink "
+            "left roles unset (sibling agentic-models binary not "
             f"resolved) instead of ranking the requested model. Written YAML:\n{text}"
         )
 
@@ -224,7 +222,7 @@ def test_agentic_configure_team_symlink_resolves_agentic_team() -> None:
     `--help` alone gives this site NO teeth: the `team` subcommand
     dispatch (and its sibling agentic-team resolution) is only reached
     via `agentic-configure team ...`. Unlike the --models case this
-    failure is NOT silent - a broken sibling resolution prints
+    failure is fatal - a broken sibling resolution prints
     "agentic-team binary not found" and exits 2 - but it is still a full
     functional break of the team subcommand through a symlinked install
     that a --help-only probe cannot catch. Assert successful delegation:
