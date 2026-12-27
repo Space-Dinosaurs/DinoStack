@@ -14,7 +14,7 @@ This document captures the design intent of the DinoStack system. It is written 
 - The spawn threshold is intentionally low. Anything requiring more than 2–3 tool calls gets delegated. "Looks simple" is not a reason to handle something inline.
 - The main agent never implements code, investigates multi-file codebases, or runs multi-step operations inline — these always go to Workers.
 - When multiple independent tasks exist, they are spawned in parallel. Sequential spawning of independent tasks multiplies elapsed time without benefit.
-- The main agent stays available and gives the user a status update immediately after spawning background tasks. Background work and foreground conversation are independent.
+- The main agent stays available after spawning background tasks. Background work and foreground conversation are independent.
 
 **An evaluator should ask:** Does the main agent ever block, wait, or do substantial work inline? Is the spawn threshold being respected? Are independent tasks actually running in parallel?
 

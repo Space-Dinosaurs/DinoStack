@@ -361,7 +361,7 @@ For `learnings-agent` session-tracking semantics, see `content/references/conduc
 
 **Worktree isolation is MANDATORY.** Every concurrent `engineer`, `qa-engineer`, and `release-orchestrator` spawn MUST set `isolation: "worktree"` on the Agent tool call. The main worktree is reserved for the conductor's branch and its untracked scaffolding (`.agentic/`, loop-state files - NOT in-flight planning artifacts, which are committed and pushed per `content/references/planning-artifacts.md` §Gate semantics as soon as they are authored, subject to the per-repo gitignore eligibility gate). A subagent that runs in the main worktree can stage and commit conductor-side untracked files into its own commit, polluting the PR with files the operator never intended to ship. This is a class of failure that does not surface as a test break - it surfaces as a reviewer asking "why is `.agentic/loop-state.json` in this PR?" days later, and as cross-engineer commit contamination when two parallel spawns share a working tree. Isolation is the primary mechanism that prevents both.
 
-There is no in-place exception. The Trivial-path solo `engineer` spawn is also `isolation: "worktree"`: the conductor never edits the shippable tree directly, so even a single-engineer Trivial change runs in an isolated worktree. The lightweight Trivial posture (no Skeptic, no brief) is preserved; only the execution location moves off the primary checkout.
+These roles have no in-place exception: a Trivial-path solo `engineer` is isolated too, still with no Skeptic and no brief. Document work uses none of them (`content/rules/conventions.md` §Git Workflow).
 
 Pre-spawn stash fallback: see `content/references/worktree-lifecycle.md` §Pre-spawn stash fallback.
 
@@ -409,7 +409,7 @@ Detail for the "Operator decisions go last in the turn" kernel rule (`content/se
 
 **Why the literal heading.** `## Operator decisions` is required verbatim, not `## Decisions` - the latter is a common heading in project instruction files and would collide with anything that later matches on that string.
 
-**Item content.** Keep each item to the recommended action, one line of why, and the reversal offer.
+**Item content.** Keep each item to the recommended action, one line of why, one concrete example of what the choice changes, and the reversal offer.
 
 **Warrant - what earns an item its place.** The kernel rule states the admission test (a stop condition, criteria 1-6) and the four exclusions; this is the worked reading of them.
 
@@ -441,7 +441,7 @@ This section holds the mechanical hook detail behind the "Named agents" rule in 
 
 **Singularity hook.** On Claude Code this is enforced by a `PreToolUse` hook (`hooks/enforce-orchestrator-singularity.py`, wired by `.claude/install.sh`) that denies any `Agent` spawn issued from a subagent context (detected via the `agent_id` field); set `AE_SINGULARITY_GUARD_DISABLE=1` to disable. Other adapters rely on the prose rule.
 
-**Tier-3 escalation hook.** The Mandatory Tier-3 review escalation rule (Risk Classification) is mechanically backstopped on Claude Code by a `PreToolUse` hook (`hooks/enforce-tier.py`, wired by `.claude/install.sh`) that denies an explicit sub-Tier-3 `model` param on a `security-auditor` spawn (always) or a `skeptic` spawn whose brief matches a Tier-3 escalation signal - the accept set is `opus` or `fable` (DS-226), both satisfying Tier 3 or above; escalate-only and fail-open, it never blocks the omit-the-param role-default path and does not catch the novel-architecture signal (not keyword-detectable - the conductor and frontmatter default remain the controls there). The hook also backstops the Plan+ADR-tier authoring floor (architect / adr-generator / product-discovery, per risk-config-and-tiers.md): it denies an explicit sub-Tier-3 `model` param on those spawns when the brief matches an authoring escalation signal. Set `AE_TIER_GUARD_DISABLE=1` to disable. Other adapters rely on the prose rule.
+**Tier-3 escalation hook.** The Mandatory Tier-3 review escalation rule (Risk Classification) is mechanically backstopped on Claude Code by a `PreToolUse` hook (`hooks/enforce-tier.py`, wired by `.claude/install.sh`) that denies an explicit sub-Tier-3 `model` param on a `security-auditor` spawn (always) or a `skeptic` spawn whose brief matches a Tier-3 escalation signal; escalate-only and fail-open, it never blocks the omit-the-param role-default path and does not catch the novel-architecture signal (not keyword-detectable - the conductor and frontmatter default remain the controls there). The hook also backstops the Plan+ADR-tier authoring floor (architect / adr-generator / product-discovery, per risk-config-and-tiers.md): it denies an explicit sub-Tier-3 `model` param on those spawns when the brief matches an authoring escalation signal. Set `AE_TIER_GUARD_DISABLE=1` to disable. Other adapters rely on the prose rule.
 
 **Planning-artifact hook.** The Brief/Plan authoring gate is backed by an advisory PreToolUse(Write/Edit) hook (`hooks/enforce-planning-artifact-spawn.py`) that warns when a `docs/planning/**` artifact is written without a recent architect spawn on record; warn-only, never blocks; set `AE_PLANNING_GUARD_DISABLE=1` to silence.
 

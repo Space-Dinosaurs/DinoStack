@@ -12,16 +12,6 @@
       "source_token": ".codex/skills/**"
     },
     {
-      "expected_target": "content/commands/ds-skeptic.md",
-      "generated_token": "manual workflow 'ds-skeptic' via `$AE_REPO_DIR/bin/ds-codex-dispatch command ds-skeptic`",
-      "kind": "operational",
-      "occurrence_hash": "01fbc0f08eae7dd79314c9e0016557d98d473185d29a78559535dfab28e387d2",
-      "resolution_mode": "manual-command-resource",
-      "scope": "dinostack-repository",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "`/ds-skeptic`"
-    },
-    {
       "expected_target": "filesystem read",
       "generated_token": "Read",
       "kind": "semantic-reference",
@@ -82,14 +72,14 @@
       "source_token": "content/references/conductor-operating-rules.md"
     },
     {
-      "expected_target": "content/references/skeptic-protocol.md",
-      "generated_token": "$AE_REPO_DIR/content/references/skeptic-protocol.md",
+      "expected_target": "content/references/delegation-detail.md",
+      "generated_token": "$AE_REPO_DIR/content/references/delegation-detail.md",
       "kind": "operational",
-      "occurrence_hash": "0a6347f41a70179545043a4ee1bb068cf338ae943c4ff15433e556e6c911af9a",
+      "occurrence_hash": "09bfb749fe7b1533fba013eaf76b2fbb7ae97a0eb9cda6c3d15898b2d58fe451",
       "resolution_mode": "validated-repository",
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
-      "source_token": "content/references/skeptic-protocol.md"
+      "source_token": "content/references/delegation-detail.md"
     },
     {
       "expected_target": "bin/ds-cleanup-worktrees",
@@ -130,6 +120,16 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "bin/ds-branch-prune"
+    },
+    {
+      "expected_target": "spawn_agent",
+      "generated_token": "**Codex spawn contract.** Delegate with `spawn_agent` only. Before any spawn that needs an\nisolated checkout, run the following from the invoked project root (`$AE_PROJECT_DIR`).\nUse the explicit role for read-only agents and project capture (`learnings-agent`,\n`learning-extractor`, `wrap-ticket`). Those roles retain their own output restrictions\nin the invoking project and do not reserve an implementation checkout. Start every reviewer without\nthis chat's history: when `spawn_agent` takes `fork_turns`, set it to `none`. Omitting it copies the\nwhole chat. Put everything the reviewer needs in the brief.\n\nDocument work (`$AE_REPO_DIR/content/rules/conventions.md`, Git Workflow) skips steps 1 to 8, Git setup\nincluded. Follow \"Document work\" in `$AE_REPO_DIR/docs/codex-worker.md` instead.\n\n1. Read `$AE_REPO_DIR/docs/codex-worker.md`. Classify the task, complete applicable planning and\n   Skeptic review, then run `git fetch origin`. Stop on any failure. If `git remote` prints nothing,\n   skip the fetch and use the local branch wherever these steps name `origin`. Never use the\n   shared checkout as a fallback. A commented marker is inert. Check `$AE_REPO_DIR/bin/ds-status --codex`.\n2. Resolve `BASE_BRANCH` with\n   `$AE_REPO_DIR/bin/ds-codex-dispatch base-branch \"$AE_PROJECT_DIR\"`. This applies the\n   canonical precedence: the first `BASE_BRANCH: <branch>` in project `AGENTS.md` that ends its line\n   (backticks, a final period and a `#` comment are allowed; code blocks are ignored), then origin's default branch, then local `develop`, then local `development`, then `main`, then\n   `master`. After the declaration, a branch missing on origin is skipped.\n   On a refusal, follow its message.\n3. Choose a unique branch and absolute worktree path beneath `$AE_PROJECT_DIR/.agentic/worktrees/`.\n4. For a new branch run `git worktree add \"$AE_PROJECT_DIR/.agentic/worktrees/<branch>\" -b \"<branch>\" \"origin/$BASE_BRANCH\"`.\n   For a pre-seeded or rework ticket, use the designated branch at its fetched origin tip\n   and pass `--ticket-branch <branch>` to prepare-worker. Bind any review to that tip.\n5. Load the named role instructions with\n   `$AE_REPO_DIR/bin/ds-codex-dispatch agent <role>`.\n6. Reserve the checkout with `$AE_REPO_DIR/bin/ds-codex-dispatch prepare-worker --checkout <absolute-path> --role <role> --task <id> --risk <risk>`.\n   For full Elevated work include `--plan <path> --review <path>`. The review's `scope` records\n   `source_ref`, `outcome`, `acceptance`, `architecture` and `correction_check` per the worker\n   guide. Changes to the agreed architecture need an explicit operator `approval_ref`.\n   Read back applicable durable corrections in memory or the capture inbox before dependent\n   briefs. Report failed capture and keep applying the correction. Never copy raw messages.\n   Use `--single-review` only\n   for an eligible Elevated task. Do not spawn on refusal. Call `spawn_agent` with supported inputs\n   (`agent_type`, `task_name`, `message`, and `fork_turns`). Set `agent_type` to the reserved role.\n   On multi-agent v2 (`spawn_agent` takes `task_name`), set `task_name` to the returned `task_name` verbatim\n   and put the checkout path, loaded instructions and execution contract in `message`.\n   Otherwise start `message` with the complete returned `message_prefix` (beginning `Work only in the pre-created worktree`),\n   then a newline, the loaded instructions and execution contract. The conductor handles the\n   reservation and review records automatically. The trusted hooks check the launch and bind\n   the child to its checkout. Use `apply_patch` for source edits with absolute paths inside that\n   checkout, including both ends of a move. Set the worktree explicitly for builds, tests and\n   inspection. Never edit the conductor checkout or start another worker from a worker.\n7. After the worker finishes or a launch fails without starting a worker, run\n   `$AE_REPO_DIR/bin/ds-codex-dispatch release-worker <dispatch_id>`. Keep active reservations\n   until the worker has stopped.\n8. For work the operator approved in another repository, follow \"Worker in another repository\" in\n   `$AE_REPO_DIR/content/references/subagent-protocol.md` instead: reserve with\n   `$AE_REPO_DIR/bin/ds-worker prepare`, set `agent_type` to `cross-repo-engineer`, and release with\n   `$AE_REPO_DIR/bin/ds-worker release <dispatch_id>`. Every other writing role is refused outside\n   the repository it is launched from.\n\nCodex spawns are asynchronous. The conductor remains responsive, uses the collaboration status and\nwait operations to collect completion, and applies the existing review gates to the returned diff.\nCompare results with the original request for omissions and unrequested changes. Report evidence\nor a specific blocker per outcome. A completed side task does not end the agreed goal.\nWhen tracking is enabled, use `$AE_REPO_DIR/bin/ds-continuation status` and update runnable\nand blocked counts per `$AE_REPO_DIR/docs/codex-continuation.md`. If unavailable, keep the\nremaining work in context. Respect pauses and approval limits. A promise grants no authority.\n\n**Deliver without a remote.** When `git remote` prints nothing and the branch has passed every check\nits risk tier requires, run exactly this in the primary checkout, with the base branch checked out:\n\n`git merge --ff-only --no-autostash --no-overwrite-ignore <branch>`\n\nKeep both `--no-` flags: without them Git can replace an ignored local file or stash local edits.\nThe merge is the delivery; there is no PR, and only committed files are delivered. If Git refuses,\nit has changed nothing. Never stash, commit, move or discard a local file to make it pass. If the\nbase moved, send a fix pass in a new worktree from the new base that cherry-picks the branch's\ncommits. If a local file is in the way, or another branch is checked out, leave the branch and\nreport its name, the reason and the merge command.\n\n**Retire or hold each checkout at completion.** A carrier's work is complete when the review gates\non its output have returned, or the work is abandoned, and its agent will be sent no further work.\nThen run `$AE_REPO_DIR/bin/ds-retire-carrier <absolute-path>`; it removes only the checkout, never\nthe branch, or records a hold whose revisit event you act on. Never wait for ticket completion or PR\nmerge.\n\nClaude hook payload fields and Claude Task behavior do not apply on Codex.",
+      "kind": "operational",
+      "occurrence_hash": "0d8c7cccf97963b3127a01c6108a08235c799f59702891f2982725c59cc224ed",
+      "resolution_mode": "codex-spawn-contract",
+      "scope": "codex-harness",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "**All delegated tasks run in the background by default.** Foreground is permitted only for direct-action cases in the table below. Never block inline. On Claude Code this is the harness default, enforced on `Task` and `Agent` by `hooks/enforce-background-spawn.py`: omit `run_in_background` on `Agent`, never pass `false`. The one sanctioned synchronous agent is `wrap-ticket`, which runs to completion in line because the conductor holds `.agentic/wrap/lock` for its duration and Phase 12 cleanup must wait for it to return; treat that as a behavioral property of `wrap-ticket`, not a general exemption. For the payload-capture history and the asymmetric allow/deny hook mechanics: read `content/references/delegation-detail.md` \u00a7Background-Spawn Enforcement Detail."
     },
     {
       "expected_target": "content/references/worktree-lifecycle.md",
@@ -252,6 +252,16 @@
       "source_token": "~/DinoStack"
     },
     {
+      "expected_target": "content/commands/ds-skeptic.md",
+      "generated_token": "manual workflow 'ds-skeptic' via `$AE_REPO_DIR/bin/ds-codex-dispatch command ds-skeptic`",
+      "kind": "operational",
+      "occurrence_hash": "15b09097542dd35a5d54021978b39cb43782fc6dd4394c970cfe4dd03a56e0e5",
+      "resolution_mode": "manual-command-resource",
+      "scope": "dinostack-repository",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "`/ds-skeptic`"
+    },
+    {
       "expected_target": "content/references/worktree-lifecycle.md",
       "generated_token": "$AE_REPO_DIR/content/references/worktree-lifecycle.md",
       "kind": "operational",
@@ -330,6 +340,16 @@
       "scope": "dinostack-repository",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "~/DinoStack/.claude/skills/dinostack"
+    },
+    {
+      "expected_target": "apply_patch",
+      "generated_token": "Write",
+      "kind": "semantic-reference",
+      "occurrence_hash": "1adf6df1f17fa10e82f74eb0e9e1dedc64a921bc3665f3cab19207e8ecaceafa",
+      "resolution_mode": "compatibility-preamble",
+      "scope": "codex-harness",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "Write"
     },
     {
       "expected_target": "content/references/capture-classification.md",
@@ -440,16 +460,6 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/conductor-operating-rules.md"
-    },
-    {
-      "expected_target": "content/references/delegation-detail.md",
-      "generated_token": "$AE_REPO_DIR/content/references/delegation-detail.md",
-      "kind": "operational",
-      "occurrence_hash": "2784d5376ef6cfba4a74b87793e63c67ac616190099000553100b3f5ff766fe8",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "content/references/delegation-detail.md"
     },
     {
       "expected_target": ".agentic/worktrees/*",
@@ -702,24 +712,14 @@
       "source_token": "/simplify"
     },
     {
-      "expected_target": "filesystem read",
-      "generated_token": "Read",
-      "kind": "semantic-reference",
-      "occurrence_hash": "42179f727bdc2af5f02d8bc5fd719026b2a61053178a3d6eb89ebe8bda207f89",
-      "resolution_mode": "compatibility-preamble",
-      "scope": "codex-harness",
+      "expected_target": "dinostack-codex",
+      "generated_token": "$AE_CORE_SKILL_ROOT",
+      "kind": "operational",
+      "occurrence_hash": "4240d94100c3d4ce22baec1befe8c7305a86363614f9c2a285f23ebd7400a3ab",
+      "resolution_mode": "mapped-resource",
+      "scope": "dinostack-repository",
       "source": "assembled:METHODOLOGY.md",
-      "source_token": "Read"
-    },
-    {
-      "expected_target": "apply_patch",
-      "generated_token": "Write",
-      "kind": "semantic-reference",
-      "occurrence_hash": "43de724f1328f04c5212847c14c645fbd09d9df36670752f0f1bd5d0a54b8de1",
-      "resolution_mode": "compatibility-preamble",
-      "scope": "codex-harness",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "Write"
+      "source_token": "~/DinoStack/.claude/skills/dinostack"
     },
     {
       "expected_target": "METHODOLOGY.md",
@@ -842,6 +842,16 @@
       "source_token": "~/DinoStack/.claude/skills/dinostack"
     },
     {
+      "expected_target": "content/references/skeptic-protocol.md",
+      "generated_token": "$AE_REPO_DIR/content/references/skeptic-protocol.md",
+      "kind": "operational",
+      "occurrence_hash": "4f51295cbc11844213d1ce84cb9a369703bc5d3715321276a608853273035ffc",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "content/references/skeptic-protocol.md"
+    },
+    {
       "expected_target": "scripts/codex-skills.py",
       "generated_token": "$AE_REPO_DIR/scripts/codex-skills.py",
       "kind": "operational",
@@ -850,6 +860,16 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "scripts/codex-skills.py"
+    },
+    {
+      "expected_target": "hooks/enforce-skeptic-round-cap.py",
+      "generated_token": "$AE_REPO_DIR/hooks/enforce-skeptic-round-cap.py",
+      "kind": "operational",
+      "occurrence_hash": "528a8b0c4bd0d32a4051510ce368b967c9c0e066f590b1baf7b3ec40d5a63788",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "hooks/enforce-skeptic-round-cap.py"
     },
     {
       "expected_target": "hooks/enforce-worktree-read.py",
@@ -942,6 +962,16 @@
       "source_token": "`/ds-cleanup-worktrees`"
     },
     {
+      "expected_target": "content/references/conductor-turn-format.md",
+      "generated_token": "$AE_REPO_DIR/content/references/conductor-turn-format.md",
+      "kind": "operational",
+      "occurrence_hash": "616cff182e6f562e4a168a6ef35173053f843c2fc3315edcccad555f46749ae3",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "content/references/conductor-turn-format.md"
+    },
+    {
       "expected_target": "content/references/events-log.md",
       "generated_token": "$AE_REPO_DIR/content/references/events-log.md",
       "kind": "operational",
@@ -960,6 +990,16 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/worktree-lifecycle.md"
+    },
+    {
+      "expected_target": "filesystem read",
+      "generated_token": "Read",
+      "kind": "semantic-reference",
+      "occurrence_hash": "64925e0b5537aa61b6068478f0c0e2dd405b127e154d640bf7a4adcfd7e8d1e7",
+      "resolution_mode": "compatibility-preamble",
+      "scope": "codex-harness",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "Read"
     },
     {
       "expected_target": "Task",
@@ -1082,16 +1122,6 @@
       "source_token": "content/rules/conventions.md"
     },
     {
-      "expected_target": "content/references/conductor-turn-format.md",
-      "generated_token": "$AE_REPO_DIR/content/references/conductor-turn-format.md",
-      "kind": "operational",
-      "occurrence_hash": "6dec1d8ae818092863b2e5a4fe043993938258bcfefd2a79eb170f3d1137015a",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "content/references/conductor-turn-format.md"
-    },
-    {
       "expected_target": "references/skeptic-protocol.md#section-12",
       "generated_token": "the executable cleanup pass in `$AE_CORE_SKILL_ROOT/references/skeptic-protocol.md Section 12` (load that section, dispatch the named cleanup role with `$AE_REPO_DIR/bin/ds-codex-dispatch agent <role>`, call `spawn_agent`, then run the required narrow Skeptic review)",
       "kind": "operational",
@@ -1110,16 +1140,6 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "hooks/enforce-no-abdication.py"
-    },
-    {
-      "expected_target": "one bounded direct question after default derivation",
-      "generated_token": "AskUserQuestion",
-      "kind": "semantic-reference",
-      "occurrence_hash": "6ee039bd50e0394dc6199639533598202a864de3d75bdbaf2c60b40a1bc41e38",
-      "resolution_mode": "compatibility-preamble",
-      "scope": "codex-harness",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "AskUserQuestion"
     },
     {
       "expected_target": "filesystem read",
@@ -1180,16 +1200,6 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/worktree-lifecycle.md"
-    },
-    {
-      "expected_target": "hooks/enforce-no-abdication.py",
-      "generated_token": "$AE_REPO_DIR/hooks/enforce-no-abdication.py",
-      "kind": "operational",
-      "occurrence_hash": "795ed5adb098ee87bb0640e9957faca8ed18e6d283dc0ed624994506d385900b",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "hooks/enforce-no-abdication.py"
     },
     {
       "expected_target": ".agentic/events.jsonl",
@@ -1342,16 +1352,6 @@
       "source_token": ".agentic/config.json"
     },
     {
-      "expected_target": "filesystem read",
-      "generated_token": "Read",
-      "kind": "semantic-reference",
-      "occurrence_hash": "8a108b1d758bb16e34791da6d96d98c151e7f56ce06630766607cadeea747096",
-      "resolution_mode": "compatibility-preamble",
-      "scope": "codex-harness",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "Read"
-    },
-    {
       "expected_target": ".agentic/config.json",
       "generated_token": "$AE_PROJECT_DIR/.agentic/config.json",
       "kind": "operational",
@@ -1412,6 +1412,16 @@
       "source_token": "`/ds-update-agentic-engineering`"
     },
     {
+      "expected_target": "hooks/enforce-no-abdication.py",
+      "generated_token": "$AE_REPO_DIR/hooks/enforce-no-abdication.py",
+      "kind": "operational",
+      "occurrence_hash": "92c5b21e17ace344341a68a99fdb00cfd3c63f0cd2d39ebe26756deefb9ae59a",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "hooks/enforce-no-abdication.py"
+    },
+    {
       "expected_target": "content/sections/11-worktree-lifecycle.md",
       "generated_token": "$AE_REPO_DIR/content/sections/11-worktree-lifecycle.md",
       "kind": "operational",
@@ -1462,6 +1472,16 @@
       "source_token": "/ds-brief"
     },
     {
+      "expected_target": "dinostack-codex-implement-ticket",
+      "generated_token": "$dinostack-codex-implement-ticket",
+      "kind": "operational",
+      "occurrence_hash": "99b5065975be3d8ca9eda99665a1728dd3908e0cc80c3b2206632e175a314588",
+      "resolution_mode": "native-skill",
+      "scope": "dinostack-repository",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "/ds-implement-ticket"
+    },
+    {
       "expected_target": "content/references/cross-harness-teams.md",
       "generated_token": "$AE_REPO_DIR/content/references/cross-harness-teams.md",
       "kind": "operational",
@@ -1470,16 +1490,6 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/cross-harness-teams.md"
-    },
-    {
-      "expected_target": "dinostack-codex-implement-ticket",
-      "generated_token": "$dinostack-codex-implement-ticket",
-      "kind": "operational",
-      "occurrence_hash": "9e4c966767291332cbc856662148d70c2645c3a590d8e66a6f9a1ffe49d4b2ec",
-      "resolution_mode": "native-skill",
-      "scope": "dinostack-repository",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "/ds-implement-ticket"
     },
     {
       "expected_target": "content/references/capability-preflight.md",
@@ -1520,6 +1530,16 @@
       "scope": "dinostack-repository",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "~/DinoStack/.claude/skills/dinostack"
+    },
+    {
+      "expected_target": "one bounded direct question after default derivation",
+      "generated_token": "AskUserQuestion",
+      "kind": "semantic-reference",
+      "occurrence_hash": "a6634f5a430c73ee676bffac6bd4d303c8ccf0cf017d1ab0558ed2e9f3fb4e70",
+      "resolution_mode": "compatibility-preamble",
+      "scope": "codex-harness",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "AskUserQuestion"
     },
     {
       "expected_target": "content/references/delegation-detail.md",
@@ -1600,16 +1620,6 @@
       "scope": "codex-harness",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "Read"
-    },
-    {
-      "expected_target": "hooks/enforce-skeptic-round-cap.py",
-      "generated_token": "$AE_REPO_DIR/hooks/enforce-skeptic-round-cap.py",
-      "kind": "operational",
-      "occurrence_hash": "b1017aef36836a786b3363fd9bd2e9daeecd5828a3ea2f128e98f3f883c2cb9a",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "hooks/enforce-skeptic-round-cap.py"
     },
     {
       "expected_target": "dinostack-codex",
@@ -1802,6 +1812,16 @@
       "source_token": "~/DinoStack/.claude/skills/dinostack"
     },
     {
+      "expected_target": "content/references/worktree-lifecycle.md",
+      "generated_token": "$AE_REPO_DIR/content/references/worktree-lifecycle.md",
+      "kind": "operational",
+      "occurrence_hash": "c593a661efa2d22e5658496cbddd64d4febfc438cc11b93f1acc8f3be69c6b01",
+      "resolution_mode": "validated-repository",
+      "scope": "canonical-source",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "content/references/worktree-lifecycle.md"
+    },
+    {
       "expected_target": "content/rules/conventions.md",
       "generated_token": "$AE_REPO_DIR/content/rules/conventions.md",
       "kind": "operational",
@@ -1860,6 +1880,16 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/worktree-lifecycle.md"
+    },
+    {
+      "expected_target": "filesystem read",
+      "generated_token": "Read",
+      "kind": "semantic-reference",
+      "occurrence_hash": "cd50096e93c123b88ec50a2ab594b29a104cdd1a9f35a5c7a4d9bd01d47ab35a",
+      "resolution_mode": "compatibility-preamble",
+      "scope": "codex-harness",
+      "source": "assembled:METHODOLOGY.md",
+      "source_token": "Read"
     },
     {
       "expected_target": "Task",
@@ -2072,16 +2102,6 @@
       "source_token": "Read"
     },
     {
-      "expected_target": "content/references/worktree-lifecycle.md",
-      "generated_token": "$AE_REPO_DIR/content/references/worktree-lifecycle.md",
-      "kind": "operational",
-      "occurrence_hash": "e0a6c844af84561032610520a3ca9e7dbf1ccb7d437d3e57bcd6b1d973178763",
-      "resolution_mode": "validated-repository",
-      "scope": "canonical-source",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "content/references/worktree-lifecycle.md"
-    },
-    {
       "expected_target": "content/references/activation-detail.md",
       "generated_token": "$AE_REPO_DIR/content/references/activation-detail.md",
       "kind": "operational",
@@ -2106,16 +2126,6 @@
       "generated_token": "$AE_CORE_SKILL_ROOT",
       "kind": "operational",
       "occurrence_hash": "e1c2073f3c64eec4e93b649b0e64ca0a247d002d03a165f5d885cb17629f1834",
-      "resolution_mode": "mapped-resource",
-      "scope": "dinostack-repository",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "~/DinoStack/.claude/skills/dinostack"
-    },
-    {
-      "expected_target": "dinostack-codex",
-      "generated_token": "$AE_CORE_SKILL_ROOT",
-      "kind": "operational",
-      "occurrence_hash": "e250251660e7878063f1f29bafc5c6690472ceb0d1cd87f455c54501e755c646",
       "resolution_mode": "mapped-resource",
       "scope": "dinostack-repository",
       "source": "assembled:METHODOLOGY.md",
@@ -2180,16 +2190,6 @@
       "scope": "canonical-source",
       "source": "assembled:METHODOLOGY.md",
       "source_token": "content/references/risk-config-and-tiers.md"
-    },
-    {
-      "expected_target": "spawn_agent",
-      "generated_token": "**Codex spawn contract.** Delegate with `spawn_agent` only. Before any spawn that needs an\nisolated checkout, run the following from the invoked project root (`$AE_PROJECT_DIR`).\nUse the explicit role for read-only agents and project capture (`learnings-agent`,\n`learning-extractor`, `wrap-ticket`). Those roles retain their own output restrictions\nin the invoking project and do not reserve an implementation checkout. Start every reviewer without\nthis chat's history: when `spawn_agent` takes `fork_turns`, set it to `none`. Omitting it copies the\nwhole chat. Put everything the reviewer needs in the brief.\n\nDocument work (`$AE_REPO_DIR/content/rules/conventions.md`, Git Workflow) skips steps 1 to 8, Git setup\nincluded. Follow \"Document work\" in `$AE_REPO_DIR/docs/codex-worker.md` instead.\n\n1. Read `$AE_REPO_DIR/docs/codex-worker.md`. Classify the task, complete applicable planning and\n   Skeptic review, then run `git fetch origin`. Stop on any failure. If `git remote` prints nothing,\n   skip the fetch and use the local branch wherever these steps name `origin`. Never use the\n   shared checkout as a fallback. A commented marker is inert. Check `$AE_REPO_DIR/bin/ds-status --codex`.\n2. Resolve `BASE_BRANCH` with\n   `$AE_REPO_DIR/bin/ds-codex-dispatch base-branch \"$AE_PROJECT_DIR\"`. This applies the\n   canonical precedence: the first `BASE_BRANCH: <branch>` in project `AGENTS.md` that ends its line\n   (backticks, a final period and a `#` comment are allowed; code blocks are ignored), then origin's default branch, then local `develop`, then local `development`, then `main`, then\n   `master`. After the declaration, a branch missing on origin is skipped.\n   On a refusal, follow its message.\n3. Choose a unique branch and absolute worktree path beneath `$AE_PROJECT_DIR/.agentic/worktrees/`.\n4. For a new branch run `git worktree add \"$AE_PROJECT_DIR/.agentic/worktrees/<branch>\" -b \"<branch>\" \"origin/$BASE_BRANCH\"`.\n   For a pre-seeded or rework ticket, use the designated branch at its fetched origin tip\n   and pass `--ticket-branch <branch>` to prepare-worker. Bind any review to that tip.\n5. Load the named role instructions with\n   `$AE_REPO_DIR/bin/ds-codex-dispatch agent <role>`.\n6. Reserve the checkout with `$AE_REPO_DIR/bin/ds-codex-dispatch prepare-worker --checkout <absolute-path> --role <role> --task <id> --risk <risk>`.\n   For full Elevated work include `--plan <path> --review <path>`. The review's `scope` records\n   `source_ref`, `outcome`, `acceptance`, `architecture` and `correction_check` per the worker\n   guide. Changes to the agreed architecture need an explicit operator `approval_ref`.\n   Read back applicable durable corrections in memory or the capture inbox before dependent\n   briefs. Report failed capture and keep applying the correction. Never copy raw messages.\n   Use `--single-review` only\n   for an eligible Elevated task. Do not spawn on refusal. Call `spawn_agent` with supported inputs\n   (`agent_type`, `task_name`, `message`, and `fork_turns`). Set `agent_type` to the reserved role.\n   On multi-agent v2 (`spawn_agent` takes `task_name`), set `task_name` to the returned `task_name` verbatim\n   and put the checkout path, loaded instructions and execution contract in `message`.\n   Otherwise start `message` with the complete returned `message_prefix` (beginning `Work only in the pre-created worktree`),\n   then a newline, the loaded instructions and execution contract. The conductor handles the\n   reservation and review records automatically. The trusted hooks check the launch and bind\n   the child to its checkout. Use `apply_patch` for source edits with absolute paths inside that\n   checkout, including both ends of a move. Set the worktree explicitly for builds, tests and\n   inspection. Never edit the conductor checkout or start another worker from a worker.\n7. After the worker finishes or a launch fails without starting a worker, run\n   `$AE_REPO_DIR/bin/ds-codex-dispatch release-worker <dispatch_id>`. Keep active reservations\n   until the worker has stopped.\n8. For work the operator approved in another repository, follow \"Worker in another repository\" in\n   `$AE_REPO_DIR/content/references/subagent-protocol.md` instead: reserve with\n   `$AE_REPO_DIR/bin/ds-worker prepare`, set `agent_type` to `cross-repo-engineer`, and release with\n   `$AE_REPO_DIR/bin/ds-worker release <dispatch_id>`. Every other writing role is refused outside\n   the repository it is launched from.\n\nCodex spawns are asynchronous. The conductor remains responsive, uses the collaboration status and\nwait operations to collect completion, and applies the existing review gates to the returned diff.\nCompare results with the original request for omissions and unrequested changes. Report evidence\nor a specific blocker per outcome. A completed side task does not end the agreed goal.\nWhen tracking is enabled, use `$AE_REPO_DIR/bin/ds-continuation status` and update runnable\nand blocked counts per `$AE_REPO_DIR/docs/codex-continuation.md`. If unavailable, keep the\nremaining work in context. Respect pauses and approval limits. A promise grants no authority.\n\n**Deliver without a remote.** When `git remote` prints nothing and the branch has passed every check\nits risk tier requires, run exactly this in the primary checkout, with the base branch checked out:\n\n`git merge --ff-only --no-autostash --no-overwrite-ignore <branch>`\n\nKeep both `--no-` flags: without them Git can replace an ignored local file or stash local edits.\nThe merge is the delivery; there is no PR, and only committed files are delivered. If Git refuses,\nit has changed nothing. Never stash, commit, move or discard a local file to make it pass. If the\nbase moved, send a fix pass in a new worktree from the new base that cherry-picks the branch's\ncommits. If a local file is in the way, or another branch is checked out, leave the branch and\nreport its name, the reason and the merge command.\n\n**Retire or hold each checkout at completion.** A carrier's work is complete when the review gates\non its output have returned, or the work is abandoned, and its agent will be sent no further work.\nThen run `$AE_REPO_DIR/bin/ds-retire-carrier <absolute-path>`; it removes only the checkout, never\nthe branch, or records a hold whose revisit event you act on. Never wait for ticket completion or PR\nmerge.\n\nClaude hook payload fields and Claude Task behavior do not apply on Codex.",
-      "kind": "operational",
-      "occurrence_hash": "ea591c4035712ac8748b8bef63adf2f409324cbc5e2cf46ff418fe6ed852c723",
-      "resolution_mode": "codex-spawn-contract",
-      "scope": "codex-harness",
-      "source": "assembled:METHODOLOGY.md",
-      "source_token": "**All delegated tasks run in the background by default.** Foreground is permitted only for direct-action cases in the table below. Never block inline - spawn in the background and wait for completion notification. On the current Claude Code harness, `Agent` spawns run in the background by default, and `hooks/enforce-background-spawn.py` enforces background-by-default on both `Task` and `Agent`. The conductor norm on Claude Code: omit `run_in_background` entirely on `Agent` spawns and rely on the harness default; never pass `false`. The one sanctioned synchronous agent is `wrap-ticket`, which runs to completion in line because the conductor holds `.agentic/wrap/lock` for its duration and Phase 12 cleanup must wait for it to return; treat that as a behavioral property of `wrap-ticket`, not a general exemption. For the payload-capture history and the asymmetric allow/deny hook mechanics: read `content/references/delegation-detail.md` \u00a7Background-Spawn Enforcement Detail."
     },
     {
       "expected_target": "content/references/worktree-lifecycle.md",
@@ -3362,6 +3362,16 @@
       "source_token": "printf"
     },
     {
+      "expected_target": "spawn_agent message",
+      "generated_token": "explicit Tier 3 task-brief intent",
+      "kind": "operational",
+      "occurrence_hash": "14bed040a92d2dcb4b29a16ec91bfd918b5cc8e746c393f2327bcfa5be7cd831",
+      "resolution_mode": "codex-role-routing",
+      "scope": "codex-harness",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": "`model: opus`"
+    },
+    {
       "expected_target": ".agentic/phase0-classifiers.yml",
       "generated_token": "$AE_PROJECT_DIR/.agentic/phase0-classifiers.yml",
       "kind": "operational",
@@ -3682,16 +3692,6 @@
       "source_token": ".agentic/batch-state.json"
     },
     {
-      "expected_target": ".agentic/events.jsonl",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/events.jsonl",
-      "kind": "operational",
-      "occurrence_hash": "3517be73a5c99fa057495cab32c6050623aa27f727951aa3c5fc26c8bc954a14",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": ".agentic/events.jsonl"
-    },
-    {
       "expected_target": "hashed-source-occurrence",
       "generated_token": "--gh-repo",
       "kind": "display-only",
@@ -3910,6 +3910,16 @@
       "scope": "dinostack-repository",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "/ds-wrap"
+    },
+    {
+      "expected_target": ".agentic/events.jsonl",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/events.jsonl",
+      "kind": "operational",
+      "occurrence_hash": "45f32189f36076f2c7401ee9e1e833e70b8b13e8b75a16ffba602c398624d7c9",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": ".agentic/events.jsonl"
     },
     {
       "expected_target": "content/sections/05-qa-gate.md",
@@ -4412,26 +4422,6 @@
       "source_token": "content/references/delivery-record.md"
     },
     {
-      "expected_target": "spawn_agent message",
-      "generated_token": "pass explicit Tier 4 task-brief intent, falling back to Tier 3 when the provider lacks a Tier 4 model",
-      "kind": "operational",
-      "occurrence_hash": "7007cbf81b855e115182f5915327c0380cb8b4550fdcc7d62ba95fa23933c329",
-      "resolution_mode": "codex-role-routing",
-      "scope": "codex-harness",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "pass `model: fable` when `availableModels` is absent or lists it, else `model: opus`"
-    },
-    {
-      "expected_target": ".agentic/loop-state-",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/loop-state-",
-      "kind": "operational",
-      "occurrence_hash": "714a7a9fd2dbe3f5764d305bb7971fd4ae7d38e80de65ba48246a280e239d7f5",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": ".agentic/loop-state-"
-    },
-    {
       "expected_target": "filesystem read",
       "generated_token": "Read",
       "kind": "semantic-reference",
@@ -4790,16 +4780,6 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "content/references/conventions-detail.md"
-    },
-    {
-      "expected_target": ".agentic/.meta-divergence-surfaced",
-      "generated_token": "$AE_PROJECT_DIR/.agentic/.meta-divergence-surfaced",
-      "kind": "operational",
-      "occurrence_hash": "8ee44314aa75be0c94a406808ce0b717822efdffd95fdb6083de4f0a28d8fb27",
-      "resolution_mode": "invoked-project-path",
-      "scope": "invoked-project",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": ".agentic/.meta-divergence-surfaced"
     },
     {
       "expected_target": "hashed-source-occurrence",
@@ -5382,16 +5362,6 @@
       "source_token": ".agentic/qa.md"
     },
     {
-      "expected_target": "hashed-source-occurrence",
-      "generated_token": "every",
-      "kind": "display-only",
-      "occurrence_hash": "c0ccdde791bc6197d199094d0789a3a50f65faf8e4394158c844d27085db803a",
-      "resolution_mode": "display-only",
-      "scope": "canonical-source",
-      "source": "content/commands/ds-implement-ticket.md",
-      "source_token": "every"
-    },
-    {
       "expected_target": ".agentic/loop-state-",
       "generated_token": "$AE_PROJECT_DIR/.agentic/loop-state-",
       "kind": "operational",
@@ -5490,6 +5460,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "printf"
+    },
+    {
+      "expected_target": ".agentic/.meta-divergence-surfaced",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/.meta-divergence-surfaced",
+      "kind": "operational",
+      "occurrence_hash": "c744bac87e18fa9a06d200cfbdd8277aabf9ff56a843db82cbbe76253a68574d",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": ".agentic/.meta-divergence-surfaced"
     },
     {
       "expected_target": "then",
@@ -5790,6 +5770,16 @@
       "scope": "canonical-source",
       "source": "content/commands/ds-implement-ticket.md",
       "source_token": "BASE_REF"
+    },
+    {
+      "expected_target": ".agentic/loop-state-",
+      "generated_token": "$AE_PROJECT_DIR/.agentic/loop-state-",
+      "kind": "operational",
+      "occurrence_hash": "dc3b1539e78c944dd65583af17bbcd7e80439a39cebb05319d5dd16c2d48562c",
+      "resolution_mode": "invoked-project-path",
+      "scope": "invoked-project",
+      "source": "content/commands/ds-implement-ticket.md",
+      "source_token": ".agentic/loop-state-"
     },
     {
       "expected_target": "echo",
