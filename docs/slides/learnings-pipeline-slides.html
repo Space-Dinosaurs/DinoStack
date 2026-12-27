@@ -818,7 +818,7 @@ hr {
 
 <p>Before writing any entry, the guardrail-first precedence chain runs:</p>
 <ol>
-<li><strong>Can this be a guardrail?</strong> If the knowledge encodes as a regression test, lint rule, type annotation, schema constraint, or CI check - write the guardrail instead. The guardrail IS the capture. Name the step that missed the bug and delete the author reminder it fully covers; rationale, reviewer checks, and risk-surface safeguards stay.</li>
+<li><strong>Can this be a guardrail?</strong> If the knowledge encodes as a regression test, lint rule, type annotation, schema constraint, or CI check - write the guardrail instead. The guardrail IS the capture. If a bug prompted it, name the step that missed the bug. Delete the author reminder it fully covers; rationale, reviewer checks, and risk-surface safeguards stay.</li>
 <li><strong>Already covered?</strong> If an existing guardrail, <code>AGENTS.md</code>, <code>MEMORY.md</code> entry, or the diff encodes it - SKIP. No duplicates.</li>
 <li><strong>Apply the table</strong> only when (a) and (b) both fail.</li>
 </ol>

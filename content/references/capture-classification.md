@@ -52,10 +52,11 @@ If the knowledge can be encoded as a regression test, type annotation, lint rule
 schema constraint, assertion, or CI check - write the guardrail instead. The guardrail
 IS the capture. Add a learning only for the residual that a guardrail cannot express:
 the WHY, the dead-ends, the root-cause reasoning that a passing test does not make visible.
-In the change summary, name the workflow step that missed the bug, and delete any existing
-producer-side reminder (an instruction telling the author to remember the check) that the new
-guardrail fully covers. Keep the reminder's rationale, the reviewer's copy of the check, and
+If the learning came from a bug, name the workflow step that missed it in the change summary.
+Delete any existing producer-side reminder (an instruction telling the author to remember the
+check) that the new guardrail fully covers. Keep the reminder's rationale, the reviewer's copy of the check, and
 every risk-surface safeguard (security, migrations, irreversible or public-API changes).
+When an engineer writes the guardrail, put these steps and limits in its acceptance criteria.
 See `content/references/regression-test-obligation.md` for what counts as a valid guardrail
 at the code level.
 
