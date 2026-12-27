@@ -3,6 +3,22 @@
 
 # Changelog
 
+## 2026-12-27
+
+### Fixes
+
+- **#1200** [measure slides only after making them visible](https://github.com/Space-Dinosaurs/DinoStack/pull/1200) - tyson-solara6
+- **#1199** [keep waits inside the prompt cache and give lanes search tools](https://github.com/Space-Dinosaurs/DinoStack/pull/1199) - tyson-solara6
+- **#1198** [stop messages that ask the operator for nothing](https://github.com/Space-Dinosaurs/DinoStack/pull/1198) - tyson-solara6
+- **#1197** [never default reviewers to Sonnet](https://github.com/Space-Dinosaurs/DinoStack/pull/1197) - tyson-solara6
+- **#1196** [stop ds-update text returning after every compaction](https://github.com/Space-Dinosaurs/DinoStack/pull/1196) - tyson-solara6
+- **#1194** [keep main-session SessionStart hooks silent in subagents](https://github.com/Space-Dinosaurs/DinoStack/pull/1194) - tyson-solara6
+
+### Maintenance
+
+- **#1201** [catch up non-Claude harnesses](https://github.com/Space-Dinosaurs/DinoStack/pull/1201) - tyson-solara6
+- **#1195** [use Opus for every job Fable did](https://github.com/Space-Dinosaurs/DinoStack/pull/1195) - tyson-solara6
+
 ## 2026-12-25
 
 ### Features
@@ -2476,13 +2492,6 @@
 
 ## 2026-05-12
 
-### Features
-
-- **#74** [add --tasks and --max-cells CLI filters for bounded smoke runs](https://github.com/Space-Dinosaurs/DinoStack/pull/74) - tyson-solara6
-- **#72** [SWE-bench fixture seeding](https://github.com/Space-Dinosaurs/DinoStack/pull/72) - tyson-solara6
-- **#69** [7 condition spec YAMLs for 8-condition eval matrix](https://github.com/Space-Dinosaurs/DinoStack/pull/69) - tyson-solara6
-- **#68** [runner + scoring for 8-condition eval matrix](https://github.com/Space-Dinosaurs/DinoStack/pull/68) - tyson-solara6
-
 ### Fixes
 
 - **#84** [force docker rmi before build when --rebuild-image is set](https://github.com/Space-Dinosaurs/DinoStack/pull/84) - tyson-solara6
@@ -2494,10 +2503,3 @@
 - **#78** [forward fail_to_pass to score_cell and use git diff for engineer diffs](https://github.com/Space-Dinosaurs/DinoStack/pull/78) - tyson-solara6
 - **#77** [raise max_turns to 40, fix pytest 0-tests-collected in score phase](https://github.com/Space-Dinosaurs/DinoStack/pull/77) - tyson-solara6
 - **#76** [smoke v4 bugs - empty transcript and pytest 0 tests](https://github.com/Space-Dinosaurs/DinoStack/pull/76) - tyson-solara6
-- **#75** [add pytest-timeout, --rebuild-image flag, and transcript persistence](https://github.com/Space-Dinosaurs/DinoStack/pull/75) - tyson-solara6
-- **#73** [build Docker image once per run_matrix, not once per cell](https://github.com/Space-Dinosaurs/DinoStack/pull/73) - tyson-solara6
-- **#71** [sys.executable for pytest + score_error status on scoring failure](https://github.com/Space-Dinosaurs/DinoStack/pull/71) - tyson-solara6
-
-### Documentation
-
-- **#70** [full README, AGENTS.md, and LEARNINGS append](https://github.com/Space-Dinosaurs/DinoStack/pull/70) - tyson-solara6
