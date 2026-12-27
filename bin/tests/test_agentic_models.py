@@ -482,7 +482,7 @@ def test_single_version_deny_step_down():
         r = _mod.resolve_tier(3, tiers, None, denied=denied, provider="bedrock")
         assert r["model"] == "sonnet", (denied, r)
     for denied in (["claude-opus-5-1"], ["claude-opus-5-0"],
-                   ["claude-opus-5-50260101", "claude-opus-5-0"]):
+                   ["claude-opus-5-20260101", "claude-opus-5-0"]):
         for provider in ("anthropic", "bedrock"):
             r = _mod.resolve_tier(3, tiers, None, denied=denied, provider=provider)
             assert r["model"] == "opus", (denied, provider, r)
@@ -490,7 +490,7 @@ def test_single_version_deny_step_down():
                    ["claude-opus-5-1", "claude-opus-5-5"]):
         assert _mod.resolve_tier(3, tiers, None, denied=denied)["model"] == "sonnet", denied
     assert _mod.resolve_tier(3, tiers, ["sonnet"], denied=["claude-opus-5-1"])["model"] == "sonnet"
-    r = _mod.resolve_tier(3, tiers, None, denied=["claude-opus-5-0", "claude-opus-5-50260101"],
+    r = _mod.resolve_tier(3, tiers, None, denied=["claude-opus-5-0", "claude-opus-5-20260101"],
                           pins={"opus": "claude-opus-5"})
     assert r["model"] == "opus", r
     old = {"opus": "claude-3-opus-20240229"}
