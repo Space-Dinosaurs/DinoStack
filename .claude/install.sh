@@ -1605,8 +1605,9 @@ upsert_hook(
 )
 
 # ---- PostToolUse capture-nudge hook -----------------------------------------
-# Surfaces an in-session capture-gap nudge when a subagent spawn launches and the
-# session has a learning-worthy event with no learning captured yet. Claude Code
+# Surfaces a capture-gap nudge when a subagent call returns a finished result and
+# the session has a learning-worthy event with no learning captured yet, and the
+# opt-in skill-candidate nudge when a background subagent launches. Claude Code
 # renamed the spawn tool from "Task" to "Agent", so we wire BOTH matcher names
 # (same dual Task/Agent block pattern as the PreToolUse hooks above), each
 # find-or-create idempotent. Claude-Code-only (consistent with deferred-wrap hooks).

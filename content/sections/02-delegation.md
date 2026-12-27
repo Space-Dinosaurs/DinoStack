@@ -25,7 +25,7 @@ applied - check a judgment call against these before acting on it.
 **After spawning, keep working.** When a turn ends only because background agents or commands are still running, the whole message is one line for each, with no other text - no summary, no `Capture:` line:
 
 ```
-Waiting: <what it is doing>
+Waiting: <agent, lane or command> - <what it is doing>
 ```
 
 **Spawn threshold:** Elevated risk -> spawn Worker + fresh independent Skeptic. Low risk -> delegate the shippable edit to one worktree-isolated `engineer` (no Skeptic); only non-shippable work is conductor-direct. Trivial risk -> delegate the shippable edit to a worktree-isolated `engineer` (no Skeptic, no brief file); the conductor never edits the shippable tree directly. When in doubt, classify as Elevated. **Downward tie-break counterweight:** this default is overridden only when a named Low or Trivial override's full definition - including every exclusion clause - is affirmatively satisfied and zero other Elevated signals are present; "provably small" means the override can be named and each exclusion individually confirmed against the diff, not a general impression that the change looks safe. On the single-review route (`content/sections/04-risk-classification.md` §Elevated routes) the Worker is one `engineer` and the Skeptic runs one pass; fixes are re-reviewed only after a Critical.
