@@ -34,7 +34,7 @@
  *                install-all.sh (DISPLAY_NAMES has no Python consumer, but
  *                is still single-sourced here rather than duplicated as a
  *                local literal). Do not reintroduce a local literal for any
- *                of the three. content/commands/ds-update.md carries a
+ *                of the three. content/references/ds-update-procedure.md carries a
  *                necessary prose copy of DISPLAY_NAMES for the agent flow
  *                (markdown cannot load JSON at doc-render time) - that copy
  *                is gated for parity against this file by
@@ -198,7 +198,7 @@ function discoverAdapters(repoDir) {
 
 // Loaded from scripts/lib/update-shared.json - single source of truth for
 // the JS/prose split (see the loadSharedConfig() comment above main()).
-// content/commands/ds-update.md's prose copy is NOT loaded from this file
+// content/references/ds-update-procedure.md's prose copy is NOT loaded from this file
 // (markdown cannot load JSON at doc-render time); it is instead gated for
 // parity against SHARED_CONFIG.display_names by
 // bin/tests/test_update_shared_constants.sh, which fails the build (not

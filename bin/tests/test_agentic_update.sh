@@ -684,10 +684,10 @@ rm -rf "$TEMP_HOME"
 # Test 12: --mode/--profile/--identity are forwarded verbatim to install.sh
 #
 # Regression coverage for the new passthrough flags added when
-# content/commands/ds-update.md's UPDATE-FLOW was rewritten to delegate its
+# content/references/ds-update-procedure.md's UPDATE-FLOW was rewritten to delegate its
 # adapter loop to agentic-update instead of reimplementing it. Before this
 # option existed, agentic-update always invoked install.sh with zero flags -
-# ds-update.md could not delegate without losing the user's chosen
+# the procedure could not delegate without losing the user's chosen
 # mode/profile/identity.
 # ---------------------------------------------------------------------------
 setup_git_fixture

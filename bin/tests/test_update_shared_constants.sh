@@ -15,10 +15,10 @@
 #              genuinely cannot be shared across JS/Python - agree on a
 #              cross-language parity vector table.
 #          (4) DISPLAY_NAMES matches across scripts/update.js and the prose
-#              copy in content/commands/ds-update.md.
+#              copy in content/references/ds-update-procedure.md.
 #          (5) hooksTouched()/_hooks_touched() cross-language parity vector
 #              table.
-#          (6) the UPDATE-FLOW fallback fence in content/commands/ds-update.md
+#          (6) the UPDATE-FLOW fallback fence in content/references/ds-update-procedure.md
 #              (used when `agentic-update` is not on PATH) is extracted and
 #              RUN with a fake `git`, proving its non-main-branch and
 #              dirty-tree guards actually STOP execution before `pull` - a
@@ -50,7 +50,7 @@ SHARED_JSON="$REPO_ROOT/scripts/lib/update-shared.json"
 UPDATE_JS="$REPO_ROOT/scripts/update.js"
 UPDATER_PY="$REPO_ROOT/bin/agentic-update"
 INSTALL_ALL="$REPO_ROOT/install-all.sh"
-DS_UPDATE_MD="$REPO_ROOT/content/commands/ds-update.md"
+DS_UPDATE_MD="$REPO_ROOT/content/references/ds-update-procedure.md"
 
 PASS=0
 FAIL=0
@@ -302,7 +302,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Test 7c (MINOR fix): content/commands/ds-update.md's prose DISPLAY_NAMES
+# Test 7c (MINOR fix): content/references/ds-update-procedure.md's prose DISPLAY_NAMES
 # copy is parity-gated against the shared JSON. Markdown cannot load JSON at
 # doc-render time, so this prose copy cannot be single-sourced the way the
 # JS copy above was - this gate is the alternative the brief calls for: a
@@ -340,11 +340,11 @@ else:
 " "$DS_UPDATE_MD" "$SHARED_JSON" 2>&1)"
 
   if [[ "$DOC_PARITY_RESULT" == "MATCH" ]]; then
-    _pass "T7c content/commands/ds-update.md DISPLAY_NAMES prose copy matches shared JSON"
+    _pass "T7c content/references/ds-update-procedure.md DISPLAY_NAMES prose copy matches shared JSON"
   elif [[ "$DOC_PARITY_RESULT" == "EXTRACT_FAILED" ]]; then
     _fail "T7c could not extract the DISPLAY_NAMES block from $DS_UPDATE_MD - doc structure changed; update the extraction regex"
   else
-    _fail "T7c content/commands/ds-update.md DISPLAY_NAMES prose copy diverged from shared JSON ($DOC_PARITY_RESULT)"
+    _fail "T7c content/references/ds-update-procedure.md DISPLAY_NAMES prose copy diverged from shared JSON ($DOC_PARITY_RESULT)"
   fi
 else
   _fail "T7c $DS_UPDATE_MD not found"
@@ -428,7 +428,7 @@ fi
 # merely print an error and fall through to it. A prose-only guard (an
 # executed comment like `# STOP - do not proceed` with no `exit`) is
 # invisible to a text assertion that just checks the error message exists -
-# this test extracts the literal fenced block from content/commands/ds-update.md
+# this test extracts the literal fenced block from content/references/ds-update-procedure.md
 # and RUNS it, verifying via a fake `git` on PATH that `pull` is never
 # invoked when either guard should have fired.
 # ---------------------------------------------------------------------------
@@ -651,7 +651,7 @@ $AGG_OUTPUT"
     if [[ -n "$FENCE_LABEL" && "$FENCE_LABEL" == "$ACTUAL_BEHAVIOR" ]]; then
       _pass "T12 doc-vs-code parity: fallback loop's declared behavior ($FENCE_LABEL) matches its measured behavior ($ACTUAL_BEHAVIOR)"
     else
-      _fail "T12 doc-vs-code parity: fallback loop declares '${FENCE_LABEL:-<none found>}' but measured behavior is '$ACTUAL_BEHAVIOR' - content/commands/ds-update.md's fallback-loop comment has diverged from the loop's actual behavior"
+      _fail "T12 doc-vs-code parity: fallback loop declares '${FENCE_LABEL:-<none found>}' but measured behavior is '$ACTUAL_BEHAVIOR' - content/references/ds-update-procedure.md's fallback-loop comment has diverged from the loop's actual behavior"
     fi
 
     rm -rf "$FALLBACK_TMPDIR"
