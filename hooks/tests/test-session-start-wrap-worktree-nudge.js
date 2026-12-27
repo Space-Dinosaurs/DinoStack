@@ -84,6 +84,9 @@
  *        and two concurrent hook runs sweep B exactly once.
  *   W30 - unparsable settings in B, so B is skipped.
  *   W31 - non-git cwd with the variable set: nothing launched, no marker.
+ *   W32 - a payload with `agent_id` (a subagent compacting): no output,
+ *        nothing launched, no .agentic/ write, with jq and with jq failing.
+ *        The same fixture without `agent_id` does all three.
  *
  * Run with: node hooks/tests/test-session-start-wrap-worktree-nudge.js
  */
@@ -1225,6 +1228,31 @@ console.log('\n[W31] non-git cwd with AE_WORKTREE_REAP_DISABLE=1 -> nothing laun
   assert(launches(fx).length === 0, `W31: nothing launched (got: ${JSON.stringify(launches(fx))})`);
   assert(filesMatching(fx, /\.reap-disabled$/).length === 0, 'W31: no marker written');
   cleanup(fx.fakeHome); cleanup(fx.mockRepoDir); cleanup(plainDir); cleanup(repoB);
+}
+
+// ---------------------------------------------------------------------------
+// (W32) agent_id in the payload -> the hook does nothing.
+// ---------------------------------------------------------------------------
+console.log('\n[W32] payload with agent_id -> no output, nothing launched, no .agentic/ write');
+{
+  const fx = sweepFixture();
+  const repoA = makeMainRepo('ae-wt-sweep-w32a-');
+  const repoB = makeMainRepo('ae-wt-sweep-w32b-');
+  registerLog(fx, repoB, 7);
+  const sweepOn = { AE_WORKTREE_REAP_DISABLE: undefined };
+  const noJq = pathWithFailingJq();
+  for (const [label, pathOverride] of [['jq', null], ['jq failing', noJq.path]]) {
+    const { code, stdout } = runHook(SCRIPT, repoA, fx.fakeHome, pathOverride, sweepOn, 'startup', { agent_id: 'child' });
+    assert(code === 0 && stdout === '', `W32: exits 0 and prints nothing, ${label} (got: ${JSON.stringify(stdout)})`);
+  }
+  pauseMs(1500);
+  assert(launches(fx).length === 0, `W32: nothing launched (got: ${JSON.stringify(launches(fx))})`);
+  assert(!fs.existsSync(path.join(repoA, '.agentic')), 'W32: no .agentic/ write');
+  const control = runHook(SCRIPT, repoA, fx.fakeHome, null, sweepOn, 'startup');
+  assert(control.stdout !== '' && fs.existsSync(path.join(repoA, '.agentic', 'wrap', 'claude-host')),
+    'W32: control - without agent_id the hook prints and writes');
+  assert(waitFor(() => launchCount(fx, repoB) === 1), 'W32: control - without agent_id the sweep runs');
+  cleanup(fx.fakeHome); cleanup(fx.mockRepoDir); cleanup(repoA); cleanup(repoB); cleanup(noJq.dir);
 }
 
 // ---------------------------------------------------------------------------

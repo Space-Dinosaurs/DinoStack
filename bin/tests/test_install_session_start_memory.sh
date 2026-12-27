@@ -8,8 +8,7 @@
 #               guarded `test -f ... && python3 ... || exit 0` form,
 #               "timeout": 5, pointing into the hooks snapshot (not the
 #               checkout) at a file that exists
-#          I2 - no entry under SubagentStart, Stop or UserPromptSubmit. Only
-#               SessionStart reaches the main session alone
+#          I2 - no entry under SubagentStart, Stop or UserPromptSubmit
 #          I3 - a second install leaves exactly one entry
 #          I4 - with CLAUDE_CONFIG_DIR=$home/.claude-alt the entry lands in
 #               .claude-alt/settings.json and $home/.claude/settings.json gains
