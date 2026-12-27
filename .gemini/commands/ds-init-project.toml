@@ -153,7 +153,7 @@ Q2 - Model profile for spawned agents: default or budget?
   > When the workflow spawns helper agents (architects, engineers, reviewers), "default"
   > picks the right-capability model per task. "budget" routes eligible spawns to a
   > cheaper, faster tier to cut cost - at some capability cost on harder tasks. Security
-  > reviews always use the strongest model regardless of this setting.
+  > reviews always use Opus regardless of this setting.
   >
   > Reply `default` to keep the default ("default"). Or reply budget.
 

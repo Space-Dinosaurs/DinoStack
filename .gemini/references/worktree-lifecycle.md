@@ -41,7 +41,10 @@ Purpose: Full reference for worktree and branch lifecycle command blocks
          when the launching tool call returns and outlives the agent's run,
          so closing it belongs to the spawning agent - referenced by the
          qa-gate boot pattern and the engineer/qa-engineer runtime
-         smoke-test caveats).
+         smoke-test caveats), the Document work section (how one writer
+         works in place in a repository kept for documents), and the
+         Repositories without a remote section (local base, fix passes and
+         delivery when `git remote` prints nothing).
 
 Public API: Read-only reference document. Cross-referenced from:
             content/sections/11-worktree-lifecycle.md (inline pointers replacing
@@ -53,7 +56,8 @@ Public API: Read-only reference document. Cross-referenced from:
             content/rules/conventions.md §Git Workflow (rework-vs-superseding
             bullet points here for the round-N mechanic; also the
             Implicit Trivial batching exception in the live-testing
-            paragraph, "Commit each fix immediately during testing"),
+            paragraph, "Commit each fix immediately during testing"; and its document-work
+            and no-remotes rules),
             content/sections/04-risk-classification.md §Trivial signals
             (pointer to the Implicit Trivial batching section),
             content/references/code-standards-detail.md (browser-verification
@@ -139,9 +143,9 @@ A carrier is any linked checkout created for one job. Its purpose, not its path,
 | Integration | `.agentic/worktrees/${FEATURE_BRANCH}` | the conductor |
 | Runtime/evidence | a QA dev-server checkout, staged probes, `.agentic/evidence/` a later step reads | the conductor; processes it started belong to the spawning agent (§Agent-spawned process lifetime ownership) |
 
-**Completion event (every purpose).** A carrier's work is complete when the review gates on its output have returned, or the work is abandoned, and its agent will be sent no further work. An agent stopping is not completion - it can be resumed after it returns - and ticket close and PR merge are never the trigger.
+**Completion event (every purpose).** A carrier's work is complete when the review gates on its output have returned, or the work is abandoned, and its agent will be sent no further work. An agent stopping is not completion, because it may still be sent work, and ticket close and PR merge are never the trigger. On Claude Code a finished agent can be resumed only while its isolation folder exists. Claude Code deletes that folder itself, ignored files included, when the agent finishes with a clean `git status` and no new commits, even on another branch. A resume would then run in the parent's checkout, so `hooks/deny-removed-worktree-resume.py` refuses it: start a new agent.
 
-**Disposition.** At completion run `ds-retire-carrier <path>`. It removes the checkout only, never the branch, and only when it is unlocked, clean (no skip-worktree or assume-unchanged path hiding edits), has no git operation in progress, holds no protected ignored content (authored `.agentic/` files including `.agentic/evidence/`, `docs/planning/`, `.env*`, `*.local`; detached checkouts use the strict allowlist, which the primary checkout's `.agentic/config.json` `worktree_cleanup_strict_allowlist` can extend but never past that protected list, including inside a directory a pattern matches; an ignored directory holding no file at any depth is not content), contains no other registered worktree or nested repository, and every commit named by anything that dies with its private gitdir (its HEAD and other `*_HEAD` files, its per-worktree refs, its reflogs; one that cannot be parsed holds) stays pinned after removal by a local branch, a branch reflog, or a live origin branch tip. Otherwise it records a hold - path, owner, reason, revisit event - in the primary checkout's `.agentic/worktree-cleanup-skips.jsonl`. Before it records a hold on a detached checkout (automatic or `--hold`, never under `--dry-run`), it pins on `carrier-pin/*` each of those commits that a local branch, a branch reflog or an `origin/*` remote-tracking ref holds at that moment and neither the resolved base nor an existing pin contains, and lists them under the record's `pinned`; deleting that branch later cannot strand the checkout. A commit no ref holds is not pinned this way; that stays `--pin`'s job. A harness-locked checkout is held; measurements disagree on whether the harness releases its lock when the agent returns or when the session ends, so re-run at `/ds-wrap` Step 5 or the next session start.
+**Disposition.** At completion run `ds-retire-carrier <path>`. It removes the checkout only, never the branch, and only when it is unlocked, clean (no skip-worktree or assume-unchanged path hiding edits), has no git operation in progress, holds no protected ignored content (authored `.agentic/` files including `.agentic/evidence/`, `docs/planning/`, `.env*`, `*.local`; detached checkouts use the strict allowlist, which the primary checkout's `.agentic/config.json` `worktree_cleanup_strict_allowlist` can extend but never past that protected list, including inside a directory a pattern matches; an ignored directory holding no file at any depth is not content), contains no other registered worktree or nested repository, and every commit named by anything that dies with its private gitdir (its HEAD and other `*_HEAD` files, its per-worktree refs, its reflogs; one that cannot be parsed holds) stays pinned after removal by a local branch, a branch reflog, or a live origin branch tip. A wholly ignored `.agentic/` is checked file by file against the same scratch list. Otherwise it records a hold - path, owner, reason, revisit event - in the primary checkout's `.agentic/worktree-cleanup-skips.jsonl`. Before it records a hold on a detached checkout (automatic or `--hold`, never under `--dry-run`), it pins on `carrier-pin/*` each of those commits that a local branch, a branch reflog or an `origin/*` remote-tracking ref holds at that moment and neither the resolved base nor an existing pin contains, and lists them under the record's `pinned`; deleting that branch later cannot strand the checkout. A commit no ref holds is not pinned this way; that stays `--pin`'s job. Neither is one that only `FETCH_HEAD` names: it arrived with a fetch and is not the checkout's own work, though it is still checked before removal. A harness-locked checkout is held; measurements disagree on whether the harness releases its lock when the agent returns or when the session ends, so re-run at `/ds-wrap` Step 5 or the next session start.
 
 **Releasing holds.** Holds belong to the repo's conductor role; the recorded owner is for audit. Any conductor in the repo may re-run a hold: an automatic hold is re-evaluated against live state on every run. An explicit hold (`--hold`, for what the tool cannot see: a live process, a pending consumer, a planned resume, unknown ownership, a path dependency) is honored until a re-run passes `--release`, which a conductor passes only after observing its revisit event. Unpinned commits are released by pushing or merging them, or by `--pin`, which keeps them on a local `carrier-pin/*` branch. A `carrier-pin/*` branch stays until the base contains its exact commit or it is released by hand (§Branch prune). Protected content, evidence included, is released by copying or deleting it after its consumer has read it. `/ds-wrap` Step 5 and the session-start preflight list open holds with `ds-retire-carrier --list-holds`. One hold per path: a blanket "preserve every worktree" instruction is not a hold - narrow it to per-path holds after checking what each path preserves.
 
@@ -581,6 +585,35 @@ from the Trivial tier by the classifier (§Trivial signals in
 `content/sections/04-risk-classification.md`) and therefore never reach
 this mechanism.
 
+## Document work
+
+The definition is in `content/rules/conventions.md` §Git Workflow. Both halves must hold: the repository is kept for documents, and the task writes only documents. Helper scripts kept beside the documents do not make it a software repository, but a change to one is code. Agent instructions are never documents: `AGENTS.md`, `CLAUDE.md` and their variants, skills, commands, prompts, and any file the project's instructions import or its configuration names as a fallback. A repository that also holds software is mixed and keeps the isolated route for every task. This applies with or without a remote, before the first commit, and in a folder without Git.
+
+1. **Decide at classification**, from the folder listing and the project instructions, before any fetch, worktree or spawn. State it with the risk as `Document work doc-<id>: <files>`, where `<id>` is 4 hex characters minted once. Run no Git setup and ask no Git question.
+2. **Record the starting state.** In the project folder, save `find . -type f -not -path './.git/*' -not -path './.agentic/*' -exec shasum {} + | sort -k 2` to a private `mktemp -d` folder. It covers files that already had edits, and folders without Git.
+3. **One writer, at every tier.** Low only drops the Skeptic; the conductor still does not write the files itself. Spawn one general-purpose subagent without isolation (`general-purpose` on Claude Code; on Codex, a `worker` reserved with `--document`, `docs/codex-worker.md`). Name every file it may write, by absolute path. Give each file to one writer at a time. When a Skeptic will review, write an outcome rubric from the user's request, with each row typed `deterministic` or `judgment` (`content/references/planning-artifacts.md` §Brief template), and put it in both the writer's and the reviewer's brief.
+4. **Existing files.** The writer works from the file on disk, including uncommitted edits. Before changing one it copies it to its own `mktemp -d` folder and returns that path. It makes targeted edits, never a whole-file rewrite, and touches no other file. Neither the writer nor the conductor runs `git stash`, `checkout`, `restore`, `reset`, `clean`, `add` or `commit`.
+5. **Compare.** After the writer returns, run the command from item 2 again and `diff` the two lists. Report any changed file that was not named, and do not revert it: it may be the user's own edit.
+6. **Review.** Risk tier is unchanged: a research note or deck is Elevated. Its route is the one the active profile gives (`content/sections/04-risk-classification.md` §Elevated routes). On the full route, which `strict` always takes, the plan is reviewed before the writer is reserved or spawned. On either route a fresh Skeptic reviews the finished files with the document brief of `content/commands/ds-skeptic.md`, plus a check of cited sources. Field 6 is `doc-<id> | <files>` and names the saved copy of each file that existed before. A fix goes to a new writer under these same rules.
+7. **Deliver.** The files are already in place. Leave them uncommitted and say where they are. Commit, push or open a PR only when the operator or the project's instructions ask for it.
+
+If a file outside the list or any code turns out to be needed, the writer stops and the conductor reclassifies the task.
+
+## Repositories without a remote
+
+This covers code and every other isolated task when `git remote` prints nothing. A remote with another name is not this case.
+
+- **Base:** the declared `BASE_BRANCH`, else the branch checked out in the primary checkout, also when resolved from a linked worktree. Leftover branches named `develop` or `main` do not count. If the declared branch does not exist, or no branch is checked out, stop and report it. The worktree branches from the base and the diff is reviewed against it. The worker does not see uncommitted edits; name any that matter in the brief.
+- **Fix passes:** a new worker continues the unmerged local branch, in its worktree or in a new worktree on that branch, with no fetch or push. This replaces the `origin` steps of "Fix passes" (`content/sections/02-delegation.md`) and §Round-N rework mechanic. Git allows a branch in one worktree only, so before using a new one, retire the old one or run `git checkout --detach` in it. On Codex, reserve with `--ticket-branch <branch>`.
+- Without a commit, or without Git, an isolated worker cannot start. Report that and stop; creating the repository or its first commit is the operator's decision.
+- `/ds-implement-ticket` delivers by PR and still needs a remote.
+
+**Deliver without a remote.** When `git remote` prints nothing and the branch has passed every check its risk tier requires, run exactly this in the primary checkout, with the base branch checked out:
+
+`git merge --ff-only --no-autostash --no-overwrite-ignore <branch>`
+
+Keep both `--no-` flags: without them Git can replace an ignored local file or stash local edits. The merge is the delivery; there is no PR, and only committed files are delivered. If Git refuses, it has changed nothing. Never stash, commit, move or discard a local file to make it pass. If the base moved, send a fix pass in a new worktree from the new base that cherry-picks the branch's commits. If a local file is in the way, or another branch is checked out, leave the branch and report its name, the reason and the merge command.
+
 ## Session-start prune script
 
 Run at session start (conductor preflight) - ONCE per session, not before every subagent spawn:
@@ -764,7 +797,7 @@ Closing what you spawned is therefore the spawning agent's responsibility: the h
 
 Two rules make closing possible:
 
-- **Record the pid at launch.** Save `$!` in the same Bash call that starts a background process, and kill that pid at teardown. Before killing, confirm it is still your process (`ps -p <pid> -o command=` matches what you launched); if not, do not kill it. A name pattern (`pkill -f`) can match a process you did not start. A launcher that forks its server (`npm run dev`) leaves the child running when only the recorded pid dies, so kill its children first (`pkill -P <pid>`, then `kill <pid>`).
+- **Record the pid at launch.** Start a background process with `bash -c 'set -m; <cmd> & echo $!'`, which gives it its own process group, and stop it at teardown with `kill -TERM -<pid>`. That also ends its children, which killing only the pid leaves running (`npm run dev` forks its server). First run `ps -p <pid> -o command=`: if it shows a command you did not launch, do not kill it. A name pattern (`pkill -f`) can match a process you did not start.
 - **Close each chrome-devtools page you created.** Every `new_page` you call gets a matching `close_page` before you return. Never close a page you did not open: the operator and other agents share that Chrome, and its pages are theirs.
 
 Treat "restarted and verified" from an agent as a claim about the moment it was verified, never as a promise of availability afterward: the process does survive the run, and closing it stays the booting agent's job.
@@ -975,7 +1008,7 @@ This is a deliberate absence from the small set of items a project MAY declare -
 
 ## Pre-spawn stash fallback
 
-Pre-spawn safety net (fallback, not a substitute for isolation): before any non-isolated spawn that the conductor cannot avoid, the conductor stashes its scaffolding to keep it out of the subagent's working tree. On Claude Code, a non-isolated spawn of `engineer`/`qa-engineer`/`release-orchestrator` is mechanically DENIED by `hooks/enforce-worktree-isolation-spawn.py`, so for those three roles this fallback is reachable only via that hook's kill-switch for the two documented emergency cases below. For any other role (e.g. `investigator`, `architect`), a non-isolated spawn is still permitted on Claude Code - and on any other adapter, which has no such hook at all and relies on the prose rule alone (Claude Code's legacy `Task` tool name is also unenforced by this hook - see that hook's own Trigger docstring note) - the fallback below applies directly:
+Pre-spawn safety net (fallback, not a substitute for isolation): before a non-isolated spawn of `engineer`, `qa-engineer` or `release-orchestrator` that the conductor cannot avoid, the conductor stashes its scaffolding to keep it out of the subagent's working tree. Use it only when every uncommitted file is the conductor's own; otherwise do not spawn. No other role uses it, and document work never does. On Claude Code, a non-isolated spawn of `engineer`/`qa-engineer`/`release-orchestrator` is mechanically DENIED by `hooks/enforce-worktree-isolation-spawn.py`, so for those three roles this fallback is reachable only via that hook's kill-switch for the two documented emergency cases below. Other adapters have no such hook and rely on this prose alone (Claude Code's legacy `Task` tool name is also unenforced by this hook - see that hook's own Trigger docstring note):
 
 ```bash
 git stash push --include-untracked --keep-index --message 'conductor-scaffolding-pre-spawn'

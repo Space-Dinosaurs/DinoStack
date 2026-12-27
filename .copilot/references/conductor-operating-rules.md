@@ -37,10 +37,12 @@ Downstream consumers: content/sections/02-delegation.md (inline pointers from
                       (required reading directive), content/agents/learnings-
                       agent.md (required reading directive), conductor (applies
                       mandatory trigger protocol at each capture gate).
-                      hooks/post-tool-use-capture-nudge.js (the in-session
-                      PostToolUse(Task) capture-gap nudge that mechanically
-                      surfaces the §learnings-agent "spawn autonomously, do not
-                      ask the user" rule mid-session).
+                      hooks/post-tool-use-capture-nudge.js (the
+                      PostToolUse(Task/Agent) capture-gap nudge, which repeats
+                      the §learnings-agent "spawn autonomously, do not ask the
+                      user" rule when a synchronous subagent returns; for a
+                      background subagent only the Stop hook's note for the
+                      next session does).
 
 Failure modes: Prose reference; does not auto-execute. Permission-blocked
                fallback requires immediate Skeptic on the applied edit -
@@ -127,7 +129,8 @@ Root `MEMORY.md` is written by wrap-ticket and learnings-agent (append-with-dedu
 ### Mandatory triggers
 
 The conductor MUST evaluate capture at each of these 7 events and emit a
-`Capture:` declaration (format below) before proceeding:
+`Capture:` declaration (format below) before proceeding, in a working message and never
+in the `Waiting:` message:
 
 1. **Investigator or debugger returns a root cause.** Any investigator/debugger
    brief that names a root cause is a trigger. Apply guardrail-first (can a test

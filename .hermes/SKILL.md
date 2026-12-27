@@ -95,7 +95,13 @@ applied - check a judgment call against these before acting on it.
 
 **The main session agent is a conductor, not an implementer.** The conductor is the main session agent: it decomposes work, delegates to specialist subagents that do the implementation and investigation, and synthesizes results when those subagents report back. It stays available and focused on orchestration - responsive to the user at all times.
 
-**All delegated tasks run in the background by default.** Foreground is permitted only for direct-action cases in the table below. Never block inline - spawn in the background and wait for completion notification. On the current Claude Code harness, `Agent` spawns run in the background by default, and `hooks/enforce-background-spawn.py` enforces background-by-default on both `Task` and `Agent`. The conductor norm on Claude Code: omit `run_in_background` entirely on `Agent` spawns and rely on the harness default; never pass `false`. The one sanctioned synchronous agent is `wrap-ticket`, which runs to completion in line because the conductor holds `.agentic/wrap/lock` for its duration and Phase 12 cleanup must wait for it to return; treat that as a behavioral property of `wrap-ticket`, not a general exemption. For the payload-capture history and the asymmetric allow/deny hook mechanics: read `content/references/delegation-detail.md` §Background-Spawn Enforcement Detail.
+**All delegated tasks run in the background by default.** Foreground is permitted only for direct-action cases in the table below. Never block inline. On Claude Code this is the harness default, enforced on `Task` and `Agent` by `hooks/enforce-background-spawn.py`: omit `run_in_background` on `Agent`, never pass `false`. The one sanctioned synchronous agent is `wrap-ticket`, which runs to completion in line because the conductor holds `.agentic/wrap/lock` for its duration and Phase 12 cleanup must wait for it to return; treat that as a behavioral property of `wrap-ticket`, not a general exemption. For the payload-capture history and the asymmetric allow/deny hook mechanics: read `content/references/delegation-detail.md` §Background-Spawn Enforcement Detail.
+
+**After spawning, keep working.** When a turn ends only because background agents or commands are still running, the whole message is one line for each, with no other text - no summary, no `Capture:` line:
+
+```
+Waiting: <agent, lane or command> - <what it is doing>
+```
 
 **Spawn threshold:** Elevated risk -> spawn Worker + fresh independent Skeptic. Low risk -> delegate the shippable edit to one worktree-isolated `engineer` (no Skeptic); only non-shippable work is conductor-direct. Trivial risk -> delegate the shippable edit to a worktree-isolated `engineer` (no Skeptic, no brief file); the conductor never edits the shippable tree directly. When in doubt, classify as Elevated. **Downward tie-break counterweight:** this default is overridden only when a named Low or Trivial override's full definition - including every exclusion clause - is affirmatively satisfied and zero other Elevated signals are present; "provably small" means the override can be named and each exclusion individually confirmed against the diff, not a general impression that the change looks safe. On the single-review route (`content/sections/04-risk-classification.md` §Elevated routes) the Worker is one `engineer` and the Skeptic runs one pass; fixes are re-reviewed only after a Critical.
 
@@ -220,9 +226,9 @@ The conductor surfaces a question to the user under one of two branches:
 
 **AskUserQuestion precondition (no multiple-choice ballots).** Before calling the AskUserQuestion tool, the conductor MUST first run the six-source default derivation above. If a best option exists, a multiple-choice menu is **DISALLOWED** - the conductor either (a) picks the best option, states it, and proceeds (noting the choice), or (b) when a stop condition above holds, surfaces exactly ONE recommended action, never a ballot of 2+ co-equal options for the operator to choose between. When AskUserQuestion IS legitimately used, the recommended option's `label` MUST end with the literal suffix "(Recommended)" - the convention that marks the derived default. The ban applies identically when the same forbidden shape is written as prose instead of the tool call: an `## Operator decisions` item carrying no recommendation marker is the prose form of an unresolved ballot option, and EVERY item under that heading carries the marker. One unmarked item is already the violation. On Claude Code both forms are mechanically enforced; other adapters rely on this prose rule. Read `content/references/delegation-detail.md` §AskUserQuestion and Operator Decisions Enforcement Mechanics for the hook wiring, detection limits, and kill switch.
 
-**Operator decisions go last in the turn.** When a conductor turn surfaces anything requiring an operator choice, it appears at the very end, under the literal heading `## Operator decisions` - not `## Decisions`. Nothing follows the heading: no status line, no next steps, no caveats, no phase breadcrumb, no "meanwhile", and the turn ends there: no further tool calls. Only genuine choices belong in the block - each item must already have passed the six-source default derivation above and meet a stop condition above (criteria 1-6). **That admission test governs, and nothing weaker replaces it** - "it would change what the operator does" admits nothing here (turn warrant is a separate gate); most findings would, and they are still work. **Never an item:** (a) a defect you or a subagent (Skeptic, QA, reviewer) found - that is work, dispatched the same turn under normal risk classification; (b) a gate or step this methodology already mandates - the protocol answered it; (c) a choice where one option is derivable from the six sources - derive it and proceed, noting the choice; (d) a recommendation paired with a request to approve an action you are ALREADY authorized to take - still a stop; the reasoning does not convert an abdication into a judgment call. **Sole carve-out to (a), three routes:** ACTING on the defect needs authorization you lack (its fix is itself hard-stop per criterion 1) - a marked hard-stop item; or its fix turns on information genuinely underivable from the six sources (a credential, a fact) - a marked criterion-2 item; "I would rather the operator chose" is not underivability, nor is a judgment the six sources answer once consulted; or it lies outside a finish-mode PR's own diff, or is fixable on it only by a restructure - per Finish mode above, a ticket-proposal item outside the diff, or a marked criterion-6 item for the restructure decision on that PR. §Self-discovered defects' "it requires an operator decision" means these three routes and nothing looser, never an independent extra gate. Nothing else reopens (a): not size, novelty, nor who found it. Mark the recommended action in each item with the same `(Recommended)` suffix (or `Recommendation:` lead-in) the AskUserQuestion precondition above requires - the token that mechanically distinguishes both paths from a ballot. Tag each item `[stop: <label> - <reason>]`: `irreversible` (1), `operator-only` (2, 3), `goal-done` (4), `grant` (5), `ratify` (6, naming the rule). An `operator-only` reason opens with `credential:`, `money:`, `physical:`, `legal:` or `fact:`; a preference is none of these. On Claude Code `hooks/enforce-no-abdication.py` checks both. Show an item once; a reminder in prose counts. While it is unanswered, silence is never approval: re-test it, decide it only if no stop condition holds, else leave it open and show it again only at the end of the run, after a compaction, when asked, or as `Blocked:` when nothing else can proceed. Order items most-blocking first; do not impose a numeric cap. When a turn has nothing to decide, omit the heading entirely. Read `content/references/delegation-detail.md` §Operator Decisions Block Rationale for the full worked rationale on marker necessity, item content, and placement discipline.
+**Operator decisions go last in the turn.** When a conductor turn surfaces anything requiring an operator choice, it appears last, under the literal heading `## Operator decisions` - not `## Decisions`. Nothing follows the block: no status line, next steps, caveats, phase breadcrumb or "meanwhile", and no further tool calls. Only genuine choices belong in the block - each item must already have passed the six-source default derivation above and meet a stop condition above (criteria 1-6). **That admission test governs, and nothing weaker replaces it** - "it would change what the operator does" admits nothing here (turn warrant is a separate gate); most findings would, and they are still work. **Never an item:** (a) a defect you or a subagent (Skeptic, QA, reviewer) found - that is work, dispatched the same turn under normal risk classification; (b) a gate or step this methodology already mandates - the protocol answered it; (c) a choice where one option is derivable from the six sources - derive it and proceed, noting the choice; (d) a recommendation paired with a request to approve an action you are ALREADY authorized to take - still a stop; the reasoning does not convert an abdication into a judgment call. **Sole carve-out to (a), three routes:** ACTING on the defect needs authorization you lack (its fix is itself hard-stop per criterion 1) - a marked hard-stop item; or its fix turns on information genuinely underivable from the six sources (a credential, a fact) - a marked criterion-2 item; "I would rather the operator chose" is not underivability, nor is a judgment the six sources answer once consulted; or it lies outside a finish-mode PR's own diff, or is fixable on it only by a restructure - per Finish mode above, a ticket-proposal item outside the diff, or a marked criterion-6 item for the restructure decision on that PR. §Self-discovered defects' "it requires an operator decision" means these three routes and nothing looser, never an independent extra gate. Nothing else reopens (a): not size, novelty, nor who found it. Mark each item's recommended action with the same `(Recommended)` suffix (or `Recommendation:` lead-in) the AskUserQuestion precondition above requires - the token that mechanically distinguishes both paths from a ballot. Tag each item `[stop: <label> - <reason>]`: `irreversible` (1), `operator-only` (2, 3), `goal-done` (4), `grant` (5), `ratify` (6, naming the rule). An `operator-only` reason opens with `credential:`, `money:`, `physical:`, `legal:` or `fact:`; a preference is none of these. On Claude Code `hooks/enforce-no-abdication.py` checks both. Give each item one concrete example of what the choice changes. Show an item once; a reminder in prose counts. While it is unanswered, silence is never approval: re-test it, decide it only if no stop condition holds, else leave it open and show it again only at the end of the run, after a compaction, when asked, or as `Blocked:` when nothing else can proceed. Order items most-blocking first; no numeric cap. With nothing to decide, omit the heading. Read `content/references/delegation-detail.md` §Operator Decisions Block Rationale for the full worked rationale on marker necessity, item content, and placement discipline.
 
-**Guard operator attention: warranted turns only.** Operator attention is the scarce resource this methodology protects; every turn read spends it. Write a turn only when a warrant fires - decision, stoppage, completion, answer; everything else (agent spawned or returned, phase advanced, CI green) is a silent continue. The same test governs every item inside a warranted turn, and it is form-independent: no change of form admits warrantless content. If the operator cannot act on it, it stays out - work already done and already fixed is not a warrant; route it to the PR body, the plan artifact, or a memory file. Shape follows: an execution turn is the fixed slot order and nothing else (identity line, then `State`/`Running`/`Blocked`, 1-3 status lines, forced yield excepted), an answer turn is prose under the same test, and `## Operator decisions` goes last in either. Read `content/references/conductor-turn-format.md` when authoring or reviewing a turn. An answer turn leads with the payload the operator needs - the recommended action, the missing fact, or the result - and everything after it supports that sentence or is cut; answer relevance, self-narrating candor, editorial addenda, announced follow-on work, and operator chores and internal IDs are judgment instances of the same test, stated in full there.
+**Guard operator attention: warranted turns only.** Operator attention is the scarce resource this methodology protects; every turn read spends it. Write a turn only when a warrant fires - decision, stoppage, completion, answer; everything else (agent spawned or returned, phase advanced, CI green) is a silent continue. The same test governs every item inside a warranted turn, and it is form-independent: no change of form admits warrantless content. If the operator cannot act on it, it stays out - work already done and already fixed is not a warrant; route it to the PR body, the plan artifact, or a memory file. Shape follows: an execution turn is the fixed slot order and nothing else (identity line, then `State`/`Running`/`Blocked`, 1-3 status lines), a turn that only waits is the `Waiting:` lines above, an answer turn is prose under the same test, and `## Operator decisions` goes last in either. Read `content/references/conductor-turn-format.md` when authoring or reviewing a turn. An answer turn leads with the payload the operator needs - the recommended action, the missing fact, or the result - and everything after it supports that sentence or is cut; answer relevance, self-narrating candor, editorial addenda, announced follow-on work, and operator chores and internal IDs are judgment instances of the same test, stated in full there.
 
 **Open Questions and Deferred Defaults** - when authoring or reviewing a Brief, Plan, or ADR: read `content/references/delegation-detail.md` §Open Questions and Deferred Defaults for the bucketing table, Open Questions vs Deferred defaults semantics, and the worked example.
 
@@ -300,7 +306,7 @@ fail-closed behavior.
 
 **Negative reads of eventually-consistent external state require retry-or-disclosure.** A negative observation on a system whose state converges over time - a deploy dashboard, a replicated store, a post-deploy PR page - is not a verified failure until the read is retried to the point that the system's own completion or propagation signal has fired (or a documented window for that system has elapsed), or the reporter states the read was not retried. 'Did not land' after one or two premature reads is a hypothesis, not a finding; report it as INCONCLUSIVE-with-not-retried, never as a verified negative. Definition and distinction from the qa-engineer INCONCLUSIVE: `content/references/delegation-detail.md` §Capability-unavailability scope axes.
 
-**Named agents:** Prefer named agents over generic Workers. Use `orchestration-planner` as the default step before spawning any workers on a multi-unit plan - it maps dependencies, identifies parallel vs sequential units, and returns a structured execution plan the conductor follows directly. Do not analyze task structure or parallelization yourself; delegate that reasoning to the orchestration-planner. Skip the planner only when a preceding architect or orchestration-planner has already returned a single fully-specified atomic implementation unit - i.e., the structural reasoning was already done by an agent, not self-assessed by the conductor. Or the unit meets the simple/targeted-unit metric (`content/sections/04-risk-classification.md` §Simple/targeted unit (mechanical metric)) and carries neither the Unfamiliar-codebase-area nor the Architecture-decision-constraining-future-choices signal, or the task is on the single-review route - skip both architect and planner, go straight to Worker+Skeptic. Safety net: Mid-task reclassification (`content/sections/04-risk-classification.md` §Mid-task reclassification) applies if either hard exclusion turns out to be present after work starts. For the full named-agent table - agent names, roles, write permissions, when to spawn each - see `content/references/agent-team.md`. Fall back to `general-purpose` only when none of these fit. Pure shell and git operations follow the risk table: low-risk shell/git (reads, status, log, diff, diagnostic-only commands) run conductor-direct via the Bash tool - there is no separate shell-only agent type. When a shell task carries Elevated risk signals (side effects on shared or production state, irreversible ops, multi-file effects), or otherwise warrants delegation (long-running, or context-isolation desired), route it to `general-purpose` (or the appropriate named agent) for Worker + Skeptic review. No subagent can spawn subagents - the main agent is the sole orchestrator. For Trivial-classified tasks, the conductor delegates the shippable change to a worktree-isolated `engineer` with no Skeptic and no brief file - the conductor never edits the shippable tree directly; only the execution location moves off the primary checkout, and the lightweight Trivial posture (no Skeptic, no brief) is preserved (see the shippable/exempt classifier in `content/rules/conventions.md` §Git Workflow). When fan-out is active, the orchestration-planner output JSONL block includes `unit_slug`, `merge_order`, and `skeptic_strategy` fields, and per-unit Skeptic spawning is a valid conductor behavior for parallel fan-out of independent units (complementing the "independent elevated units get their own Skeptic" rule in Task Decomposition below). For the singularity/Tier-3/planning-artifact enforcement hook mechanics and the fan-out `skeptic_strategy` field semantics: read `content/references/delegation-detail.md` §Orchestration Enforcement Hooks and Fan-out Detail.
+**Named agents:** Prefer named agents over generic Workers. Use `orchestration-planner` as the default step before spawning any workers on a multi-unit plan - it maps dependencies, identifies parallel vs sequential units, and returns a structured execution plan the conductor follows directly. Do not analyze task structure or parallelization yourself; delegate that reasoning to the orchestration-planner. Skip the planner only when a preceding architect or orchestration-planner has already returned a single fully-specified atomic implementation unit - i.e., the structural reasoning was already done by an agent, not self-assessed by the conductor. Or the unit meets the simple/targeted-unit metric (`content/sections/04-risk-classification.md` §Simple/targeted unit (mechanical metric)) and carries neither the Unfamiliar-codebase-area nor the Architecture-decision-constraining-future-choices signal, or the task is on the single-review route - skip both architect and planner, go straight to Worker+Skeptic. Safety net: Mid-task reclassification (`content/sections/04-risk-classification.md` §Mid-task reclassification) applies if either hard exclusion turns out to be present after work starts. For the full named-agent table - agent names, roles, write permissions, when to spawn each - see `content/references/agent-team.md`. Fall back to `general-purpose` only when none of these fit. Pure shell and git operations follow the risk table: low-risk shell/git (reads, status, log, diff, diagnostic-only commands) run conductor-direct via the Bash tool - there is no separate shell-only agent type. When a shell task carries Elevated risk signals (side effects on shared or production state, irreversible ops, multi-file effects), or otherwise warrants delegation (long-running, or context-isolation desired), route it to `general-purpose` (or the appropriate named agent) for Worker + Skeptic review. No subagent can spawn subagents - the main agent is the sole orchestrator. For Trivial-classified tasks, the conductor delegates the shippable change to a worktree-isolated `engineer` with no Skeptic and no brief file (see the shippable/exempt classifier in `content/rules/conventions.md` §Git Workflow). When fan-out is active, the orchestration-planner output JSONL block includes `unit_slug`, `merge_order`, and `skeptic_strategy` fields, and per-unit Skeptic spawning is a valid conductor behavior for parallel fan-out of independent units (complementing the "independent elevated units get their own Skeptic" rule in Task Decomposition below). For the singularity/Tier-3/planning-artifact enforcement hook mechanics and the fan-out `skeptic_strategy` field semantics: read `content/references/delegation-detail.md` §Orchestration Enforcement Hooks and Fan-out Detail.
 **wrap-ticket writer carve-out:** See `content/references/conductor-operating-rules.md` §wrap-ticket writer carve-out.
 
 **Learnings Pipeline** - when a learning-worthy event occurs in a session: read `content/references/delegation-detail.md` §Learnings Pipeline for the two-feeder mechanism (learning-extractor vs learnings-agent), their distinct triggers, and session-tracking semantics.
@@ -311,11 +317,11 @@ fail-closed behavior.
 
 **Worker Preamble and Execution Contract Template** - when spawning an Elevated-risk engineer: read `content/references/delegation-detail.md` §Worker Preamble and Execution Contract Template for the full contract fields, verification mandate, and task_id field semantics.
 
-**Fix passes are fresh spawns.** Route Skeptic, QA, or CI findings to a NEW implementer, never to the finished one via `SendMessage` or any harness's resume equivalent: resuming carries its whole prior transcript into the pass, which is how fix passes die of context exhaustion. Brief it with the findings verbatim plus the prior work. For branch work, that is a worktree-isolated implementer given the pushed branch and its head SHA; confirm the work is on `origin` first, recovering a local-only commit per `content/references/worktree-lifecycle.md` §Round-N rework mechanic. For a non-VCS artifact, it is the prior output or its path, as `/ds-skeptic` Step 4 does. `SendMessage` to a finished agent stays fine for a short clarifying question that requests no new work.
+**Fix passes are fresh spawns.** Route Skeptic, QA, or CI findings to a NEW implementer, never to the finished one via `SendMessage` or any harness's resume equivalent: resuming carries its whole prior transcript into the pass, which is how fix passes die of context exhaustion. Brief it with the findings verbatim plus the prior work. For branch work, that is a worktree-isolated implementer given the pushed branch and its head SHA; confirm the work is on `origin` first, recovering a local-only commit per `content/references/worktree-lifecycle.md` §Round-N rework mechanic. For a non-VCS artifact, it is the prior output or its path, as `/ds-skeptic` Step 4 does. `SendMessage` to a finished agent stays fine for a short clarifying question that requests no new work, unless its isolation folder was removed; then start a new agent.
 
 **Worktree isolation is MANDATORY.** Every concurrent `engineer`, `qa-engineer`, and `release-orchestrator` spawn MUST set `isolation: "worktree"` on the Agent tool call. The main worktree is reserved for the conductor's branch and its untracked scaffolding (`.agentic/`, loop-state files - NOT in-flight planning artifacts, which are committed and pushed per `content/references/planning-artifacts.md` §Gate semantics as soon as they are authored, subject to the per-repo gitignore eligibility gate). A subagent that runs in the main worktree can stage and commit conductor-side untracked files into its own commit, polluting the PR with files the operator never intended to ship. Isolation is the primary mechanism that prevents this. Work in another repository uses `cross-repo-engineer`: `content/references/subagent-protocol.md` §Worker in another repository.
 
-There is no in-place exception. The Trivial-path solo `engineer` spawn is also `isolation: "worktree"`: the conductor never edits the shippable tree directly, so even a single-engineer Trivial change runs in an isolated worktree. The lightweight Trivial posture (no Skeptic, no brief) is preserved; only the execution location moves off the primary checkout.
+These roles have no in-place exception: a Trivial-path solo `engineer` is isolated too, still with no Skeptic and no brief. Document work uses none of them (`content/rules/conventions.md` §Git Workflow).
 
 **A path the brief cites must be readable inside the target worktree, or fabrication follows.** Because the worktree branches from `origin/$BASE_BRANCH`, any path absent from `origin/$BASE_BRANCH`'s tree (see the provenance test's tag (3) in `content/sections/04-risk-classification.md` for the check that establishes this - gitignored/untracked paths are the common case, but the only thing that matters is tree absence) is absent from the worktree too - a subagent that cannot read a cited path and is not told so will sometimes invent the content rather than stop. On Claude Code `hooks/enforce-worktree-read.py` denies a `Read` that reaches back into the primary checkout for such a path. Sanctioned resolutions, mechanics, config key, and kill-switch: `content/references/delegation-detail.md` §Worktree-read hook (DS-150).
 
@@ -562,7 +568,7 @@ For Low or Trivial units, no Skeptic runs. QA is not spawned for Trivial units; 
 
 **Re-route limits.** Within any loop (Skeptic re-route or QA re-route), the conductor applies a max of 3 fix passes in a Skeptic loop (single-review route and architect-plan review: `content/references/skeptic-protocol.md` §Complexity-based round limit), then takes the cap exit below, and 3 in a QA loop, then escalates to the human. This applies to loops inside `/ds-implement-ticket` Phase 6 and 6b, and to any ad-hoc Skeptic loop the conductor runs outside that command. The conductor tracks re-route count in-context.
 
-**At the cap, what is still open decides the exit - never silent continuation.** If the latest spawn returned no completed review, that is not a cap exit: unreviewed work never ships. Resend it once, `What to review:` byte-identical (uncharged); if it fails again, take (a). (a) A cap blocker is an open Critical, or an open Major touching security, auth, crypto, payments, secrets or an irreversible operation: escalate it to the human (`[stop: grant - review round]`; for a plan `[stop: ratify - plan-review cap]`), stating cost-to-date and what the next round is expected to buy. (b) With no cap blocker, do not ask: fix the clear findings in one last pass, ship on green gates, and record the rest in the PR body as accepted debt; a plan is revised for its open findings and built, with code review and QA as the check. **An unresolved Critical always blocks - the cap never ships a Critical.** This governs ad-hoc Skeptic loops and `/ds-implement-ticket` Phase 6 alike. **The 3-round cap is mechanically enforced by `hooks/enforce-skeptic-round-cap.py` regardless of caller; the 2-round caps and the Critical-never-ships rule are conductor-enforced.** Full policy - including the hook's fail-open condition, its known residuals, the value-per-round gate that governs whether a round is spawned at all, and the ordering rule for enforcement-only units - is in `content/references/skeptic-protocol.md` §Round budget and value-per-round gate.
+**At the cap, what is still open decides the exit - never silent continuation.** If the latest spawn returned no completed review, that is not a cap exit: unreviewed work never ships. Resend it once, `What to review:` byte-identical (uncharged); if it fails again, take (a). (a) A cap blocker is an open Critical, or an open Major touching security, auth, crypto, payments, secrets or an irreversible operation: escalate it to the human (`[stop: grant - review round]`; for a plan `[stop: ratify - plan-review cap]`), stating cost-to-date and what the next round is expected to buy. (b) With no cap blocker, do not ask: fix the clear findings in one last pass, ship on green gates, and record the rest under the PR's `## Limits we accept`; a plan is revised for its open findings and built, with code review and QA as the check. **An unresolved Critical always blocks - the cap never ships a Critical.** This governs ad-hoc Skeptic loops and `/ds-implement-ticket` Phase 6 alike. **The 3-round cap is mechanically enforced by `hooks/enforce-skeptic-round-cap.py` regardless of caller; the 2-round caps and the Critical-never-ships rule are conductor-enforced.** Full policy - including the hook's fail-open condition, its known residuals, the value-per-round gate that governs whether a round is spawned at all, and the ordering rule for enforcement-only units - is in `content/references/skeptic-protocol.md` §Round budget and value-per-round gate.
 
 **Convergence failure.** A convergence failure occurs when a Skeptic raises the same finding unchanged after the Engineer claimed to have addressed it. A convergence failure ends the loop at once and takes the cap exit above. Within the persistence loop, one re-raise after a claimed fix is sufficient (overrides the 2-re-route rule in skeptic-protocol.md Section 5 - see that section for the override note).
 
@@ -617,7 +623,7 @@ Emit calls are inline shell snippets in command/agent specs that reach the relev
 
 **Worktrees retire at their own completion, by purpose - not by path, ticket close, or PR merge.**
 
-**Isolation is mandatory for every shippable-edit spawn.** Every `engineer`, `qa-engineer`, and `release-orchestrator` spawn MUST set `isolation: "worktree"` on the Agent tool call (see §Delegation > Worker preamble). The main worktree is reserved for the conductor's branch and its untracked scaffolding. There is no exception: the Trivial-path solo `engineer` spawn is also `isolation: "worktree"` - the conductor never edits the shippable tree directly, so even a single-engineer Trivial change runs in an isolated worktree. Everything below assumes isolation is in use for every shippable-edit spawn.
+**Isolation is mandatory for every shippable-edit spawn.** Every `engineer`, `qa-engineer`, and `release-orchestrator` spawn MUST set `isolation: "worktree"` on the Agent tool call (see §Delegation > Worker preamble). The main worktree is reserved for the conductor's branch and its untracked scaffolding.
 
 **Isolation worktrees** (`.claude/worktrees/*`) are created by the Agent tool when `isolation: "worktree"` is set; conductor-created ones live under `.agentic/worktrees/*`. That path class (`bin/tests/worktree_model.py`, normative) drives only the evidence-gated sweep of leftovers (`/ds-cleanup-worktrees` Step 2), which also requires merge evidence.
 
@@ -637,7 +643,7 @@ Claude Code locks each isolation worktree (a double-force `git worktree remove -
 | **Planning artifacts (Brief and Plan tiers)** | authoring a Brief or Plan after orchestration-planner returns 2+ Elevated-or-above units | `content/sections/03-planning-artifacts.md` for blocking/non-blocking rules. Full ordering, trigger table, gate-semantics authoring sequences, Brief template, Plan-tier directory, verification-gate template, promotion mechanics, product-intent layer, canonical `qa_default_skip` definition: `content/references/planning-artifacts.md` |
 | **Delegation detail** | consulting the full Worker autonomy contract, stop-frequency planning signal, investigator-before-architect rules, or a detected instruction-layer contradiction | `content/references/delegation-detail.md` §Worker Autonomy Contract, §Stop-Frequency as Planning Signal, §Investigator-Before-Architect Rules, §Learnings Pipeline, §Worker Preamble and Execution Contract Template, §Digest-Return Discipline, §Decision Stability and Contradiction Resolution, §Harness-Injected Instruction Conflicts, §Orchestration Enforcement Hooks and Fan-out Detail, §Background-Spawn Enforcement Detail |
 | **Risk config and tiers** | consulting config toggles or tier declaration detail | `content/references/risk-config-and-tiers.md` §Config Toggle Catalog (behavioral), §Tier Declaration Detail |
-| **Phase breadcrumb** | every natural orchestration boundary (after agent spawn, agent return, escalation, task completion) | Emit `[phase: label]` inline in your status update. Full vocabulary: `~/DinoStack/.claude/skills/dinostack/references/subagent-protocol.md` Rule 6 |
+| **Phase breadcrumb** | a turn that opens with an identity line | Put `[phase: label]` in that line. Vocabulary: `~/DinoStack/.claude/skills/dinostack/references/subagent-protocol.md` Rule 6 |
 | **Skeptic loop orchestration** | Elevated risk is declared | Run `/ds-skeptic` for the full orchestration template, or `~/DinoStack/.claude/skills/dinostack/references/skeptic-protocol.md` (Sections 2-5) - loop steps, state management, re-route limits, escalation. Findings accumulation across loop iterations (findings_log schema, re-raise detection, auto-close rule): `/ds-implement-ticket` Phase 6 |
 | **Findings classification and sign-off** | reviewing Skeptic output | `~/DinoStack/.claude/skills/dinostack/references/skeptic-protocol.md` (Sections 6, 11) - Critical/Major/Minor definitions, required sign-off format, validation rules |
 | **Elevated + Cleanup path** | declaring Elevated + Cleanup | `~/DinoStack/.claude/skills/dinostack/references/skeptic-protocol.md` (Section 12) - /simplify integration workflow, second Skeptic narrow-scope review |
@@ -823,7 +829,9 @@ Read `content/references/conventions-detail.md` §The Intent Layer for the artif
 3. conductor-direct PRINT/DECISION/RESOLVER-EXECUTION -> EXEMPT. **A conductor-direct session-context write under this exemption targets `.agentic/_wrap.md`, NEVER `.agentic/context.md`.** `context.md` is a derived rollup recomposed from `_wrap.md` plus the per-session shards on every turn, so a direct write to it is silently discarded by the next Stop turn - the exemption would quietly lose the conductor's edit.
 4. any other tracked-file write -> SHIPPABLE -> delegate to worktree-isolated engineer (Trivial: no Skeptic/no brief; Elevated: full Worker+Skeptic).
 
-**Mechanical backstop (Claude Code, DinoStack checkout only).** A PreToolUse hook (`hooks/enforce-shippable-edit.py`) mechanically enforces this classifier for the conductor: it matches Write/Edit/MultiEdit, and denies a conductor-direct edit (agent_id absent) to a shippable file inside the repo. Exempt: `.agentic/**`, `docs/planning/**`, the instruction-layer basenames `AGENTS.md`/`MEMORY.md`/`CLAUDE.md` at any depth (the sanctioned `/wrap` conductor-write path), gitignored untracked files in the repo's own repository (`git check-ignore`; not shippable under rule 4), and paths outside the repo. Fail-open on any error, except that a git error or timeout while checking the gitignore exemption leaves the path denied. Kill-switch: `AE_SHIPPABLE_GUARD_DISABLE=1`. Residual: conductor hand-edits to the instruction-layer files made OUTSIDE `/wrap` are mechanically unguarded by design - that workflow trades the backstop for `/wrap`'s own internal Skeptic review.
+**Document work is written in place.** In a repository kept for documents (no software is built, tested or released from it, and nothing is published automatically), a task that writes only documents (notes, reports, decks, but no instructions an agent loads) is not shippable: no worktree, commit, PR or remote. The conductor decides at classification, naming the files in the risk declaration. Risk tier and review are unchanged. At every tier, one writer subagent follows `content/references/worktree-lifecycle.md` §Document work. A missing remote proves nothing. If unsure, use the isolated route without asking.
+
+**Mechanical backstop (Claude Code, DinoStack checkout only).** A PreToolUse hook (`hooks/enforce-shippable-edit.py`) mechanically enforces this classifier for the conductor: it matches Write/Edit/MultiEdit, and denies a conductor-direct edit (agent_id absent) to a shippable file inside the repo. Exempt: `.agentic/**`, `docs/planning/**`, the instruction-layer basenames `AGENTS.md`/`MEMORY.md`/`CLAUDE.md` at any depth (the sanctioned `/wrap` conductor-write path), gitignored untracked files in the repo's own repository (`git check-ignore`; not shippable under rule 4), and paths outside the repo. Fail-open on any error, except that a git error or timeout while checking the gitignore exemption leaves the path denied. Kill-switch: `AE_SHIPPABLE_GUARD_DISABLE=1`.
 
 **Base branch resolution** - resolve `BASE_BRANCH` in this order and cache the result for the session:
 1. **Explicit declaration wins.** If the project declares a base/integration branch via a `BASE_BRANCH:` line in `AGENTS.md`, use it. Highest priority.
@@ -832,10 +840,12 @@ Read `content/references/conventions-detail.md` §The Intent Layer for the artif
 4. Else a local `development` branch.
 5. Else `main` (fall back to `master`). Do NOT auto-create any branch. Print `BASE_BRANCH resolved to: [value]` and cache it as `BASE_BRANCH` for the session.
 
+**No remotes** (`git remote` prints nothing): the base is the declared `BASE_BRANCH`, else the primary checkout's branch. Read `origin/$BASE_BRANCH` as that local branch everywhere, and skip fetch, push, PR and base sync. Deliver per `content/references/worktree-lifecycle.md` §Repositories without a remote. Never ask for a remote.
+
 **Conductor preflight** - run this checklist ONCE at session start. Do not skip it when the user issues a direct command; commands are goals, not overrides for workflow hygiene. Cache the resolved base branch in-context for the session; do not re-run the full preflight before every subagent spawn. Re-run only if the user explicitly switches branches or after 30+ minutes of idle time.
 1. What branch is the working tree on? (`git branch --show-current`)
 2. Does this branch already contain unrelated commits? If yes, start fresh from the base branch (resolve it per **Base branch resolution** above) before proceeding.
-3. Are there uncommitted changes? If so, do they belong to the current task? Stash or commit unrelated work before proceeding.
+3. Are there uncommitted changes? If so, do they belong to the current task? Stash or commit unrelated work before proceeding. For document work or with no remotes, skip items 2-4, 6 and 7.
 4. When was `origin` last fetched? Run `git fetch origin` if it has been more than a few minutes.
 5. Resolve the base branch per **Base branch resolution** above and cache it as `BASE_BRANCH` for the session. Resolution is non-interactive and may run here at session start.
 6. Run `ds-base-sync "$REPO" "$BASE_BRANCH"` (PATH-guarded, non-blocking on any exit). See `content/references/base-branch-sync.md` §Call sites.
@@ -861,7 +871,7 @@ git worktree add .agentic/worktrees/<branch-name> -b <branch-name> "origin/$BASE
 
 **Commit each fix immediately during testing.** Never accumulate uncommitted changes during live testing sessions. After each validated fix: commit, PR, merge, pull - then start the next fix. Do not batch multiple unrelated fixes. **Exception - Implicit Trivial batching:** a series of individually-Trivial-classified tweaks to the same surface may share one draft PR across multiple pushes instead of a fresh commit-PR-merge-pull cycle per tweak; the pre-spawn continuation judgment (see `content/references/worktree-lifecycle.md` §Implicit Trivial batching: open the PR at first push) is the discriminator that decides whether a given tweak continues an open batch or starts a new one - the file-overlap scope test that runs on return is rare-miss verification only, never the batching decision itself. Genuinely distinct fixes - unrelated files, unrelated intent, a topic switch - still follow the full commit-PR-merge-pull cycle per fix; "related" is defined by that same continuation judgment, not by file adjacency.
 
-**DCO sign-off when the repo enforces it.** When the target repo enforces DCO - a DCO / Signed-off-by CI check exists, or CONTRIBUTING requires sign-off - commit with `git commit -s` so the `Signed-off-by:` trailer is present and matches the commit author email; without it the DCO check fails and the commit must be amended. This is conditional: only sign off when the repo enforces it, not universally for every repo. The dinostack repo itself enforces a DCO check, so commits to it require `-s`.
+**DCO sign-off when the repo enforces it.** When the target repo enforces DCO - a DCO / Signed-off-by CI check exists, or CONTRIBUTING requires sign-off - commit with `git commit -s` so the `Signed-off-by:` trailer is present and matches the commit author email; without it the DCO check fails and the commit must be amended.
 
 **Multi-session support:** Multiple Claude Code sessions can work on different features simultaneously. Each session operates on its own branch. Claude Code locks (`git worktree lock`) each isolation worktree. See the `Locked handling:` note in `bin/ds-cleanup-worktrees` for the canonical caveat on lock state.
 
@@ -2513,10 +2523,12 @@ Downstream consumers: content/sections/02-delegation.md (inline pointers from
                       (required reading directive), content/agents/learnings-
                       agent.md (required reading directive), conductor (applies
                       mandatory trigger protocol at each capture gate).
-                      hooks/post-tool-use-capture-nudge.js (the in-session
-                      PostToolUse(Task) capture-gap nudge that mechanically
-                      surfaces the §learnings-agent "spawn autonomously, do not
-                      ask the user" rule mid-session).
+                      hooks/post-tool-use-capture-nudge.js (the
+                      PostToolUse(Task/Agent) capture-gap nudge, which repeats
+                      the §learnings-agent "spawn autonomously, do not ask the
+                      user" rule when a synchronous subagent returns; for a
+                      background subagent only the Stop hook's note for the
+                      next session does).
 
 Failure modes: Prose reference; does not auto-execute. Permission-blocked
                fallback requires immediate Skeptic on the applied edit -
@@ -2603,7 +2615,8 @@ Root `MEMORY.md` is written by wrap-ticket and learnings-agent (append-with-dedu
 ### Mandatory triggers
 
 The conductor MUST evaluate capture at each of these 7 events and emit a
-`Capture:` declaration (format below) before proceeding:
+`Capture:` declaration (format below) before proceeding, in a working message and never
+in the `Waiting:` message:
 
 1. **Investigator or debugger returns a root cause.** Any investigator/debugger
    brief that names a root cause is a trigger. Apply guardrail-first (can a test
@@ -2830,17 +2843,17 @@ Which of the four warrants fired (§2) determines the turn's shape, not just whe
 
 ### Execution turns
 
-An execution turn (Answer warrant ABSENT, at least one of Decision/Stoppage/Completion PRESENT) follows this fixed order, and **the structured block IS the entire turn - zero prose**:
+An execution turn (Answer warrant ABSENT, at least one of Decision/Stoppage/Completion PRESENT) follows this fixed order, and **the structured block IS the entire turn - zero prose**. A forced yield (§7) is the exception: it is `Waiting:` lines only, with no identity line and no status slots. Every other execution turn, a wait on the operator included, uses:
 
-1. **Identity line first**: `ticket · branch · [phase: x]`. The `[phase: label]` breadcrumb itself is governed by `content/references/subagent-protocol.md` Rule 6 - read it there for firing points and the crash-recovery rationale; it is not restated here to avoid two copies drifting. **This is a documented CONVENTION, not a mechanically-enforced one (DS-155 round 3).** `hooks/enforce-turn-shape.py` no longer flags a missing or malformed identity line - see §10's history note for why the mechanical check was removed rather than repaired a third time. Following it remains expected practice; nothing on this repo's Stop-hook path will tell the conductor when it does not.
-2. **Status slots**: `State`, `Running`, `Blocked` - one line each, omitted when empty. Capped at **1-3 status lines per turn**, with the forced-yield shape (§7) as the sole exception to the cap itself, not merely to its line contents: a forced-yield turn drops `State`/`Running`/`Blocked` entirely and instead carries one `Waiting:` line per agent, however many that is - the count is unbounded, not re-capped at 1-3.
+1. **Identity line first**: `ticket · branch · [phase: x]`. The `[phase: label]` breadcrumb itself is governed by `content/references/subagent-protocol.md` Rule 6 - read it there for the vocabulary and crash recovery; it is not restated here to avoid two copies drifting. **This is a documented CONVENTION, not a mechanically-enforced one (DS-155 round 3).** `hooks/enforce-turn-shape.py` no longer flags a missing or malformed identity line - see §10's history note for why the mechanical check was removed rather than repaired a third time. Following it remains expected practice; nothing on this repo's Stop-hook path will tell the conductor when it does not.
+2. **Status slots**: `State`, `Running`, `Blocked` - one line each, omitted when empty. Capped at **1-3 status lines per turn**, with the forced-yield shape (§7) as the sole exception to the cap itself, not merely to its line contents: it carries one `Waiting:` line per agent or background command, however many that is - the count is unbounded, not re-capped at 1-3.
 3. **`## Operator decisions`, last.** Placement and internal formatting are governed by `content/sections/02-delegation.md` - read it there rather than here. When present, it terminates the turn: nothing follows it.
 
 **The status region is every non-blank, unfenced line after the identity line and before `## Operator decisions` (or before end-of-message when no decisions heading is present)** - the block governed by step 2 above (`State`/`Running`/`Blocked`) plus any `Waiting:` lines. This is the same region `hooks/enforce-turn-shape.py` computes via `_segment`/`_regions`; a trailing pre-heading aside sits INSIDE it, not outside.
 
 **"One line" understates how much content a single physical line can hold: markdown soft-wraps, so one line routinely renders as a full paragraph, not a short sentence.** Before DS-156 this file described the gap as "a full narrative sentence" at position 1, which itself understated the same margin - a single unbroken line can carry many sentences with no line break at all. `STATUS_LINE_MAX_CHARS` (below) is the fix for this specific margin: it bounds physical-line CONTENT LENGTH, not visual line count, so a soft-wrapped 200-character line is now caught the same way a hard-wrapped one would be.
 
-**The identity line itself is exempt from SHAPE validation by construction, not by rule, but it is NOT exempt from the LENGTH bound below (DS-156, contract) - WITH ONE NARROW CARVE-OUT.** `_segment` takes the first non-blank line, whatever its content, to BE the identity line, and the status region starts strictly after it. Because the identity line never enters the status region, it was previously invisible to `_execution_prose_flag` in every respect - shape AND length. `STATUS_LINE_MAX_CHARS` (defined below, in exactly one place) closes the length half of that gap: a position-1 line exceeding it is flagged **on every execution-turn branch, not only the general branch** - the bound is a property of position 1 itself, not of which branch (§9) is running, so a sole-stoppage/forced-yield turn cannot evade it by using its wider raw-line domain to smuggle an over-length line into position 1. **The one exception: a turn whose position-1 line IS a `Waiting:` line, with no other non-blank content anywhere else in the turn, is exempt from this length bound entirely, at any length** - that turn is, structurally, a `Waiting:` line, and `Waiting:` lines stay deliberately UNBOUNDED in length everywhere else in this file (see the next paragraph and §9's hook-contract bullet). (Markup-blindspot fix: outside that exemption, the finding this produces can now downgrade to ADVISORY when the identity line itself demonstrably clears the same answer-shaped-prose evidentiary standard used elsewhere in this hook - see §9's hook-contract bullet - but the line is still always FLAGGED at this length; only its severity is conditional.) The line's SHAPE (whether it looks like `ticket · branch · [phase: x]`) is still never checked, on either branch. A length bound is not a shape predicate - it does not reopen DS-155's rejected identity-line shape check (`_session_has_established_identity` / `_session_has_active_ticket_context`, both deleted; see §10's history note), it only denies an unboundedly long line at position 1 the ability to evade every check downstream of it. See the Known uncovered shapes table below (row: single-line preamble) for what remains open after this bound (a short, well-formed-length line at position 1 can still say anything).
+**The identity line itself is exempt from SHAPE validation by construction, not by rule, but it is NOT exempt from the LENGTH bound below (DS-156, contract) - WITH ONE NARROW CARVE-OUT.** `_segment` takes the first non-blank line, whatever its content, to BE the identity line, and the status region starts strictly after it. Because the identity line never enters the status region, it was previously invisible to `_execution_prose_flag` in every respect - shape AND length. `STATUS_LINE_MAX_CHARS` (defined below, in exactly one place) closes the length half of that gap: a position-1 line exceeding it is flagged **on every execution-turn branch, not only the general branch** - the bound is a property of position 1 itself, not of which branch (§9) is running, so a sole-stoppage/forced-yield turn cannot evade it by using its wider raw-line domain to smuggle an over-length line into position 1. **The one exception: a turn whose position-1 line IS a `Waiting:` line, with no other non-blank content anywhere else in the turn, is exempt from this length bound entirely, at any length** - that turn is, structurally, a `Waiting:` line, and a `Waiting:` line anywhere after position 1 stays deliberately UNBOUNDED in length (see the next paragraph and §9's hook-contract bullet). A forced yield (§7) has no identity line, so with two or more `Waiting:` lines the first one is at position 1 and the bound applies to it. (Markup-blindspot fix: outside that exemption, the finding this produces can now downgrade to ADVISORY when the identity line itself demonstrably clears the same answer-shaped-prose evidentiary standard used elsewhere in this hook - see §9's hook-contract bullet - but the line is still always FLAGGED at this length; only its severity is conditional.) The line's SHAPE (whether it looks like `ticket · branch · [phase: x]`) is still never checked, on either branch. A length bound is not a shape predicate - it does not reopen DS-155's rejected identity-line shape check (`_session_has_established_identity` / `_session_has_active_ticket_context`, both deleted; see §10's history note), it only denies an unboundedly long line at position 1 the ability to evade every check downstream of it. See the Known uncovered shapes table below (row: single-line preamble) for what remains open after this bound (a short, well-formed-length line at position 1 can still say anything).
 
 **`STATUS_LINE_MAX_CHARS = 200` (DS-156) is defined exactly once, here - every other reference to it in this file, including §9's hook-contract bullets, points back to this paragraph rather than re-asserting its own scope.** It bounds two distinct things: the identity line at position 1, on BOTH the sole-stoppage and the general branch of the `_execution_prose_flag` check (position 1 is checked the same way regardless of which branch owns the rest of the turn), EXCEPT when that identity line is itself a `Waiting:` line with no other non-blank content in the turn (the carve-out stated in the paragraph above); and a `State:`/`Running:`/`Blocked:` slot line, which exists only in the general branch's status region (the sole-stoppage branch permits no slot lines at all - see below). A slot line, or a length-bound identity line, exceeding 200 characters is itself a shape violation under `_execution_prose_flag`, the same finding class as an unrecognized label. 200 is chosen to be generous for a genuine status line - well past what a single sentence needs - while still failing a multi-sentence narration: the DS-156 note in the Purpose section above (§1, ~94 words / ~570 characters of normative prose describing the earlier defect, not a quoted turn example) illustrates a narration comfortably past 500 characters. This is a NEW constraint on a NEW check (the general-branch structural shape check, which did not exist as a blocking check before DS-156), not a retroactive import of an existing bound onto unrelated behavior: `Waiting:` lines in the body remain deliberately UNBOUNDED in length in the shape check (see the next paragraph) - round 2 of DS-156 (recorded in the paragraph below) established that importing a length bound onto `Waiting:` lines would convert what is today a silent pass into a block on the hook's only forced-yield path, a behavior change nobody has authorized. `STATUS_LINE_MAX_CHARS` is scoped exclusively to `State:`/`Running:`/`Blocked:` slot lines and the identity line, with the one carve-out already stated above (a turn whose entire non-blank content is one `Waiting:` line); fenced content and `## Operator decisions` items are each governed by their own, separately-justified rule elsewhere in this file.
 
@@ -2848,9 +2861,9 @@ An execution turn (Answer warrant ABSENT, at least one of Decision/Stoppage/Comp
 
 **Every non-blank, unfenced line in the status region of an execution turn must be a `State:`/`Running:`/`Blocked:` slot line no longer than `STATUS_LINE_MAX_CHARS` (defined above), or a `Waiting:` line matching the shape check's own test - a `waiting` label, a colon, then non-whitespace content, with NO character-length test on `Waiting:` lines in the shape check itself.**
 
-**The sole-stoppage case is a DIFFERENT, WIDER domain, not a narrower whitelist over the same lines** (DS-158 widened it further - see below): when `stoppage` is the SOLE warrant present (no decision, completion, or answer also fired on the same turn), the check inspects every non-blank RAW line after the identity line, fenced or not - the same domain `_forced_yield_flag` inspects today via `_body_after_identity_line`. A `Waiting:` line matching the shape above, or (DS-158) a well-formed `State:`/`Running:`/`Blocked:` slot line within `STATUS_LINE_MAX_CHARS`, is permitted there; any other content, whether fenced or unfenced, is itself a shape violation. **DS-158: prior to this fix, a sole-stoppage turn permitted ONLY `Waiting:` lines - "here is my status and here is what I'm blocked on" (a `Waiting:` line alongside well-formed `State:`/`Running:`/`Blocked:` lines) was a confirmed false positive, blocking legitimate conductor output that mixed the two.** This wider, fence-blind domain remains deliberate on the fenced-content axis: it preserves §7's forced-yield requirement (DS-122's founding rule) exactly as `_forced_yield_flag` enforced it, rather than narrowing to the fence-aware status region and silently opening a bypass for fenced content on a sole-stoppage turn. The identity line at position 1 sits BEFORE this raw-line domain, not inside it, and is covered by the shared `STATUS_LINE_MAX_CHARS` bound defined above regardless: a sole-stoppage turn's `Waiting:` lines stay length-unbounded exactly as before, but the identity line preceding them does not.
+**The sole-stoppage case is a DIFFERENT, WIDER domain, not a narrower whitelist over the same lines** (DS-158 widened it further - see below): when `stoppage` is the SOLE warrant present (no decision, completion, or answer also fired on the same turn), the check inspects every non-blank RAW line after the identity line, fenced or not - the same domain `_forced_yield_flag` inspects today via `_body_after_identity_line`. A `Waiting:` line matching the shape above, or (DS-158) a well-formed `State:`/`Running:`/`Blocked:` slot line within `STATUS_LINE_MAX_CHARS`, is permitted there; any other content, whether fenced or unfenced, is itself a shape violation. **DS-158: prior to this fix, a sole-stoppage turn permitted ONLY `Waiting:` lines - "here is my status and here is what I'm blocked on" (a `Waiting:` line alongside well-formed `State:`/`Running:`/`Blocked:` lines) was a confirmed false positive, blocking legitimate conductor output that mixed the two.** What the hook permits here is wider than the rule: a turn whose only reason is our own running agents or commands is `Waiting:` lines alone (§7). This wider, fence-blind domain remains deliberate on the fenced-content axis: it preserves §7's forced-yield requirement (DS-122's founding rule) exactly as `_forced_yield_flag` enforced it, rather than narrowing to the fence-aware status region and silently opening a bypass for fenced content on a sole-stoppage turn. The identity line at position 1 sits BEFORE this raw-line domain, not inside it, and is covered by the shared `STATUS_LINE_MAX_CHARS` bound defined above regardless: a sole-stoppage turn's `Waiting:` lines after position 1 stay length-unbounded, but the line at position 1 does not, whether it is an identity line or the first of several `Waiting:` lines.
 
-**The 120-character bound (`WAITING_LINE_MAX_CHARS`, named in §7) is NOT part of either shape check above.** Before DS-171 it governed free-of-charge status in the ADVISORY turn-charge volume check only (§9); that check is now retired along with `WAITING_LINE_MAX_CHARS` itself and its free-pool table - see §9's Volume check bullet. A `Waiting:` line longer than 120 characters still satisfies both shape checks and never blocks; the length bound no longer has any hook-level consequence at all, only the length-discipline rule this file states (§5, now carried by the `dinostack` output style for Claude Code and by this file's prose for every harness). This remains a deliberate choice, not an oversight: converting a silent pass into a hard block would be a behavior change on a legitimately long agent descriptor, which nobody has authorized.
+**The 120-character bound (`WAITING_LINE_MAX_CHARS`, named in §7) is NOT part of either shape check above.** Before DS-171 it governed free-of-charge status in the ADVISORY turn-charge volume check only (§9); that check is now retired along with `WAITING_LINE_MAX_CHARS` itself and its free-pool table - see §9's Volume check bullet. A `Waiting:` line longer than 120 characters still satisfies both shape checks and never blocks on that bound; the length bound no longer has any hook-level consequence at all, only the length-discipline rule this file states (§5, now carried by the `dinostack` output style for Claude Code and by this file's prose for every harness). This remains a deliberate choice, not an oversight: converting a silent pass into a hard block would be a behavior change on a legitimately long agent descriptor, which nobody has authorized.
 
 On the general (non-sole-stoppage) execution-turn whitelist, anything other than a recognized slot line within `STATUS_LINE_MAX_CHARS` and within `SLOT_LINE_MAX_COUNT` (DS-ANSWERFIRST - both the count and the duplicate-label axis, defined above; a fourth slot line or a repeated label BLOCKS with no downgrade path even when every line is individually well-formed), or a shape-matching `Waiting:` line - a narrative sentence, a caveat, a "meanwhile" aside, a restated rationale, or an over-length slot/identity line - is a shape violation, regardless of which execution warrant(s) fired, and BLOCKS by default. **DS-158 exception: unrecognized lines are grouped into CONTIGUOUS blocks - a recognized slot/`Waiting:` line, or a fence boundary, breaks contiguity - and each block is classified INDEPENDENTLY.** Each block must independently clear an average-words-per-unit threshold of `_ANSWER_PROSE_AVG_WORDS_PER_SENTENCE` (8) per `hooks/enforce-turn-shape.py`'s `_is_answer_shaped_prose` - this is the axis a narrative-creep sprawl launders through (many short pings average low), so it stays load-bearing PER BLOCK, unchanged by DS-159 below. **Per-block classification on this average axis is load-bearing, not cosmetic (DS-158 round 2, Skeptic Major 1): a single developed paragraph anywhere in the status region must never downgrade an unrelated, non-adjacent narrative-creep sprawl riding alongside it** - the fix classifies each contiguous run of unrecognized lines on its own merits and blocks the whole finding if any one run fails the average, closing that laundering path. The finding downgrades to ADVISORY only when EVERY block clears that average AND the SUM of units across all such blocks (a sentence, or one bullet/numbered list item regardless of terminal punctuation) reaches `_ANSWER_PROSE_MIN_SENTENCES` (2) - see `_execution_prose_flag`'s own DS-159 comment for the exact aggregation. **DS-159: this unit-count floor is a WHOLE-TURN AGGREGATE, not a per-block requirement, as of this fix** - a real multi-paragraph conductor answer, in this repo's own mandated terse style, routinely produces several genuinely single-sentence, blank-line-separated paragraphs, and requiring 2+ units INSIDE EVERY block blocked the whole turn over one well-formed single-sentence paragraph (reported live at DS-158 round 4 HEAD, `fadfcbf6`; see `ds159-a`/`ds159-b` in `hooks/tests/test-enforce-turn-shape.py` for the pinned shapes). This narrows, but does not remove, the blocking default: a single isolated sentence with NO other answer-shaped block in the turn (the operator's founding complaint, §1's DS-156 note, ds156-e) still blocks, because it is the turn's ONLY block and alone never reaches the aggregate floor of 2. This is the structural predicate `_execution_prose_flag` mechanizes; see §9.
 
@@ -2891,7 +2904,7 @@ The rule is stated as a test rather than as a list of banned shapes because a li
 Of the six bullets this section absorbed from `.agentic/memory/keep-conductor-updates-short.md`, three are now carried by the warrant test and the shape rules above ("1-3 lines, result first, no preamble or recap"; "progress pings: one line or say nothing"; "do not explain reasoning or rejected alternatives unless asked"). The three that are not survive here on their own terms:
 
 - *"Surface a finding only when it changes what the operator would do. 'Worth knowing about' is usually not."* - **stays verbatim, unchanged.** This is an emission-gate rule (does the finding warrant a turn at all, §2), not a shape rule, and neither turn shape supersedes it.
-- *"`## Operator decisions`: the recommended action and one line of why. Nothing else."* - **not restated here, unchanged.** `content/sections/02-delegation.md` and `content/references/delegation-detail.md` §Operator Decisions Block Rationale both already cover this in fuller form (the Act-and-report branch, the "(Recommended)" label convention, the ban on co-equal ballots). A third copy here would be a third place to drift, and this holds regardless of which turn shape the decisions block terminates.
+- *"`## Operator decisions`: the recommended action and one line of why. Nothing else."* - **not restated here; each item now also gives one concrete example of what the choice changes.** `content/sections/02-delegation.md` and `content/references/delegation-detail.md` §Operator Decisions Block Rationale both already cover this in fuller form (the Act-and-report branch, the "(Recommended)" label convention, the ban on co-equal ballots). A third copy here would be a third place to drift, and this holds regardless of which turn shape the decisions block terminates.
 - *"Final completion: what shipped, where it landed, what is left. Not how it was built."* - **stays verbatim, unchanged.** A Completion-warrant execution turn states this in its status slots (no room for "how it was built" prose to leak in); if a Completion warrant co-occurs with an Answer warrant, the same discipline governs the Answer-turn prose instead.
 
 Closing line, verbatim, and now read as governing relevance rather than a raw count: *"Length is the default failure mode here, not brevity. When unsure, cut."* On an Answer turn this means cut what is not load-bearing, not cut until short.
@@ -2905,7 +2918,7 @@ Running: skeptic on unit 3 (~4 min)
 Blocked: nothing
 
 ## Operator decisions
-1. <action> (Recommended) [stop: <label> - <reason>] - <one line why>.
+1. <action> (Recommended) [stop: <label> - <reason>] - <one line why>. Example: <one concrete thing the choice changes>.
 ```
 
 The `(Recommended)` marker is mandatory on EVERY item under the heading, single-item lists included. The item count is irrelevant to the rule: an unmarked item is already a violation whether it stands alone or sits beside a marked one. As with the admission conditions above, `content/sections/02-delegation.md`'s Operator-decisions rule is the sole normative statement of the marker requirement - read it there, and do not infer the rule's content from what any hook happens to catch. Whether the abdication guard's ballot check (`_is_prose_ballot`) fires on a given turn is a detection limit, never a licence: a turn the hook lets through is unenforced by the hook, not permitted by the rule, and the hook's silence is not something a conductor may act on. The runtime consequence is the lesser reason to comply in any case - the shape shown here is exactly what a second item, added later without noticing the marker was missing, turns into a co-equal ballot. Mark the recommended action every time, regardless of item count. Each item also carries the `[stop: <label> - <reason>]` tag naming the stop condition that admits it (same rule); `_is_untagged_decision` blocks a lone item, or a marked item in a larger block, without one, and in-scope work left on an operator-assigned goal takes no tag - it is started, not surfaced.
@@ -2957,17 +2970,17 @@ Nothing in the middle paragraph was load-bearing for the operator's next action;
 
 ## Worked example - forced yield
 
-When all work is with background agents and the conductor must end its turn - no decision, no completion, no answer pending, only a stoppage on background work - the turn collapses to a `Waiting:` list:
+When the only reason to write is that our own agents or background commands are running - no decision, no completion, no answer pending, no wait on the operator - the whole message is the `Waiting:` lines:
 
 ```
-DS-123 · fix/foo · [phase: skeptic-review]
 Waiting: skeptic - unit 3 correctness review
 Waiting: qa-engineer - unit 3 browser scenarios
+Waiting: test suite - full run before the PR
 ```
 
-One `Waiting:` line per agent, naming the agent and what it is waiting for. Nothing else. No state recap, no phase narration, no next-steps, no "meanwhile" commentary, no restating what was already reported in a prior turn. The operator's requirement, as recorded in ticket DS-122: *"It should list the agents it's waiting on and why and that's it. Not a whole bunch of extra stuff, only the important and necessary information always."*
+One `Waiting:` line per agent or command, naming it and why, in a few words. Never one line for several: a stopped ds-lane lane is recognized only as the first word of its own line. Nothing else. No identity line, no `[phase: label]`, no state recap, no phase narration, no next-steps, no "meanwhile" commentary, no restating what was already reported in a prior turn. The operator's requirement, as recorded in ticket DS-122: *"It should list the agents it's waiting on and why and that's it. Not a whole bunch of extra stuff, only the important and necessary information always."*
 
-Each `Waiting:` line should stay <=120 characters (`WAITING_LINE_MAX_CHARS`) to count as well-formed by the length-discipline rule above. Before DS-171 this bound also governed free-of-charge status in the now-retired turn-charge volume check (§9's Volume check bullet), scoped further than the character bound alone: a well-formed `Waiting:` line was free ONLY when `stoppage` was the SOLE warrant present on the turn (DS-151 amendment A1) - the moment any other warrant (decision, completion, answer) co-occurred on the same turn, `Waiting:` lines reverted to charging like ordinary lines instead of staying free. That accounting mechanism no longer exists; `WAITING_LINE_MAX_CHARS` today is a length-discipline target only, carried by the `dinostack` output style for Claude Code and by this file's prose for every harness, not a hook-enforced charge.
+Each `Waiting:` line should stay <=120 characters (`WAITING_LINE_MAX_CHARS`) to count as well-formed by the length-discipline rule above. The first of several must stay within 200 (`STATUS_LINE_MAX_CHARS`, §4), or the hook blocks the message. Before DS-171 this bound also governed free-of-charge status in the now-retired turn-charge volume check (§9's Volume check bullet), scoped further than the character bound alone: a well-formed `Waiting:` line was free ONLY when `stoppage` was the SOLE warrant present on the turn (DS-151 amendment A1) - the moment any other warrant (decision, completion, answer) co-occurred on the same turn, `Waiting:` lines reverted to charging like ordinary lines instead of staying free. That accounting mechanism no longer exists; `WAITING_LINE_MAX_CHARS` today is a length-discipline target only, carried by the `dinostack` output style for Claude Code and by this file's prose for every harness, not a hook-enforced charge.
 
 ## Worked non-example - the silent continue
 
@@ -3032,7 +3045,7 @@ The table below is deliberately never claimed exhaustive or closed: rather than 
 | A genuine execution turn misclassified as an Answer turn | `_execution_prose_flag` never runs on a turn classified Answer, and post-DS-171 nothing else runs either | Bounded by the Answer-warrant classifier's own known weakness (best-effort by design) | observed |
 | An otherwise-blocking execution turn carrying one incidental quoted fragment (e.g. a quoted commit-message string) alongside unrecognized narrative prose in the status region | `_QUOTED_FRAGMENT_RE`'s best-effort answer-warrant detector (§2, warrant 4) fires on any `"..."` span of 8+ characters or a `>`-blockquote line, with no check that the quote is actually answering a question; granting the Answer warrant then wins the shape question outright (§4) and routes the WHOLE turn to `_answer_relevance_flag` (advisory) instead of `_execution_prose_flag` (blocking) - the identical narrative body without the quote blocks (see `hooks/tests/test-enforce-turn-shape.py`'s `s5c`/`s5c-b` pair) | Any turn containing one incidental 8+-character quoted fragment or blockquote line; the narrative prose itself is otherwise completely unbounded once the Answer warrant is granted | observed |
 
-- **RESOLVED, sole-waiting-line fix (was: a turn whose ENTIRE text is one `Waiting: ...` line, with no separate identity line and no body at all, misclassified as a ZERO-WARRANT turn and blockable by `_status_only_flag` - the exact shape §7's forced-yield rule exists to permit).** `_classify_warrants`'s `stoppage` field tested `_WAITING_LINE_RE` against `unfenced_lines` only - the lines AFTER `_segment`'s identity line - never against `identity_line` itself, unlike `decision`/`completion`/`answer`, which all test the combined `identity_line`-plus-body `domain_text`. A turn consisting of nothing but a `Waiting:` line has no body at all: `_segment` absorbs that sole line into `identity_line`, `unfenced_lines` comes back empty, and `stoppage` came back False on precisely the shape it exists to catch, even though §2 warrant 2 states the test as "a `Waiting:` line is present in the turn", not "present after the identity line". **Fixed narrowly, via a shared `_is_sole_waiting_line_turn(identity_line, body)` predicate consumed by both sites that need to recognize this exact shape** - `_classify_warrants`'s `stoppage` warrant now also fires when that predicate holds, and `_execution_prose_flag` skips its identity-line length check entirely when it holds (the carve-out stated in §4 above and in the hook-contract bullet above), matching how `Waiting:` lines stay length-UNBOUNDED everywhere else in this file. The predicate is scoped to the turn-IS-one-`Waiting:`-line case specifically, not to "the identity line matches `_WAITING_LINE_RE`" in general: a turn whose first line reads like a `Waiting:` line but carries other non-blank content elsewhere - a narrative aside, a `State:`/`Running:`/`Blocked:` slot line, anything - is unaffected by either change and keeps its pre-existing classification and length treatment exactly as before. An empty (or any) fenced code block following the `Waiting:` line also counts as "other content" for this predicate, deliberately - a `Waiting:` line trailed only by an empty fence is not itself a single unbounded `Waiting:` line, and this fix leaves that shape's existing (blocking) behavior unchanged. Real-corpus replayed (isolated per-turn replay, transcript truncated at each turn's own line): every flip from the pre-fix behavior is a sole-`Waiting:`-line turn resolving to ALLOW, at any length, in either direction of the length axis; no other turn shape's verdict changes. Pinned by `hooks/tests/test-enforce-turn-shape.py`'s `sw1`/`sw2`/`sw3`/`sw-neg`/`sw4a`/`sw4b`/`sw5`/`sw6`. Status: observed.
+- **RESOLVED, sole-waiting-line fix (was: a turn whose ENTIRE text is one `Waiting: ...` line, with no separate identity line and no body at all, misclassified as a ZERO-WARRANT turn and blockable by `_status_only_flag` - the exact shape §7's forced-yield rule exists to permit).** `_classify_warrants`'s `stoppage` field tested `_WAITING_LINE_RE` against `unfenced_lines` only - the lines AFTER `_segment`'s identity line - never against `identity_line` itself, unlike `decision`/`completion`/`answer`, which all test the combined `identity_line`-plus-body `domain_text`. A turn consisting of nothing but a `Waiting:` line has no body at all: `_segment` absorbs that sole line into `identity_line`, `unfenced_lines` comes back empty, and `stoppage` came back False on precisely the shape it exists to catch, even though §2 warrant 2 states the test as "a `Waiting:` line is present in the turn", not "present after the identity line". **Fixed narrowly, via a shared `_is_sole_waiting_line_turn(identity_line, body)` predicate consumed by both sites that need to recognize this exact shape** - `_classify_warrants`'s `stoppage` warrant now also fires when that predicate holds, and `_execution_prose_flag` skips its identity-line length check entirely when it holds (the carve-out stated in §4 above and in the hook-contract bullet above), matching how `Waiting:` lines after position 1 stay length-UNBOUNDED (the first of several does not, §4). The predicate is scoped to the turn-IS-one-`Waiting:`-line case specifically, not to "the identity line matches `_WAITING_LINE_RE`" in general: a turn whose first line reads like a `Waiting:` line but carries other non-blank content elsewhere - a narrative aside, a `State:`/`Running:`/`Blocked:` slot line, anything - is unaffected by either change and keeps its pre-existing classification and length treatment exactly as before. An empty (or any) fenced code block following the `Waiting:` line also counts as "other content" for this predicate, deliberately - a `Waiting:` line trailed only by an empty fence is not itself a single unbounded `Waiting:` line, and this fix leaves that shape's existing (blocking) behavior unchanged. Real-corpus replayed (isolated per-turn replay, transcript truncated at each turn's own line): every flip from the pre-fix behavior is a sole-`Waiting:`-line turn resolving to ALLOW, at any length, in either direction of the length axis; no other turn shape's verdict changes. Pinned by `hooks/tests/test-enforce-turn-shape.py`'s `sw1`/`sw2`/`sw3`/`sw-neg`/`sw4a`/`sw4b`/`sw5`/`sw6`. Status: observed.
 - **RESOLVED by DS-158 (was: a genuine `stoppage`+`completion` turn whose body ALSO contains a continuing-work veto phrase, e.g. "CI running on #640" inside its own `Waiting:` line, INVERTED to a hard BLOCK when losing the `completion` warrant routed it onto the sole-stoppage branch).** Losing the `completion` warrant still flips `stoppage_sole` True, routing the turn onto `_execution_prose_flag`'s sole-stoppage branch - but that branch now permits well-formed `State:`/`Running:`/`Blocked:` lines too (DS-158's sole-stoppage widening, §4), so this specific inversion no longer blocks. Pinned by `hooks/tests/test-enforce-turn-shape.py`'s `y8a`/`y8b`/`y8c`, re-derived for DS-158 to assert the resolved (QUIET) outcome. The general sole-stoppage/general-branch routing interaction this mechanism relies on still exists for genuinely unrecognized (non-slot, non-`Waiting:`) content - see residual false positive 1 below - only the specific State:/Running:/Blocked: case is fixed. Status: observed.
 - **RESOLVED, markup-blindspot fix (was: four false-positive classes measured against a real 320-turn conductor-transcript corpus, not a hand-built fixture).** A 320-turn corpus was extracted from real `~/.claude/projects` transcripts and replayed against `hooks/enforce-turn-shape.py` at commit `cfd764e4` (DS-159 HEAD): 5 BLOCK, 42 advisory, 273 quiet. All 5 BLOCKs were confirmed false positives - zero were the narrative creep this guard exists to catch - and fell into four classes, all now fixed: (1) a markdown ATX heading (`## /ds-wrap complete`) forming its own low-word-count block on the general branch (`turn_0267`); (2) a markdown table forming its own low-word-count block on the general branch (`turn_0314`); (3) the sole-stoppage branch had NO downgrade path at all - unlike the general branch, ANY unrecognized line after a `Waiting:` line blocked unconditionally, even a genuine multi-sentence explanatory paragraph (`turn_0093`); (4) the identity-line-length check was unconditionally BLOCKING regardless of content, so a genuine multi-sentence answer that happened to land on the first line with no line break blocked outright (`turn_0090`, `turn_0096`). Fixes: (1)/(2) a recognized markdown heading or pipe-delimited table row (data or `---` separator row) AT OR UNDER `STATUS_LINE_MAX_CHARS` now breaks block contiguity and is skipped, the same posture a slot/`Waiting:` line already has; (3) the sole-stoppage branch now uses the same contiguous-block + answer-shaped-prose + whole-turn-aggregate-unit-floor mechanism the general branch already uses (DS-158/DS-159); (4) the identity-line-length finding now downgrades to ADVISORY under the same evidentiary standard - see the `_execution_prose_flag` hook-contract bullet above for all four. **Skeptic Major 1 (post-merge review of the initial fix): the heading/table exemption above ORIGINALLY had no length bound at all, and a single arbitrarily long narrative line prefixed `## ` or wrapped in `| ... |` passed with NO block and NO advisory whatsoever - measured directly, a 1,406-character single line disguised as either shape produced no finding of any kind, reopening exactly the margin DS-156's `STATUS_LINE_MAX_CHARS` bound on the identity line was built to close.** Fixed in the same PR, before merge: a recognized heading/table row over `STATUS_LINE_MAX_CHARS` is no longer exempt structure at all - it is a length violation and BLOCKS immediately, on both branches, exactly the way an over-length slot line already does. **Skeptic Major 2 (same review): the bound this fix originally disclosed - "an unbounded sprawl of heading-/table-formatted content still trips the pre-existing ADVISORY volume check, the same posture an unbounded sprawl of slot lines already has" - was independently wrong on both halves as originally written.** The turn-volume backstop is a LINE-COUNT budget (`BASE_BODY_BUDGET`); it never bounded, and still does not bound, the CONTENT LENGTH of an individual line - that axis is what the Major 1 fix closes directly in the structural check itself, not the volume check. And recognition was never "the same posture" as the slot-line vocabulary: slot lines are a FIXED label set (`State:`/`Running:`/`Blocked:` only) as well as length-bounded, while a heading/table row's own content is free-form - only its LENGTH is bounded, same as a slot line's content is bounded on length but not meaning. The corrected, two-axis bound (length: closed directly at recognition, verified by `mb1-creep1`/`mb2-creep1`) is documented in the `_execution_prose_flag` hook-contract bullet above and in `hooks/enforce-turn-shape.py`'s `_MARKDOWN_HEADING_RE`/`_TABLE_ROW_RE` docstring - do not restate the single-axis "same posture as slot lines" claim elsewhere; it does not hold. The second axis (sprawl-of-many-short-lines) was closed at the time by the pre-existing volume check, verified then by `mb1-creep2`/`mb2-creep2`; DS-171 retired that volume check and deleted those two fixtures along with it (see the Volume check bullet above), so today only the length axis has a live hook-level bound - the sprawl axis is unbounded by any hook-level check, same as every other line-count concern the retired volume check used to cover. Re-running the same 320-turn corpus after the Major 1/2 fix: still 0 BLOCK, 47 advisory, 273 quiet - the length bound did not newly block any real turn in this corpus. All 5 pinned anti-laundering fixtures (`ds158-f`, `ds159-c`, `ds159-c2`, `ds156-e`, `s5c-b`) still block, unchanged. A curated 10-turn subset of the corpus (the 5 originally-BLOCKing turns plus 5 QUIET/ADVISORY controls, audited turn-by-turn for credential-shaped strings AND for descriptions of unfixed vulnerabilities, internal hostnames, and private-project ticket detail before inclusion) is committed at `hooks/tests/fixtures/turn-shape-real-corpus-sample.json` and replayed by `hooks/tests/test-enforce-turn-shape.py`'s `real-corpus *` block, plus dedicated `mb1-len`/`mb2-len`/`mb2-len-sole` fixtures pinning the long-heading/long-table-row length-violation verdict directly - the full 320-turn corpus was not committed (a blanket scan for credential-shaped strings returned too many incidental hits, mostly the word "token" meaning LLM tokens, for a full manual audit of all 320 to be in scope for this fix). Status: observed.
 - **Operator-decisions item-sprawl check (DS-151).** A second, independent mechanical check: item COUNT under `## Operator decisions` stays completely unbounded, per `content/sections/02-delegation.md`'s ban on a numeric item cap - but each individual item's LINE COUNT is bounded at `ITEM_FREE_LINES` (3) lines (aliased `MAX_LINES_PER_DECISION_ITEM`), matching the mandated "recommended action, one line of why, and the reversal offer" shape quoted above. An item (a numbered or bulleted top-level line, with any continuation lines - fenced or not - folded into it) that sprawls past 3 lines is flagged by name. This is a different axis than the banned item-count cap - ten one-line items pass; one forty-line item does not.
@@ -3416,7 +3429,7 @@ The body below the blank line is uncapped; put detail there. Trailer lines (Clos
 
 ### Assembled PR bodies
 
-The conductor assembles the final PR body. The **Summary** section is ≤ 5 single-line bullets. QA Evidence, the North Star alignment section, the tracker reference block, and the Test plan checkboxes are separate fixed-form sections, excluded from the Summary budget. The whole body is uncapped - the answer-relevance rule applies over any line arithmetic. The conductor seeds the Summary from the engineer's `pr_description_body` (2000-character cap at `content/agents/engineer.md:169`, unchanged). The general principle these per-surface rules instantiate is `content/rules/conventions.md` §Writing Style (length discipline).
+The conductor assembles the final PR body. The **Summary** section is ≤ 5 single-line bullets. After it, `## Limits we accept` lists gaps nobody will act on, accepted debt and deferred Minors included, and `## Someone must do this` lists work left for a person, naming who and what. An item goes in one of them, never both and never a mixed list; omit a section with no items. Those two, QA Evidence, the North Star alignment section, the tracker reference block, and the Test plan checkboxes are separate sections, excluded from the Summary budget. The whole body is uncapped - the answer-relevance rule applies over any line arithmetic. The conductor seeds the Summary from the engineer's `pr_description_body` (2000-character cap at `content/agents/engineer.md:169`, unchanged). The general principle these per-surface rules instantiate is `content/rules/conventions.md` §Writing Style (length discipline).
 
 This rule layers conciseness expectations on top of the structural templates in `content/commands/ds-implement-ticket.md` (PR body, tracker comment, ticket description). The templates still apply; this rule governs the substance that fills them.
 
@@ -4358,7 +4371,7 @@ For `learnings-agent` session-tracking semantics, see `content/references/conduc
 
 **Worktree isolation is MANDATORY.** Every concurrent `engineer`, `qa-engineer`, and `release-orchestrator` spawn MUST set `isolation: "worktree"` on the Agent tool call. The main worktree is reserved for the conductor's branch and its untracked scaffolding (`.agentic/`, loop-state files - NOT in-flight planning artifacts, which are committed and pushed per `content/references/planning-artifacts.md` §Gate semantics as soon as they are authored, subject to the per-repo gitignore eligibility gate). A subagent that runs in the main worktree can stage and commit conductor-side untracked files into its own commit, polluting the PR with files the operator never intended to ship. This is a class of failure that does not surface as a test break - it surfaces as a reviewer asking "why is `.agentic/loop-state.json` in this PR?" days later, and as cross-engineer commit contamination when two parallel spawns share a working tree. Isolation is the primary mechanism that prevents both.
 
-There is no in-place exception. The Trivial-path solo `engineer` spawn is also `isolation: "worktree"`: the conductor never edits the shippable tree directly, so even a single-engineer Trivial change runs in an isolated worktree. The lightweight Trivial posture (no Skeptic, no brief) is preserved; only the execution location moves off the primary checkout.
+These roles have no in-place exception: a Trivial-path solo `engineer` is isolated too, still with no Skeptic and no brief. Document work uses none of them (`content/rules/conventions.md` §Git Workflow).
 
 Pre-spawn stash fallback: see `content/references/worktree-lifecycle.md` §Pre-spawn stash fallback.
 
@@ -4406,7 +4419,7 @@ Detail for the "Operator decisions go last in the turn" kernel rule (`content/se
 
 **Why the literal heading.** `## Operator decisions` is required verbatim, not `## Decisions` - the latter is a common heading in project instruction files and would collide with anything that later matches on that string.
 
-**Item content.** Keep each item to the recommended action, one line of why, and the reversal offer.
+**Item content.** Keep each item to the recommended action, one line of why, one concrete example of what the choice changes, and the reversal offer.
 
 **Warrant - what earns an item its place.** The kernel rule states the admission test (a stop condition, criteria 1-6) and the four exclusions; this is the worked reading of them.
 
@@ -4438,7 +4451,7 @@ This section holds the mechanical hook detail behind the "Named agents" rule in 
 
 **Singularity hook.** On Claude Code this is enforced by a `PreToolUse` hook (`hooks/enforce-orchestrator-singularity.py`, wired by `.claude/install.sh`) that denies any `Agent` spawn issued from a subagent context (detected via the `agent_id` field); set `AE_SINGULARITY_GUARD_DISABLE=1` to disable. Other adapters rely on the prose rule.
 
-**Tier-3 escalation hook.** The Mandatory Tier-3 review escalation rule (Risk Classification) is mechanically backstopped on Claude Code by a `PreToolUse` hook (`hooks/enforce-tier.py`, wired by `.claude/install.sh`) that denies an explicit sub-Tier-3 `model` param on a `security-auditor` spawn (always) or a `skeptic` spawn whose brief matches a Tier-3 escalation signal - the accept set is `opus` or `fable` (DS-226), both satisfying Tier 3 or above; escalate-only and fail-open, it never blocks the omit-the-param role-default path and does not catch the novel-architecture signal (not keyword-detectable - the conductor and frontmatter default remain the controls there). The hook also backstops the Plan+ADR-tier authoring floor (architect / adr-generator / product-discovery, per risk-config-and-tiers.md): it denies an explicit sub-Tier-3 `model` param on those spawns when the brief matches an authoring escalation signal. Set `AE_TIER_GUARD_DISABLE=1` to disable. Other adapters rely on the prose rule.
+**Tier-3 escalation hook.** The Mandatory Tier-3 review escalation rule (Risk Classification) is mechanically backstopped on Claude Code by a `PreToolUse` hook (`hooks/enforce-tier.py`, wired by `.claude/install.sh`) that denies an explicit sub-Tier-3 `model` param on a `security-auditor` spawn (always) or a `skeptic` spawn whose brief matches a Tier-3 escalation signal; escalate-only and fail-open, it never blocks the omit-the-param role-default path and does not catch the novel-architecture signal (not keyword-detectable - the conductor and frontmatter default remain the controls there). The hook also backstops the Plan+ADR-tier authoring floor (architect / adr-generator / product-discovery, per risk-config-and-tiers.md): it denies an explicit sub-Tier-3 `model` param on those spawns when the brief matches an authoring escalation signal. Set `AE_TIER_GUARD_DISABLE=1` to disable. Other adapters rely on the prose rule.
 
 **Planning-artifact hook.** The Brief/Plan authoring gate is backed by an advisory PreToolUse(Write/Edit) hook (`hooks/enforce-planning-artifact-spawn.py`) that warns when a `docs/planning/**` artifact is written without a recent architect spawn on record; warn-only, never blocks; set `AE_PLANNING_GUARD_DISABLE=1` to silence.
 
@@ -4701,7 +4714,7 @@ This document captures the design intent of the DinoStack system. It is written 
 - The spawn threshold is intentionally low. Anything requiring more than 2–3 tool calls gets delegated. "Looks simple" is not a reason to handle something inline.
 - The main agent never implements code, investigates multi-file codebases, or runs multi-step operations inline — these always go to Workers.
 - When multiple independent tasks exist, they are spawned in parallel. Sequential spawning of independent tasks multiplies elapsed time without benefit.
-- The main agent stays available and gives the user a status update immediately after spawning background tasks. Background work and foreground conversation are independent.
+- The main agent stays available after spawning background tasks. Background work and foreground conversation are independent.
 
 **An evaluator should ask:** Does the main agent ever block, wait, or do substantial work inline? Is the spawn threshold being respected? Are independent tasks actually running in parallel?
 
@@ -4921,6 +4934,380 @@ Analogous to the regression-test-obligation "what counts" bar: the update must m
 
 ---
 
+### ds-update-procedure
+
+<!--
+Purpose: The /ds-update procedure: install detection, guided questions, git
+         preview, confirmation, update or fresh clone, health check, and
+         config write. Kept out of the command file because Claude Code
+         re-attaches the text of every invoked command after a compaction.
+
+Public API: Read in full when content/commands/ds-update.md says so.
+
+Upstream deps: bin/ds-update, bin/ds-doctor, bin/ds-identity, each adapter's
+               install.sh, ~/.agentic/agentic-engineering-config.json.
+
+Downstream consumers: content/commands/ds-update.md;
+                      bin/tests/test_update_shared_constants.sh, which extracts
+                      the DISPLAY_NAMES block and runs the fallback script.
+
+Failure modes: Prose reference; does not auto-execute.
+
+Performance: N/A - read once per run, and again after a compaction.
+-->
+
+# /ds-update procedure
+
+**Distinct from `/ds-update-agentic-engineering`** (shared prefix, opposite direction): `/ds-update` pulls the methodology *down* from upstream and reinstalls; `/ds-update-agentic-engineering` pushes methodology *edits up* to upstream.
+
+**Distinct from related commands:**
+- `/ds-init-project` - scaffolds a project's `AGENTS.md` hierarchy; this command installs or updates the dinostack tool itself.
+- `update.sh` (shell TUI) - the non-agent interactive updater; this command provides the same capability through a guided agent flow.
+
+## Step 0 - Detect install state and route
+
+Resolve `AE_REPO_DIR` and decide which flow to run.
+
+```bash
+AE_REPO_DIR=""
+AE_CONFIG="$HOME/.agentic/agentic-engineering-config.json"
+if [[ -f "$AE_CONFIG" ]]; then
+  AE_REPO_DIR="$(python3 -c "
+import json, sys
+try:
+    with open(sys.argv[1]) as f:
+        print(json.load(f).get('repo_dir', ''))
+except Exception:
+    print('')
+" "$AE_CONFIG" 2>/dev/null)"
+fi
+```
+
+**Routing logic (first match wins):**
+
+1. If `AE_REPO_DIR` is non-empty AND `git -C "$AE_REPO_DIR" rev-parse --git-dir >/dev/null 2>&1` succeeds -> **UPDATE-FLOW** against `AE_REPO_DIR`.
+2. Else, check the conventional fallback `$HOME/DinoStack`: if `git -C "$HOME/DinoStack" rev-parse --git-dir >/dev/null 2>&1` succeeds, treat it as **UPDATE-FLOW** against `$HOME/DinoStack` (the config entry may be stale or missing).
+3. Else -> **FRESH-CLONE-FLOW**.
+
+Report the detected route to the user before proceeding: "Detected existing install at `<path>` - running update flow." or "No existing install found - running fresh install."
+
+## Step 1 - Guided questions (both flows)
+
+Ask only what is needed. Lead with what is already known from config. For each question, show the current saved value and let the user press Enter to accept it.
+
+**Load existing config** from `~/.agentic/agentic-engineering-config.json` to pre-fill defaults:
+
+```python3
+import json, os
+cfg_path = os.path.expanduser("~/.agentic/agentic-engineering-config.json")
+config = {}
+if os.path.exists(cfg_path):
+    try:
+        with open(cfg_path) as f:
+            config = json.load(f)
+    except Exception:
+        config = {}
+saved_adapters = config.get("adapters", {})
+```
+
+### 1a - Adapters
+
+Discover available adapters by scanning the resolved repo directory (UPDATE-FLOW) or `$HOME/DinoStack` placeholder note for FRESH-CLONE-FLOW (adapters are discovered after clone; proceed with saved adapter config as the default selection and re-confirm after clone lands).
+
+Adapter discovery logic (mirrors `update.js` exactly - use for UPDATE-FLOW; apply same logic post-clone for FRESH-CLONE-FLOW):
+
+- Scan for dot-directories containing `install.sh`, skipping: `.`, `..`, `.git`, `.github`, `.vscode`, `.idea`, `.cache`, `.venv`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`
+- `.claude` is always included (locked; cannot be deselected)
+- Sort case-insensitively
+
+Display names use the same `DISPLAY_NAMES` map as `update.js`:
+
+```
+{ claude: "Claude", codex: "Codex", cursor: "Cursor", gemini: "Gemini",
+  openclaw: "OpenClaw", opencode: "OpenCode", kimi: "Kimi", omp: "Pi" }
+```
+
+For adapter names not in the map, apply the generic capitalizer: strip the leading `.`, then capitalize the first character and lowercase the rest (e.g. `.hermes` -> `Hermes`, `.pi` -> `Pi`).
+
+If two adapters resolve to the same display name (e.g. both `.omp` and `.pi` would show as `Pi`), disambiguate by appending the raw directory name in parentheses: `Pi (.omp)` / `Pi (.pi)`.
+
+Default each adapter to its saved state in `config.adapters[<adapter>]` (true/false). If no saved state, default to unselected (except `.claude` which is always selected).
+
+Show the adapter list with checkboxes and current defaults. Let the user confirm or change the selection.
+
+### 1b - Activation mode and risk profile
+
+Ask for activation mode (`opt-in` / `opt-out`, default from saved config or `opt-out`) and risk profile (`relaxed` / `default` / `strict`, default from saved config or `default`). Show the current values if known.
+
+### 1c - Developer identity
+
+Run `ds-identity show --scope effective` to check the current identity state:
+
+- **Confirmed identity found:** "Identity: `<handle>` (confirmed). Keep or change? [Enter = keep]"
+- **Provisional identity found:** "Identity: `<handle>` (provisional - not yet confirmed). Options: (c)onfirm as-is, (e)dit handle, (s)kip. [c]"
+- **No identity found:** "No developer identity set. Options: (a)uto-detect from GitHub, (m)anual entry, (s)kip."
+  - Auto-detect: run `gh api user --jq .login` (suppress if `gh` is not on PATH); show the detected handle and confirm.
+  - Manual: prompt for handle string.
+  - Skip: proceed without identity.
+
+Resolve to either a handle (pass `--identity=<handle>` to install.sh in Step 4) or skip (pass `--no-identity`).
+
+## Step 2 - Git preview (UPDATE-FLOW only, informational)
+
+Skip this step for FRESH-CLONE-FLOW.
+
+This step is read-only: it only gathers what Step 3's confirmation display needs to show. **Enforcement of the branch/dirty-tree/divergence safety checks happens inside `ds-update` at Step 4**, not here - `ds-update` already implements the branch check, the dirty-tree check, and fails closed on a non-fast-forward (diverged) pull. Reimplementing that enforcement in prose here would be exactly the drift this command collapsed (see PR history: four independent copies of "get the latest methodology" had already diverged before this section was rewritten to delegate).
+
+**2a - Fetch:**
+```bash
+git -C "$AE_REPO_DIR" fetch origin
+```
+If fetch fails, stop and report the error. Network issues are surfaced verbatim.
+
+**2b - Preview info (for the Step 3 display only):**
+```bash
+CURRENT_BRANCH="$(git -C "$AE_REPO_DIR" rev-parse --abbrev-ref HEAD)"
+COUNTS="$(git -C "$AE_REPO_DIR" rev-list --left-right --count HEAD...origin/main)"
+LOCAL_AHEAD="$(echo "$COUNTS" | awk -v idx=1 '{print $(idx)}')"
+REMOTE_AHEAD="$(echo "$COUNTS" | awk -v idx=2 '{print $(idx)}')"
+DIRTY="$(git -C "$AE_REPO_DIR" status --porcelain)"
+```
+Use these only to populate the Step 3 "Plan:" display (branch name, "clean"/"has local changes", "origin/main is N commit(s) ahead", and a note when both are ahead - "local and origin have diverged; the update will fail at Step 4 until resolved"). None of these conditions block Step 3 from being shown; `ds-update` is the actual gate.
+
+## Step 3 - Confirm plan
+
+Before executing any side effects, show the user exactly what will run. Example:
+
+```
+Plan:
+  Flow: UPDATE (repo: /Users/you/dinostack)
+  Branch: main (clean, origin/main is N commit(s) ahead)
+
+  Commands to run:
+    git -C /Users/you/DinoStack pull --ff-only origin main
+    bash /Users/you/DinoStack/.claude/install.sh --mode=opt-out --profile=default --identity=yourhandle
+    bash /Users/you/DinoStack/.codex/install.sh --mode=opt-out --profile=default --identity=yourhandle
+
+  Adapters: Claude (locked), Codex
+  Mode: opt-out | Profile: default | Identity: yourhandle
+
+Proceed? [Y/n]
+```
+
+If the user enters `n` or `no`, cancel with no changes made. Any other input (including Enter) confirms and proceeds.
+
+This explicit confirmation is what authorizes the side-effecting Step 4 as a conductor-direct action.
+
+## Step 4 - Execute
+
+### UPDATE-FLOW
+
+Delegate the mechanical steps - branch/dirty-tree/divergence enforcement, the pull, the hooks-change note, and the adapter loop - to `ds-update` in a single call rather than reimplementing them here. This is what actually collapses the drift: before this rewrite, this section duplicated `bin/ds-update`'s branch check, dirty-tree check, pull, and per-adapter install loop line-for-line in prose, and the two copies had already started to diverge.
+
+**4a - Detect `--identity` flag support** (before delegating, so the flag is only passed when the pulled install.sh - as of the START of this step - is known to support it; `ds-update` re-checks this per-adapter internally as it runs each install.sh after its own pull):
+```bash
+INSTALL_SH="$AE_REPO_DIR/.claude/install.sh"
+if grep -q -- '--identity' "$INSTALL_SH" 2>/dev/null; then
+  IDENTITY_SUPPORTED=1
+else
+  IDENTITY_SUPPORTED=0
+fi
+```
+If `IDENTITY_SUPPORTED=0`, skip identity flags and note: "This install.sh version does not support `--identity`. Re-run after a future update to configure identity."
+
+**4b - Delegate to `ds-update`:**
+
+```bash
+# ADAPTERS_CSV: comma-joined SELECTED_ADAPTERS from Step 1a.
+# Only pass --identity/--no-identity when IDENTITY_SUPPORTED=1 (from 4a).
+ds-update --mode=<mode> --profile=<profile> [--identity=<handle>|--no-identity] --adapters=<ADAPTERS_CSV> --no-doctor
+UPDATE_STATUS=$?
+```
+
+`--no-doctor` is passed deliberately: this command's own Step 5 runs a diagnostic-only `ds-doctor` (no `--fix`) so findings are reported, not silently auto-applied - `ds-update`'s built-in doctor step defaults to `--fix`, which would change that contract if left enabled here.
+
+On non-zero `UPDATE_STATUS`: stop and show `ds-update`'s stdout/stderr verbatim. `ds-update` already produces actionable messages for every case this section used to check by hand: non-main branch, dirty tree (lists the dirty files), a failed or diverged (non-fast-forward) pull, and a failed adapter install (fail-soft - every selected adapter is attempted, and the names and exit codes of all that failed are listed together at the end). It also prints the hooks-change note to stderr internally when the pull touched `hooks/`, using the same wording this section used to duplicate - that note surfaces automatically as part of the verbatim output, nothing further to do here.
+
+If `ds-update` is not found on PATH (e.g. this is the very first `/ds-update` run in a fresh shell before `~/.local/bin` was picked up), fall back to running the branch/dirty-tree checks, the pull, and the per-adapter install loop directly. This fallback has no other gate - `ds-update`'s own branch and dirty-tree checks are unreachable when it isn't found - so both hard blocks below are mandatory here, not optional preview info as in Step 2b:
+
+```bash
+CURRENT_BRANCH="$(git -C "$AE_REPO_DIR" rev-parse --abbrev-ref HEAD)"
+if [[ "$CURRENT_BRANCH" != "main" ]]; then
+  echo "error: must be on 'main' to update (currently on '$CURRENT_BRANCH'). Run: git -C $AE_REPO_DIR checkout main"
+  exit 1
+fi
+
+DIRTY="$(git -C "$AE_REPO_DIR" status --porcelain)"
+if [[ -n "$DIRTY" ]]; then
+  echo "error: working tree has uncommitted changes; commit or stash first:"
+  echo "$DIRTY"
+  exit 1
+fi
+
+git -C "$AE_REPO_DIR" pull --ff-only origin main
+FAILED_ADAPTERS=()
+# Run each selected adapter's install.sh (fail-soft: every adapter is
+# attempted even after an earlier one fails, and all failures are reported
+# together below). Deliberately asymmetric with the FRESH-CLONE-FLOW loop
+# below, which is fail-fast: a partially-installed brand-new clone is worse
+# than a partially-refreshed existing install, so a fresh clone stops on the
+# first failure instead of leaving some adapters wired and others not.
+for adapter in "${SELECTED_ADAPTERS[@]}"; do
+  bash "$AE_REPO_DIR/${adapter}/install.sh" --mode=<mode> --profile=<profile> [--identity=<handle>|--no-identity]
+  ADAPTER_STATUS=$?
+  if [[ "$ADAPTER_STATUS" -ne 0 ]]; then
+    FAILED_ADAPTERS+=("${adapter}/install.sh (exit ${ADAPTER_STATUS})")
+  fi
+done
+if [[ "${#FAILED_ADAPTERS[@]}" -gt 0 ]]; then
+  echo "error: the following adapters failed to install:"
+  for f in "${FAILED_ADAPTERS[@]}"; do
+    echo "  $f"
+  done
+  exit 1
+fi
+```
+A non-main branch or a dirty tree can silently fast-forward the branch into a broken state (the same reason `ds-update` enforces both internally) - never skip these two checks on the fallback path.
+
+Note "ds-update not found on PATH; ran the fallback sequence directly. Open a new shell so `ds-update` is available next time."
+
+### FRESH-CLONE-FLOW
+
+**4a - Determine destination:**
+```bash
+DEST="${AE_DEST_DIR:-$HOME/DinoStack}"
+```
+If `AE_DEST_DIR` is set in the environment, use it. Otherwise default to `$HOME/DinoStack`.
+
+**4b - Clone (HTTPS with SSH fallback, same as bootstrap.sh):**
+
+Do NOT use anonymous `curl | bash` of bootstrap.sh (fails for private repos) and do NOT use a bare `git clone` without an existing-dir check.
+
+1. If `$DEST` already exists and is not a git repo: stop with "Directory `<DEST>` exists but is not a git repository. Move or remove it, or set `AE_DEST_DIR` to a different path."
+2. If `$DEST` already exists and is a valid git repo: treat as UPDATE-FLOW against that path instead (re-route; inform the user).
+3. Otherwise clone:
+   ```bash
+   HTTPS_URL="https://github.com/Space-Dinosaurs/DinoStack.git"
+   SSH_URL="git@github.com:Space-Dinosaurs/DinoStack.git"
+   if ! git clone "$HTTPS_URL" "$DEST"; then
+     echo "HTTPS clone failed (repo may be private); trying SSH..."
+     if ! git clone "$SSH_URL" "$DEST"; then
+       echo "Both HTTPS and SSH clone failed. If the repo is private, ensure SSH access is configured."
+       exit 1
+     fi
+   fi
+   ```
+   If the user provided a custom URL before this step, substitute it for `HTTPS_URL` (no SSH fallback for custom URLs unless user specifies one).
+
+**4c - Run adapters (same loop as UPDATE-FLOW):**
+
+After the clone lands, run the same per-adapter install loop used by UPDATE-FLOW's `ds-update`-not-found fallback (Step 4). Do NOT use bootstrap.sh as the sole adapter installer - bootstrap.sh only wires `.claude`, so users who selected Codex/Cursor/etc. in Step 1a would never have those adapters installed. Do NOT delegate this loop to `ds-update` either: it errors out when `repo_dir` does not yet exist rather than cloning, and even after the clone lands it would misfire - `ds-update`'s rebuild-skip logic treats `old_head == new_head` (true immediately after a fresh clone, before any pull) as "nothing changed, skip the adapter loop", which would silently skip every adapter on a brand-new install.
+
+bootstrap.sh may be invoked for global PATH wiring / config-dir setup if needed, but adapter installation must use the loop below:
+
+```bash
+# Detect --identity flag support from the freshly cloned install.sh
+INSTALL_SH="$DEST/.claude/install.sh"
+if grep -q -- '--identity' "$INSTALL_SH" 2>/dev/null; then
+  IDENTITY_SUPPORTED=1
+else
+  IDENTITY_SUPPORTED=0
+fi
+
+# Run each selected adapter's install.sh (fail-fast)
+for adapter in "${SELECTED_ADAPTERS[@]}"; do
+  bash "$DEST/${adapter}/install.sh" --mode=<mode> --profile=<profile> [--identity=<handle>|--no-identity]
+  ADAPTER_STATUS=$?
+  if [[ "$ADAPTER_STATUS" -ne 0 ]]; then
+    echo "error: adapter '$adapter' install failed with exit code $ADAPTER_STATUS"
+    exit 1
+  fi
+done
+```
+
+On non-zero exit from any adapter: stop immediately, report which adapter failed and its exit code. Do not run remaining adapters. Surface error messages verbatim.
+
+## Step 5 - Install health check
+
+After adapters are installed, run a read-only health check to surface any configuration or wiring issues:
+
+```bash
+ds-doctor
+```
+
+`ds-doctor` is invoked without `--fix` here - this is a diagnostic-only pass; it makes no changes. If the command is not on PATH (e.g. a fresh install before PATH is reloaded), skip this step silently and note "Health check skipped - `ds-doctor` not found on PATH; open a new shell and run `ds-doctor` manually."
+
+Parse the exit code and output:
+
+- **Exit 0 (no findings):** print `Health: OK`
+- **Non-zero exit or any finding lines in output:** print `Health: N issue(s) - run ds-doctor --fix to converge` (where N is the count of finding lines, or "1+" if the count cannot be parsed).
+
+Print the full `ds-doctor` output below the summary line so the user can see what was found.
+
+## Step 6 - Persist config and report
+
+**6a - Merged config write:**
+
+Read the existing config, update only the keys this command owns (`repo_dir` for fresh install, `adapters`, `updatedAt`), and write back atomically (tmp + rename). Preserve ALL other keys including any the user or other tools may have written.
+
+```python3
+import json, os, sys, datetime, tempfile
+
+# Context vars resolved during Step 4 routing (conductor-set pseudocode, not runtime literals):
+#   fresh_install: bool  - True when FRESH-CLONE-FLOW was taken; False for UPDATE-FLOW
+#   dest: str            - DEST from FRESH-CLONE-FLOW (AE_REPO_DIR for UPDATE-FLOW)
+#   selected_adapters: list[str] - adapter directory names selected in Step 1a
+
+cfg_path = os.path.expanduser("~/.agentic/agentic-engineering-config.json")
+os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
+
+# Read existing config (preserves unknown keys)
+data = {}
+if os.path.exists(cfg_path):
+    try:
+        with open(cfg_path) as f:
+            data = json.load(f)
+    except Exception:
+        data = {}
+
+# Update only the keys this command owns
+if fresh_install:
+    data["repo_dir"] = dest  # DEST from FRESH-CLONE-FLOW
+# Always update adapters and timestamp
+data["adapters"] = {adapter: True for adapter in selected_adapters}
+data["updatedAt"] = datetime.datetime.utcnow().isoformat() + "Z"
+
+# Atomic write (tmp + rename)
+dir_ = os.path.dirname(cfg_path)
+with tempfile.NamedTemporaryFile("w", dir=dir_, delete=False, suffix=".tmp") as tf:
+    json.dump(data, tf, indent=2)
+    tf.write("\n")
+    tmp_path = tf.name
+os.replace(tmp_path, cfg_path)
+```
+
+If the config write fails, warn the user (non-fatal) and continue.
+
+**6b - Summary report:**
+
+```
+Done.
+
+  Flow: UPDATE | FRESH INSTALL
+  Repo: /path/to/DinoStack
+  Commits pulled: N  (or "already up to date" / "fresh install")
+  Adapters installed: Claude, Codex
+  Mode: opt-out | Profile: default | Identity: yourhandle (confirmed)
+  Health: OK  (or "N issue(s) - run ds-doctor --fix to converge")
+
+Next steps:
+  - Run /ds-status to verify the install is active in this project.
+  - Run ds-identity show --scope effective to confirm your developer identity.
+  - Open a new shell if adapters added shell integrations.
+```
+
+---
+
 ### engineer-unverified-input-exception
 
 # Engineer unverified-input exception
@@ -5023,7 +5410,7 @@ Performance: Standard.
   - **Skeptic-specific calibration fields** (when `agent == "skeptic"`): `data` additionally carries `findings_count` (`{critical, major, minor}`), `diff_lines` (integer; lines reviewed), `signed_off` (boolean), `iteration` (integer; loop iteration when sign-off occurred), and `meta_review` (always `null` at emission time; populated retroactively only via the separate `meta_review_complete` event below). The conductor constructs the merged `data` object inline before calling `bin/ds-emit`; meta-Skeptic and the original Skeptic do NOT write to `.agentic/`. See `content/references/skeptic-protocol.md` Section 14 for the calibration mechanism specification.
   - **Hook-emitted variant (DS-160)**: both `spawn_start` and `spawn_complete` now also have a deterministic, hook-emitted variant (`data.source:"hook"`), independent of the conductor-emitted schema above; the two variants may coexist for the same spawn on disk, but consumers do NOT sum them additively - `hooks/stop-context.js` `scanSessionAggregate()` and `bin/ds-cost`'s `_aggregate_by_agent()` both apply a double-count guard: when a session has at least one conductor-emitted (non-hook) `spawn_complete`, ALL hook-emitted telemetry for that session (both `spawn_start` and `spawn_complete`) is excluded from the count entirely, since the conductor-emitted record is treated as authoritative for that spawn. `scanSessionAggregate()` makes one exception: a session with any telemetry v2 hook `spawn_start` or `spawn_complete` (see Telemetry v2 below) is counted from hook rows only and its conductor rows are ignored, so a conductor row cannot zero out hook-resolved tokens and nothing is counted twice; `_aggregate_by_agent()` has no such exception. In a session with NO conductor-emitted `spawn_complete` (a pure ad-hoc session), a hook-emitted `spawn_start` is the sole authoritative "this spawn happened" signal and is deduped by `data.spawn_id` so each real spawn contributes exactly once, including a spawn whose `SubagentStop` never fires. A hook-emitted `spawn_complete` NEVER creates a spawn count of its own (round-2 fix: an earlier version counted an unresolvable `spawn_complete` as its own spawn, which double-counted whenever its matching `spawn_start` was still visible to the consumer) - it only ENRICHES an already-counted spawn's `wall_seconds` when its `data.paired_spawn_id` resolves to a `spawn_start` already seen in that session; an unpaired or unresolvable `spawn_complete` contributes nothing to the aggregate and is available only as raw forensic data directly in `events.jsonl`. `hooks/pre-tool-use-spawn-emit.js` (`PreToolUse(Task/Agent)`) emits hook-sourced `spawn_start` on every subagent spawn with `data.spawn_id` (a fresh `crypto.randomUUID()`, always present - the correlation key for pairing), `data.tool_use_id` (best-effort, from the PreToolUse payload's top-level `tool_use_id` field), and `data.parent_agent_id` (best-effort, from the payload's top-level `agent_id` field; present only for a nested spawn issued from inside a running subagent, else `null`), and `data.tokens_note: "unavailable (harness)"` unconditionally (tokens genuinely do not exist yet at spawn-LAUNCH time - unlike `spawn_complete`'s tokens_note, this is not a resolvable-but-failed state, it is a harness-ceiling fact that never resolves). `data.agentic_root_drift_levels` (int, hook-emitted `spawn_start` only) is how many directory levels `hooks/pre-tool-use-spawn-emit.js` had to walk up from the payload's `cwd` to find the `.agentic/` write location (`hooks/lib/repo-root.js`'s `resolveAgenticCwdWithDiagnostics`); `data.agentic_root_found_git` (boolean) is `false` when no `.git` ancestor was found at all, in which case the write fell back to the (realpath'd) payload `cwd` unchanged rather than a resolved repo root - a fallback that must be distinguishable from a successful resolution, which is the entire reason these two diagnostic fields exist (DS-171: months of silent phantom `.agentic/` trees at drifted cwd locations went unnoticed precisely because no telemetry field ever recorded whether resolution actually succeeded). `hooks/subagent-stop-spawn-emit.js` (`SubagentStop`) emits hook-sourced `spawn_complete` deterministically when a subagent actually finishes (unlike `PostToolUse(Task/Agent)`, which fires at spawn launch, not completion) with `data.paired_spawn_id` (the matched `spawn_start`'s `data.spawn_id`, or `null` if unmatched - pairing requires a same-session exact `data.tool_use_id` match first, falling back to same-session FIFO oldest-unmatched-spawn_start; it never pairs across sessions or when `session_id` is absent on either side) and a real `data.wall_seconds` (`null` if unmatched, OR if a match was found but the implied duration exceeds a 24h sanity ceiling - see `data.suspect` below); the event is always emitted even when pairing fails. `data.suspect` (boolean, hook-emitted `spawn_complete` only) is `true` when a pairing was found but produced an implausible (>86400s) duration - almost certainly a stale/mismatched pair rather than a genuine 24h+ subagent run; `data.wall_seconds` is `null` (never a fabricated ceiling value) whenever `data.suspect` is `true`, and consumers naturally contribute 0 wall-time for it (`Number(null)||0`) while still counting the spawn via its paired `spawn_start`. Both hook-emitted events carry `data.session_uuid`. `hooks/subagent-stop-spawn-emit.js` also resolves `data.tokens` (`{input, output, cache_creation, cache_read}`, summed from the subagent's own transcript JSONL under the active harness config dir - see `hooks/lib/config-dir.js` - via `bin/ds-parse-subagent-usage`'s sibling resolution logic) when at least one assistant record contributes a usable numeric usage field to that transcript; `data.tokens` is ABSENT (never zero-filled) and `data.tokens_note` explains why when it is not: `"unavailable (transcript not found)"` (the transcript file itself could not be located), `"unavailable (transcript unreadable)"` (round-2 fix: the file WAS located but yielded zero assistant records contributing a usable field - an empty file, a wholly malformed/non-JSONL file, and a genuinely turn-less transcript are all reported identically here rather than as a fabricated real-zero measurement; round-3 fix: "usable field" now means a real, non-negative NUMBER, not merely a present `usage` object - a transcript whose assistant records all carry `usage: {}`, or only non-numeric usage values, is reported the same way, and a negative usage value is never summed), or `"skipped (transcript too large)"` (the transcript is at or above 256 MiB - 20 MiB before telemetry v2 - and is never partial-summed). A transcript mixing valid and malformed/truncated lines is summed from the valid lines only, with NO disclosure that some lines were dropped (documented, accepted blemish - see `hooks/subagent-stop-spawn-emit.js`'s header comment). `tokens` and `tokens_note` are mutually exclusive on a given event, with one exception: the hook re-reads the transcript for up to 1000 ms until the run's final assistant record (stop_reason `end_turn`/`stop_sequence`/`max_tokens`/`refusal`) is on disk, and a transcript still without it at that bound emits its partial `tokens` alongside `tokens_note: "partial (final assistant record not on disk after 1000 ms)"`. The conductor-emitted `spawn_complete` schema (`tier`/`agent_id`/`model`/`tokens`/`status`/calibration fields) above is unchanged by this addition.
   - **Hook-emitted calibration fields (DS-178 unit A).** `data.agent_source` (string, hook-emitted `spawn_complete` only, always present) records the PROVENANCE OF THE `agent` LABEL - `"sidecar"` (the harness-written `.meta.json` sidecar's `agentType` resolved it), `"paired_start"` (the sidecar carried no `agentType`, so the label fell through to the matched `spawn_start`'s own `agent`), or `"unknown"` (neither resolved). This is the label's provenance, NOT which tier paired the spawn - a sidecar can pair the spawn via its `toolUseId` while the LABEL still falls through to `paired_start`, and vice versa; `agent_source` always agrees with where `agent` actually came from. `data.tool_use_id` on a hook-emitted `spawn_complete` (distinct from the payload-sourced field of the same name on a hook-emitted `spawn_start`, described earlier in this bullet) is now sourced from the SIDECAR's own `toolUseId` field first, falling back to the SubagentStop payload's own (measured unreliable) `tool_use_id` only when no sidecar resolves - not the payload field directly, as an earlier version of this hook used. `data.agent_note` (string, optional) is emitted only when the transcript's own `attributionAgent` field (present on every record type in a live transcript) DISAGREES with the resolved `agent` - a cross-check the hook computes but does not otherwise act on; absent when they agree or when either side is unavailable. `data.model`/`data.model_note` (mutually exclusive) resolve a Skeptic-or-any-agent's model: sidecar `model` field first (present on ~6-8% of real sidecars), falling back to the transcript's own `message.model`; absent-with-note on any resolution failure, using the same notes as `tokens_note`. For a Skeptic completion specifically (`agent === "skeptic"` after the precedence above), `data` additionally attempts `data.unit_key`/`data.iteration` (via an O(1) lookup against `.agentic/skeptic-tuid-index.json`, maintained by `hooks/enforce-skeptic-round-cap.py` - `iteration` is the round number PINNED at spawn time, not re-derived from the unit's live round-state at completion time), `data.findings_count`/`data.signed_off`/`data.findings_parse_ambiguous` (parsed from the SubagentStop payload's `last_assistant_message`, falling back to the transcript's LAST assistant message only when the payload lacks it, in the mandated sign-off format - a verdict line may also end in `:` or a closing `**` instead of `.`, in any case, or read `Sign-off: GRANTED`/`WITHHELD`, and counts may omit their colons; `findings_parse_ambiguous:true` when more than one `Findings:` line appears and the last one had to be used as a tie-break), and `data.diff_lines` (integer; a best-effort `git diff --shortstat` measurement of the range named in the spawn's own "Diff under review:" line, resolved from the subagent's own transcript prompt - genuinely not derivable from the SubagentStop payload alone). `diff_lines`'s miss clause distinguishes ITS OWN sub-causes by note text, four in total (round-5 correction: the prior wording here named only two): "no spawn prompt found in transcript" (the transcript itself did not yield a prompt to search), "no diff range found in spawn prompt" (a prompt was found but carries no "Diff under review:" line, or that line has no recognizable `ref1..ref2` range in it), "diff range rejected: option-shaped value" (round-4 fix - a range WAS found but starts with `-`, which git would otherwise consume as a flag rather than a ref, so it is rejected before the subprocess call rather than risking a fabricated result), and "git diff resolution failed" (a well-shaped range was found and passed to `git diff --shortstat`, but the subprocess call itself failed - e.g. the range does not resolve in this working tree) - a consumer distinguishing these four causes must read the note text, not just the field's absence. `data.calibration_note` (string, optional) is a SINGLE SHARED field across all three calibration misses above (tuid-index miss, sign-off parse miss, diff-range resolution miss) - when more than one miss occurs on the same completion, each contributes its own labeled clause (`"<field>: <reason>"`), joined with `"; "`, so no miss is silently dropped by another miss's note. **`calibration_note`'s presence does NOT imply every calibration field is absent** - the three misses it names are resolved independently, so a completion can carry a populated `findings_count`/`signed_off` (the sign-off parsed cleanly) alongside a `calibration_note` naming only the `unit_key`/`iteration` and/or `diff_lines` misses; a consumer must read `calibration_note` as "these specific named fields missed," never as "no calibration data resolved." None of these calibration fields are attempted for a non-Skeptic completion (not a "miss" in that case - simply not applicable, and no `calibration_note` either). See `scripts/verify-spawn-attribution-contract.js` for the standalone R1 verification tool that re-runs the shipped hook against real `.meta.json` sidecars; run it live before changing `findMatch()`'s pairing precedence or the sidecar-vs-paired-start label precedence.
-  - **Telemetry v2 (DS-246).** Hook rows carrying `data.telemetry_v: 2` differ from the two bullets above as follows. **Root:** both hooks write the PRIMARY checkout's `.agentic/events.jsonl` (`hooks/lib/spawn-events.js`), so a completion inside a linked isolation worktree survives the worktree; `stop-context.js` and `capture-gap.js` merge this session's primary-root spawn rows back in. **Runs:** every `spawn_complete` is one run of its spawn: `run_index` (prior paired completions + 1), `pair_method` (`tool_use_id` | `resume` | `fifo_same_agent` | null; FIFO only pairs a start of the same agent type), `run_start_ts`, and `wall_seconds` for this run only (a resumed run is timed from its transcript resume boundary, else null plus `wall_note`). Readers sum v2 run walls per spawn; legacy rows stay last-wins. `tokens` is cumulative and deduped per `message.id`, `run_tokens` is this run's share, and both add `cache_creation_5m`/`cache_creation_1h`. `model` is the resolved transcript id (`model_source: "transcript"`), else the sidecar alias (`"sidecar_alias"`). **Tier:** a hook `spawn_start` carries `requested_tier`: the spawn prompt's first line-anchored `Tier: <N>` declaration (N 1-4 not followed by a word character, `+`, `.<digit>`, `-<word>` other than a model family, or a following or/above/below or an `and` that does not start a `Word:` field (a floor word above/below/higher/lower never does), in any case, so `Tier: 3. Risk`, `Tier: 3, why`, `Tier: 3-opus`, `Tier: 3 and Risk: Elevated` and `**Tier: 3**` read while `Tier: 3 or above`, `Tier: 3 AND ABOVE`, `Tier: 3 and above: required`, `Tier: 3.5` and `Tier: 2-ish` are prose; `**Tier:**`, `- Tier:` and `1. Tier:` also read), else the tier of `tool_input.model` (haiku 1, sonnet 2, opus 3, fable 4), else the tier of the spawned agent's frontmatter `model:` default (the agent whose frontmatter `name:` is the `subagent_type`, searched recursively in each `.claude/agents/` from the payload `cwd` up to the repo root, closest first, then the harness config dir's `agents/`; a file with no non-empty string top-level `name:` or `description:` (null, boolean, number, list and mapping values are not strings), or with a name Claude Code rejects (leading `-`, a `:`, over 256 characters), is skipped; known gaps: frontmatter that is not valid YAML is not detected, so a file Claude Code skips for that reason can still supply a tier, a quoted value (on the key's line or the next indented one) is read from its first line only, a block scalar reads as a plain value continued from its indicator onto its content lines, `|` then `text` reading `| text` (so a block-scalar name never matches the name Claude Code reads, and an empty block-scalar description counts as present), and a `[`/`{` value that does not close at the end of its line reads as a string, a tag is read as part of the value (`!!str 42` reads `!!str 42`, where YAML gives `42`), and an explicit `? key` entry is not read as a key, while a `? k` value on the next indented line reads as a string where YAML gives a mapping; managed, `--agents`, plugin and `--add-dir` agents are not read; `inherit` or none is null), else null, with `requested_tier_source` (`prompt` | `model_param` | `role_default` | null) naming which; its `spawn_complete` copies both from the paired start (null when unpaired; a start written before `requested_tier_source` existed gives a tier with source null, so a null source does not always mean no tier) and adds `resolved_tier`, the resolved `model` mapped by family (haiku 1, sonnet 2, opus 3, fable 4; null when unmapped or absent), so a Tier 4 request that fell back to opus reads `requested_tier: 4, resolved_tier: 3`. `ds-cost tiers` shows completed spawns with both tiers and lists fallbacks grouped by agent and requested->resolved pair; the raw equivalent is `jq -c 'select(.event=="spawn_complete" and .data.requested_tier != null and .data.resolved_tier != null and .data.resolved_tier < .data.requested_tier)' .agentic/events.jsonl`. `agent_source` gains `"payload"` (the SubagentStop payload's `agent_type`). qa-engineer runs add `qa_result` (including `BLOCKED`) and `qa_blocking_count`, or `qa_result_note`, parsed from `last_assistant_message` first and the run's last transcript text otherwise; `qa_result` comes from an unindented result line, case-insensitive, trailing text allowed, recorded uppercase: a heading up to `###` (`## Result: PASS on all criteria`, `## Result: **FAIL**`, `## QA Result:`, `## Overall verdict:`) outranks a bare `result: PASS` line, which outranks a bold `**Result:** FAIL` line (the per-criterion form), and the last match wins within a tier; an enum template value followed by `|` is ignored. **task_id:** set on hook rows with `data.task_id_source` (`batch_state` | `invocation` | `paired_start` | `none`, plus `task_id_note` when none); an invocation is not credited to a spawn whose description names only other keys of the invoked ticket's project, i.e. the same prefix (`invocation_vetoed:<keys>`), nor to any later spawn until the next invocation (`invocation_expired:<key>`). **Internal agents:** a stop with an empty or absent `agent_type` and no sidecar writes nothing and exits 0, so it never consumes a real spawn's start. Older logs may hold `subagent_stop_internal` rows from before this row was dropped (it had no reader); readers ignore them.
+  - **Telemetry v2 (DS-246).** Hook rows carrying `data.telemetry_v: 2` differ from the two bullets above as follows. **Root:** both hooks write the PRIMARY checkout's `.agentic/events.jsonl` (`hooks/lib/spawn-events.js`), so a completion inside a linked isolation worktree survives the worktree; `stop-context.js` and `capture-gap.js` merge this session's primary-root spawn rows back in. **Runs:** every `spawn_complete` is one run of its spawn: `run_index` (prior paired completions + 1), `pair_method` (`tool_use_id` | `resume` | `fifo_same_agent` | null; FIFO only pairs a start of the same agent type), `run_start_ts`, and `wall_seconds` for this run only (a resumed run is timed from its transcript resume boundary, else null plus `wall_note`). Readers sum v2 run walls per spawn; legacy rows stay last-wins. `tokens` is cumulative and deduped per `message.id`, `run_tokens` is this run's share, and both add `cache_creation_5m`/`cache_creation_1h`. `model` is the resolved transcript id (`model_source: "transcript"`), else the sidecar alias (`"sidecar_alias"`). **Tier:** a hook `spawn_start` carries `requested_tier`: the spawn prompt's first line-anchored `Tier: <N>` declaration (N 1-4 not followed by a word character, `+`, `.<digit>`, `-<word>` other than a model family, or a following or/above/below or an `and` that does not start a `Word:` field (a floor word above/below/higher/lower never does), in any case, so `Tier: 3. Risk`, `Tier: 3, why`, `Tier: 3-opus`, `Tier: 3 and Risk: Elevated` and `**Tier: 3**` read while `Tier: 3 or above`, `Tier: 3 AND ABOVE`, `Tier: 3 and above: required`, `Tier: 3.5` and `Tier: 2-ish` are prose; `**Tier:**`, `- Tier:` and `1. Tier:` also read), else the tier of `tool_input.model` (haiku 1, sonnet 2, opus 3, and fable 4, which DinoStack no longer requests), else the tier of the spawned agent's frontmatter `model:` default (the agent whose frontmatter `name:` is the `subagent_type`, searched recursively in each `.claude/agents/` from the payload `cwd` up to the repo root, closest first, then the harness config dir's `agents/`; a file with no non-empty string top-level `name:` or `description:` (null, boolean, number, list and mapping values are not strings), or with a name Claude Code rejects (leading `-`, a `:`, over 256 characters), is skipped; known gaps: frontmatter that is not valid YAML is not detected, so a file Claude Code skips for that reason can still supply a tier, a quoted value (on the key's line or the next indented one) is read from its first line only, a block scalar reads as a plain value continued from its indicator onto its content lines, `|` then `text` reading `| text` (so a block-scalar name never matches the name Claude Code reads, and an empty block-scalar description counts as present), and a `[`/`{` value that does not close at the end of its line reads as a string, a tag is read as part of the value (`!!str 42` reads `!!str 42`, where YAML gives `42`), and an explicit `? key` entry is not read as a key, while a `? k` value on the next indented line reads as a string where YAML gives a mapping; managed, `--agents`, plugin and `--add-dir` agents are not read; `inherit` or none is null), else null, with `requested_tier_source` (`prompt` | `model_param` | `role_default` | null) naming which; its `spawn_complete` copies both from the paired start (null when unpaired; a start written before `requested_tier_source` existed gives a tier with source null, so a null source does not always mean no tier) and adds `resolved_tier`, the resolved `model` mapped by family (haiku 1, sonnet 2, opus 3, fable 4; null when unmapped or absent), so an older Tier 4 request that fell back to opus reads `requested_tier: 4, resolved_tier: 3`. `ds-cost tiers` shows completed spawns with both tiers and lists fallbacks grouped by agent and requested->resolved pair; the raw equivalent is `jq -c 'select(.event=="spawn_complete" and .data.requested_tier != null and .data.resolved_tier != null and .data.resolved_tier < .data.requested_tier)' .agentic/events.jsonl`. `agent_source` gains `"payload"` (the SubagentStop payload's `agent_type`). qa-engineer runs add `qa_result` (including `BLOCKED`) and `qa_blocking_count`, or `qa_result_note`, parsed from `last_assistant_message` first and the run's last transcript text otherwise; `qa_result` comes from an unindented result line, case-insensitive, trailing text allowed, recorded uppercase: a heading up to `###` (`## Result: PASS on all criteria`, `## Result: **FAIL**`, `## QA Result:`, `## Overall verdict:`) outranks a bare `result: PASS` line, which outranks a bold `**Result:** FAIL` line (the per-criterion form), and the last match wins within a tier; an enum template value followed by `|` is ignored. **task_id:** set on hook rows with `data.task_id_source` (`batch_state` | `invocation` | `paired_start` | `none`, plus `task_id_note` when none); an invocation is not credited to a spawn whose description names only other keys of the invoked ticket's project, i.e. the same prefix (`invocation_vetoed:<keys>`), nor to any later spawn until the next invocation (`invocation_expired:<key>`). **Isolation folder:** a `spawn_complete` whose agent has a `worktreePath` in its metadata carries `data.worktree`: `{path, branch?, head?, unchanged?}`, read at stop time. `branch` is absent on a detached HEAD, and `branch` and `head` are absent when `git status` failed. `unchanged` is the test Claude Code uses to delete the folder (clean `git status`, no commit since the folder was created), absent when git failed or ran out of time, or when the folder has no `CLAUDE_BASE`. `unchanged: true` means the folder met that test, not that it was deleted. Read by `hooks/deny-removed-worktree-resume.py`. **Internal agents:** a stop with an empty or absent `agent_type` and no sidecar writes nothing and exits 0, so it never consumes a real spawn's start. Older logs may hold `subagent_stop_internal` rows from before this row was dropped (it had no reader); readers ignore them.
 - `conductor_direct` is a retired legacy event name that may appear in old `events.jsonl` files; parsers should ignore it.
 - `meta_review_complete`: emitted by the conductor when a sampled meta-Skeptic returns its textual divergence report. `agent == "skeptic-meta"`. `data` carries `original_task_id` (the task_id of the original Skeptic spawn under review), `divergence` (`{critical_missed, major_missed, minor_missed}` - each a list of finding titles), `agreement` (boolean), and `session_uuid` (see below). The conductor parses meta-Skeptic's return text and constructs this payload itself; meta-Skeptic does not touch `.agentic/`. See `content/references/skeptic-protocol.md` Section 14.
 - `session_total`: no longer written to `events.jsonl`. The Stop hook and the OpenCode plugin used to append one per turn (or per `/ds-wrap`), and it printed a zero aggregate whenever no spawn rows existed. Historical rows stay in old logs; readers ignore them. Session totals now live only in the per-developer session log (see "Per-developer session log" below), whose lines still carry `event: "session_total"`. `bin/ds-identity write-hook` writes that line after its own repo-root resolution and skips the write entirely when neither a `.git` ancestor nor an `.agentic/` directory already present AT the cwd itself is found (it never climbs past the starting cwd, so an orphan cwd under `$HOME` cannot resolve to the global `~/.agentic/` store and poison the global session log with a fabricated `project_slug`) - so an existing session-log line implies resolution succeeded for that write.
@@ -5112,16 +5499,16 @@ Written by `hooks/lib/enforcement_log.py`'s `log_fire()`, called lazily (from in
 
 - `ts`: ISO8601 UTC with millisecond precision (matches the `events.jsonl` convention).
 - `hook`: short hook identifier, e.g. `"enforce-tier"`, `"enforce-shippable-edit"` - one of the sixteen consumer hooks enumerated below.
-- `decision`: the action taken - free-form by design, not validated against an enum, so a future action shape never needs a lib change to be logged. Currently observed values: `"deny"` (fourteen hooks - `enforce-askuserquestion-default.py`, `enforce-background-spawn.py`, `enforce-guarded-rm.py`, `enforce-no-abdication.py`, `enforce-orchestrator-singularity.py`, `enforce-shippable-edit.py`, `enforce-skeptic-neutrality.py`, `enforce-skeptic-round-cap.py`, `enforce-ticket-batching.py`, `enforce-tier.py`, `enforce-turn-shape.py`, `enforce-worktree-isolation-spawn.py`, `enforce-worktree-read.py`, `enforce-worktree-write.py`), `"allow_advisory"` (four hooks - `enforce-nested-worktree-spawn.py`, `enforce-planning-artifact-spawn.py`, `enforce-skeptic-neutrality.py`, `enforce-turn-shape.py`), `"allow"` (one hook - `enforce-no-abdication.py`, the only every-verdict caller), and `"allow_grant"` (one hook - `enforce-ticket-batching.py`), logged when an operator-granted `bin/ds-ticket-grant` exception is consumed to let what would otherwise be a deny proceed instead - see that hook's own module docstring, "Operator-granted mid-session exception". `enforce-turn-shape.py` (DS-156; DS-171) and `enforce-skeptic-neutrality.py` (DS-187) are the two hooks that can log EITHER of the first two values: `enforce-turn-shape.py` depending on which of its two remaining checks fired (`_execution_prose_flag`, BLOCKING, logs `"deny"`; `_decision_item_sprawl_flag`, ADVISORY, logs `"allow_advisory"`); `enforce-skeptic-neutrality.py` depending on which rule fired (the field-7 structural rule, or a matched brief-region category B/C, logs `"deny"`; a missing brief/field-7 marker, or a marker-missing-adjacent coverage note, logs `"allow_advisory"`). `_answer_relevance_flag` and `_status_only_flag`, which previously also caused `"allow_advisory"` on `enforce-turn-shape.py`, are deleted (DS-171) - the rules they carried moved to the `dinostack` Claude Code output style, not this hook. `deny-subagent-bash-prompt.py` logs `"deny"` when it refuses a command and `"prompt"` when it leaves a permission prompt to the operator.
+- `decision`: the action taken - free-form by design, not validated against an enum, so a future action shape never needs a lib change to be logged. Currently observed values: `"deny"` (fourteen hooks - `enforce-askuserquestion-default.py`, `enforce-background-spawn.py`, `enforce-guarded-rm.py`, `enforce-no-abdication.py`, `enforce-orchestrator-singularity.py`, `enforce-shippable-edit.py`, `enforce-skeptic-neutrality.py`, `enforce-skeptic-round-cap.py`, `enforce-ticket-batching.py`, `enforce-tier.py`, `enforce-turn-shape.py`, `enforce-worktree-isolation-spawn.py`, `enforce-worktree-read.py`, `enforce-worktree-write.py`), `"allow_advisory"` (four hooks - `enforce-nested-worktree-spawn.py`, `enforce-planning-artifact-spawn.py`, `enforce-skeptic-neutrality.py`, `enforce-turn-shape.py`), `"allow"` (one hook - `enforce-no-abdication.py`, the only every-verdict caller), and `"allow_grant"` (one hook - `enforce-ticket-batching.py`), logged when an operator-granted `bin/ds-ticket-grant` exception is consumed to let what would otherwise be a deny proceed instead - see that hook's own module docstring, "Operator-granted mid-session exception". `enforce-turn-shape.py` (DS-156; DS-171) and `enforce-skeptic-neutrality.py` (DS-187) are the two hooks that can log EITHER of the first two values: `enforce-turn-shape.py` depending on which of its two remaining checks fired (`_execution_prose_flag`, BLOCKING, logs `"deny"`; `_decision_item_sprawl_flag`, ADVISORY, logs `"allow_advisory"`); `enforce-skeptic-neutrality.py` depending on which rule fired (the field-7 structural rule, or a matched brief-region category B/C, logs `"deny"`; a missing brief/field-7 marker, or a marker-missing-adjacent coverage note, logs `"allow_advisory"`). `_answer_relevance_flag` and `_status_only_flag`, which previously also caused `"allow_advisory"` on `enforce-turn-shape.py`, are deleted (DS-171) - the rules they carried moved to the `dinostack` Claude Code output style, not this hook. `deny-subagent-bash-prompt.py` logs `"deny"` when it refuses a command and `"prompt"` when it leaves a permission prompt to the operator. `deny-removed-worktree-resume.py` logs `"deny"` when it refuses to resume an agent; its `reason` is `resume refused: removed`, `resume refused: missing` or `resume refused: deleting`.
 - `reason`: human-readable reason string, truncated to 800 chars (the same text fed back to the model via `permissionDecisionReason`, or a short equivalent for callers whose verdict has no model-facing text).
 
 **Optional session-join fields (`session_id`, `agent_id`, `tool_use_id`).** `log_fire()` copies each from the hook's stdin payload when it is a non-empty string, truncated to 200 chars, and omits it otherwise (never `null`), so a payload without them writes the 4 fields above byte-identically. Rows written before these fields existed carry none of them. They exist because hook false-positive analysis has no session join without them: a deny cannot be tied to the session or subagent that hit it, so repeat-deny rates per session are uncomputable. Retire them when session transcripts expose per-hook denies directly, or when the hook false-positive question is dropped.
 
 **Optional `detail` field.** A caller may pass an optional keyword-only `detail` dict to `log_fire()`; it is written as a nested `"detail"` object. It is OMITTED ENTIRELY when absent, empty, not a dict, or not JSON-serializable, so the 4 fields above remain the shape every consumer may assume unconditionally, and every action-only caller's row is byte-identical to what it wrote before this field existed. A non-serializable `detail` degrades the line to the row without `detail` rather than losing the row.
 
-Three callers populate it. `deny-subagent-bash-prompt.py` writes `tool`, `permission_mode` and `permission_suggestions` on its `"prompt"` rows; all its rows go to `~/.agentic/.enforcement-fires.jsonl` when the project has no `.agentic/`. `permission_suggestions` is `absent`, `empty` or `offered`, the shape Claude Code sent, because it does not send a reason. For a shell command in `bypassPermissions` mode, live probes on 2.1.354 saw `absent` only for the operator's own `ask` rule, and `empty` both for the safety check and for an `ask` rule on a command with variables or several parts, so an `empty` row does not say which it was. `enforce-guarded-rm.py` and `deny-subagent-bash-prompt.py` write `{"agent_self_corrects": true}` on every deny: the deny reason is the whole remedy and the agent applies it itself, so `/ds-wrap` Part D.5 signal 3(b) leaves those rows out of its guardrail-fire tally. `enforce-no-abdication.py`'s `detail.path` names the verdict path (`classified`, `cap_reached`, `no_message_text`, `counter_write_failed`); on the `classified` path it additionally carries the booleans/counts that make the verdict reconstructible - `hard_gate`, `soft_gate`, `gate_token`, `permission_phrase`, `stall_marker`, `scanned`, `stall_provable`, `had_tool_call`, `decisions_heading`, `decision_items`, `unrecommended_items`, `untagged_items` (an integer count of lone or marked items with no reasoned stop tag, or an `operator-only` reason of no listed kind), and the four classifier verdicts `c1_abdication` / `c2_stall` / `c3_ballot` / `c4_untagged_decision` (plus `fired` on a deny). `decisions_heading` + `decision_items` + `unrecommended_items` on ALLOW rows are what answer "does a canonical `## Operator decisions` block reach the ballot classifier at all?" - a question a deny-only log cannot answer, since "the heading never appears" and "the heading appears constantly and every block is compliant" are both silence.
+Four callers populate it. `deny-subagent-bash-prompt.py` writes `tool`, `permission_mode` and `permission_suggestions` on its `"prompt"` rows; all its rows go to `~/.agentic/.enforcement-fires.jsonl` when the project has no `.agentic/`. `permission_suggestions` is `absent`, `empty` or `offered`, the shape Claude Code sent, because it does not send a reason. For a shell command in `bypassPermissions` mode, live probes on 2.1.354 saw `absent` only for the operator's own `ask` rule, and `empty` both for the safety check and for an `ask` rule on a command with variables or several parts, so an `empty` row does not say which it was. `enforce-guarded-rm.py`, `deny-subagent-bash-prompt.py` and `deny-removed-worktree-resume.py` write `{"agent_self_corrects": true}` on every deny: the deny reason is the whole remedy and the agent applies it itself, so `/ds-wrap` Part D.5 signal 3(b) leaves those rows out of its guardrail-fire tally. `deny-removed-worktree-resume.py` adds `target_agent_id`, plus `worktree_path`, `branch` and `head` when known, or none of the four when several agents share the name. `enforce-no-abdication.py`'s `detail.path` names the verdict path (`classified`, `cap_reached`, `no_message_text`, `counter_write_failed`); on the `classified` path it additionally carries the booleans/counts that make the verdict reconstructible - `hard_gate`, `soft_gate`, `gate_token`, `permission_phrase`, `stall_marker`, `scanned`, `stall_provable`, `had_tool_call`, `decisions_heading`, `decision_items`, `unrecommended_items`, `untagged_items` (an integer count of lone or marked items with no reasoned stop tag, or an `operator-only` reason of no listed kind), and the four classifier verdicts `c1_abdication` / `c2_stall` / `c3_ballot` / `c4_untagged_decision` (plus `fired` on a deny). `decisions_heading` + `decision_items` + `unrecommended_items` on ALLOW rows are what answer "does a canonical `## Operator decisions` block reach the ballot classifier at all?" - a question a deny-only log cannot answer, since "the heading never appears" and "the heading appears constantly and every block is compliant" are both silence.
 
-**PII boundary on `detail`.** This file has no redaction layer, so callers must keep `detail` to booleans, small integers, and short fixed-vocabulary labels - never message content, and never a regex match that can capture arbitrary text. `gate_token` is the worked example: it echoes the matched token for the two closed-vocabulary gates, but reports a fixed category label (`<spend co-occurrence>`, `<external-message co-occurrence>`) for the two co-occurrence gates, whose patterns can otherwise match a real dollar amount or a bare email address.
+**PII boundary on `detail`.** This file has no redaction layer, so callers must keep `detail` to booleans, small integers, and short fixed-vocabulary labels - never message content, and never a regex match that can capture arbitrary text. `gate_token` is the worked example: it echoes the matched token for the two closed-vocabulary gates, but reports a fixed category label (`<spend co-occurrence>`, `<external-message co-occurrence>`) for the two co-occurrence gates, whose patterns can otherwise match a real dollar amount or a bare email address. One exception: `deny-removed-worktree-resume.py` may write an agent ID, a folder path, a branch name and a commit, so a refused resume can be traced; it never writes the recipient as typed or any message text.
 
 **Repo-wide scope.** This file is cumulative across the whole repo: every session that has ever run since the file was created (or last rotated/deleted away) appends to it. Only rows written after the session-join fields existed can be filtered by `session_id`; older rows carry none, so an unfiltered tally is a REPO-WIDE cumulative count, never a single-session count. Any consumer reporting this file's contents (e.g. `/ds-wrap` Part D.5 signal 3(b)) must state the scope it reports explicitly.
 
@@ -6489,9 +6876,9 @@ Model names are supplied as positional arguments, via `--models-from FILE` (one 
 
 `ds-models --resolve-tier <N>` is a separate mode for Claude Code, Codex and Gemini (Pi/omp resolve tiers through role-models): it applies the tier fallback rule in `content/references/risk-config-and-tiers.md` §Tier resolution and fallback.
 
-**Heuristics.** Per role, the binary scores every model you supply with a small hint dictionary. Substring match is case-insensitive; higher score wins. The hint tables are tuned so Opus-or-above-class models (Opus, and Fable - the Claude tier above Opus, DS-226) surface for the architect / skeptic / security-auditor tier, Sonnet-class for engineer / debugger, Haiku-class for investigator / qa-engineer, and cross-family candidates (Kimi, GLM, GPT-5.x) for the reviewer pool so the antagonist is plausibly as good as the author without being the same model.
+**Heuristics.** Per role, the binary scores every model you supply with a small hint dictionary. Substring match is case-insensitive; higher score wins. The hint tables are tuned so Opus-class models surface for the architect / skeptic / security-auditor tier, Sonnet-class for engineer / debugger, Haiku-class for investigator / qa-engineer, and cross-family candidates (Kimi, GLM, GPT-5.x) for the reviewer pool so the antagonist is plausibly as good as the author without being the same model. Fable ids are accepted but never suggested.
 
-**No hardcoded model IDs.** The hint tables in `bin/ds-models` use family names (`opus`, `fable`, `sonnet`, `gpt-5`, `kimi-k2.7`, `glm-5.2`) as substring needles, not exact model strings. Adding a new model to the harness does not require any code change; the substring matcher picks it up from whatever list you feed in.
+**No hardcoded model IDs.** The hint tables in `bin/ds-models` use family names (`opus`, `sonnet`, `gpt-5`, `kimi-k2.7`, `glm-5.2`) as substring needles, not exact model strings. Adding a new model to the harness does not require any code change; the substring matcher picks it up from whatever list you feed in.
 
 ## Schema extension: effort and reasoning
 
@@ -6699,7 +7086,7 @@ Either way, fall through to Phase 1 for the iteration corresponding to the last 
 
 2. Set `batch-state.json.open_goal.risk_declared` to this iteration's classification (`low | elevated | trivial`) - Contract A+B write. Satisfies invariant (c) on the DURABLE record (see `content/references/trigger-catalog.md` §Risk and review discipline (c)).
 3. **Scope gate (mirrors invariant (e)):** `risk_declared == "elevated"` → spawn `goal-condition-evaluator` (Tier 1/haiku, omit model param) with `goal_condition`, `iteration_evidence_hint` (finding IDs/files + ≤500-char excerpt of this iteration's `quality_gate_results.raw_output` when `goal_condition` plausibly references gate output), `skeptic_signoff_confirmed:true`; no worktree isolation. `low`/`trivial` → no spawn; conductor evaluates directly.
-4. **Return handling:** `GOAL_MET:true` → set `open_goal.termination_reason="goal_met"` (Contract A+B); unit still ships normally UNLESS `dry_run==true`; outer loop exits at Phase 12a. `GOAL_MET:false` → status update only; continue at Phase 12a. `BLOCKED`/unavailable/errored/timeout/malformed → conductor-direct evaluation immediately (invariant (e)); **never** the generic Worker-BLOCKED=`cap_reached` escalation from `content/references/subagent-protocol.md` §Loop transition rules.
+4. **Return handling:** `GOAL_MET:true` → set `open_goal.termination_reason="goal_met"` (Contract A+B); unit still ships normally UNLESS `dry_run==true`; outer loop exits at Phase 12a. `GOAL_MET:false` → continue at Phase 12a. `BLOCKED`/unavailable/errored/timeout/malformed → conductor-direct evaluation immediately (invariant (e)); **never** the generic Worker-BLOCKED=`cap_reached` escalation from `content/references/subagent-protocol.md` §Loop transition rules.
 
 ---
 
@@ -6884,7 +7271,7 @@ After all engineers return, append an output-only entry per unit: write `worker_
 
 **Integration Skeptic (when `SKEPTIC_STRATEGY: integration`).** Do NOT spawn per-unit Skeptics. Run the Merge phase below NOW - the ONE time it runs here. It stays provisional by staying unpushed until Phase 8. Spawn one integration Skeptic reviewing the combined diff from `BASE_BRANCH` to `$INTEGRATION_WORKTREE`'s `HEAD`, including the Global-context input set (`## Global-context inputs` block per Section 4.5, field 6 = `$UNIT_KEY | ` + diff; field 7 per §4.5). This Skeptic IS the Phase 6 gate here (see `ds-implement-ticket.md` §Phase 6: Skeptic review): draft the Phase 6 Step 1 PR text now for its Worker output; Phase 6 Steps 1-3 govern its findings. Pass it the orchestration-planner's independence annotation as the brief hint.
 
-**Multi-dimensional Skeptic spawning (when `SKEPTIC_STRATEGY: multi-dimensional`).** Before spawning, declare per `content/references/skeptic-protocol.md` Section 13's Declaration format: `Risk: Elevated (multi-dimensional review) - [specific signal]` / `Tier: 4 (mandated review; falls back to Tier 3 opus)`. After each unit's engineer returns `done`, fan out `correctness-Skeptic + security-auditor + perf-analyst` in one message (parallel, background), reviewing that unit's diff (unit worktree diff against `BASE_BRANCH`), per `content/references/skeptic-protocol.md` Section 13's Workflow. The `correctness-Skeptic` spawn includes the Global-context input set (`## Global-context inputs` block per Section 4.5, field 6 = `$UNIT_KEY | ` + diff; field 7 per §4.5) - Step 0 BLOCKS without it. The `security-auditor` and `perf-analyst` spawns instead include the `## Supplemental context` block per §Supplemental-context block for multi-dimensional supplemental reviewers (informational only, not Step-0 enforced). A unit is `status: done` only after all three reviewers clear (Section 13 step 4) - a single open Critical or Major from any reviewer blocks completion. Section 13 defines only this per-unit gate, not cross-unit integration review, so merge-phase and Phase 6 timing follow the `per-unit` rules immediately below. Once all three reviewers clear, update the task entry to terminal status in a single append and populate `loop_state`, `outputs.skeptic_status` (the aggregate across the three reviewers - clear only when correctness-Skeptic, security-auditor, and perf-analyst have each cleared), and `outputs.skeptic_findings_count` (the summed count of findings across all three reviewers); per `content/references/task-state-file.md`'s field-level last-write-wins rule, `outputs.*` is session-scoped and overwritten on each write, so this composed value must land in one write, not three separate per-reviewer appends.
+**Multi-dimensional Skeptic spawning (when `SKEPTIC_STRATEGY: multi-dimensional`).** Before spawning, declare per `content/references/skeptic-protocol.md` Section 13's Declaration format: `Risk: Elevated (multi-dimensional review) - [specific signal]` / `Tier: 3 (mandated review)`. After each unit's engineer returns `done`, fan out `correctness-Skeptic + security-auditor + perf-analyst` in one message (parallel, background), reviewing that unit's diff (unit worktree diff against `BASE_BRANCH`), per `content/references/skeptic-protocol.md` Section 13's Workflow. The `correctness-Skeptic` spawn includes the Global-context input set (`## Global-context inputs` block per Section 4.5, field 6 = `$UNIT_KEY | ` + diff; field 7 per §4.5) - Step 0 BLOCKS without it. The `security-auditor` and `perf-analyst` spawns instead include the `## Supplemental context` block per §Supplemental-context block for multi-dimensional supplemental reviewers (informational only, not Step-0 enforced). A unit is `status: done` only after all three reviewers clear (Section 13 step 4) - a single open Critical or Major from any reviewer blocks completion. Section 13 defines only this per-unit gate, not cross-unit integration review, so merge-phase and Phase 6 timing follow the `per-unit` rules immediately below. Once all three reviewers clear, update the task entry to terminal status in a single append and populate `loop_state`, `outputs.skeptic_status` (the aggregate across the three reviewers - clear only when correctness-Skeptic, security-auditor, and perf-analyst have each cleared), and `outputs.skeptic_findings_count` (the summed count of findings across all three reviewers); per `content/references/task-state-file.md`'s field-level last-write-wins rule, `outputs.*` is session-scoped and overwritten on each write, so this composed value must land in one write, not three separate per-reviewer appends.
 
 **Merge phase (all-done join).** Runs exactly once per ticket, inside a **dedicated integration worktree** - never `$REPO`. For `integration` it already ran above; do NOT repeat it. For `per-unit` and `multi-dimensional` it runs here first, after per-unit (or multi-dimensional) sign-off, merging sub-branches sequentially in `merge_order`. **Apply the fold-before-merge gate before each unit** - see "Fold-before-merge and branch verification" below:
 
@@ -7800,7 +8187,7 @@ The conductor reads `.agentic/config.json` to resolve twenty-five project-level 
 
 - `debugger_on_failure` - boolean, default `false`. When `true` AND the path is Elevated, `/ds-implement-ticket` Phase 7 interposes a Debugger diagnosis step before each engineer fix pass on a quality-gate failure. A Trivial-path ticket never invokes the Debugger regardless of this toggle (the gate is `debugger_on_failure == true` AND Elevated; both must hold).
 - `qa_default_skip` - reserved; documented for schema completeness; does not currently alter QA-gate behavior - canonical definition in `content/references/planning-artifacts.md` §`qa_default_skip (canonical definition)`. This entry is a cross-reference only; conventions.md likewise cross-references and neither redefines it.
-- `model_profile` - enum (`default` | `budget`); **absent-key default: `"default"`**. Unrecognized values also fall back to `default`. When `budget`, the conductor passes a `model` param one tier below the tier the spawn would otherwise get, whether that is the role default or a requested tier (Fable -> `opus` for any `fable` request, Opus -> `sonnet`, Sonnet -> `haiku`, Haiku unchanged). **Carve-out:** `budget` NEVER applies to `security-auditor`, to a reviewer the Mandatory Tier-3 review escalation has elevated for this unit, to a Plan+ADR-tier authoring spawn, to the Tier 4 request at 2+ prior rework attempts (`content/references/ticket-rework.md`), or to a tier a project requires (below) - each keeps the tier it would get without `budget`, and the first three never drop below Tier 3. `budget` acts only through the spawn-call param; it never rewrites an agent's frontmatter `model:`.
+- `model_profile` - enum (`default` | `budget`); **absent-key default: `"default"`**. Unrecognized values also fall back to `default`. When `budget`, the conductor passes a `model` param one tier below the tier the spawn would otherwise get, whether that is the role default or a requested tier (Opus -> `sonnet`, Sonnet -> `haiku`, Haiku unchanged). **Carve-out:** `budget` NEVER applies to `security-auditor`, to a reviewer the Mandatory Tier-3 review escalation has elevated for this unit, to a Plan+ADR-tier authoring spawn, to the Tier 3 request at 2+ prior rework attempts (`content/references/ticket-rework.md`), or to a tier a project requires (below) - each keeps the tier it would get without `budget`, and the first three never drop below Tier 3. `budget` acts only through the spawn-call param; it never rewrites an agent's frontmatter `model:`.
 - `auto_merge_on_ci_green` - boolean, default `false`. When `true`, `/ds-implement-ticket` Phase 12 squash-merges the PR after all CI checks pass, the PR is marked ready, and no reviewer has requested changes. The default `false` preserves typical team git workflow (draft -> CI -> ready -> reviewers -> human merges). Also governs the event-keyed "Auto-merge follow-through" rule (not scoped to `/ds-implement-ticket`) - full three-mechanism detail, verified against the code: `content/references/conventions-detail.md` §Auto-merge follow-through.
 - `capability_preflight_mode` - enum (`advisory | blocking`); default `blocking` as of P2 (all agent manifests are populated). The conductor reads this before every Agent spawn to decide whether missing required capabilities warn-and-proceed (`advisory`) or halt the spawn (`blocking`). Canonical reference: `content/references/capability-preflight.md`.
 - `perceptual_diff_enabled` - boolean, default `false`. Opt-in for the `perceptual_diff` QA scenario method; when `true`, qa-engineer runs Playwright `page.screenshot()` + pixelmatch comparison against committed baselines.
@@ -7816,7 +8203,7 @@ The conductor reads `.agentic/config.json` to resolve twenty-five project-level 
 - `skill_candidate_detection` - boolean, default `true`. Master toggle for the skill-candidate detector. When `true`, the Stop hook scans `.agentic/events.jsonl` and `.agentic/learnings.md` for recurring friction patterns and writes candidates to `.agentic/skill-candidates.md`; the conductor emits a session-start notice when new candidates are found (Layer 1). When `false`, the detector exits immediately and all layers are dark. Set to `false` to opt out of skill-candidate tracking entirely.
 - `skill_candidate_nudge` - boolean, default `false`. Layer-2 opt-in. When `true` AND `skill_candidate_detection` is `true`, a `PostToolUse(Task)` hook emits an in-session nudge the first time a domain crosses the candidate threshold during the current session. Requires the master toggle to be enabled; `skill_candidate_nudge` alone has no effect. Default `false` (matches the `deferred_wrap_daemon` opt-in precedent).
 - `ticket_driven` - enum (`off` | `offer` | `require`). Controls whether the conductor creates a tracker ticket before spawning any subagent (exemptions apply) on net-new work. **Absent-key resolution:** when absent, effective value is `offer` when `TRACKER != none` and `off` when `TRACKER == none` - explicit value always wins. `offer`: surface-and-proceed before first-spawn (exemptions apply); operator can reply STOP to skip. `require`: hard gate - no subagent spawns before a ticket exists (exemptions apply); create failure surfaces and waits. `off`: gate disabled. Existing-ticket arrivals and `TRACKER=none` projects are always exempt. Cross-ref: `content/commands/ds-implement-ticket.md` §Tracker Create Helper, `content/sections/02-delegation.md` §Ticket-offer gate. Any other ticket needs an explicit operator yes: `content/references/delegation-detail.md` §Follow-up Ticket Creation Discipline.
-- `rework_detection` - boolean, default `true`. Absent key resolves to `true`. When `false`, disables the Phase 9 ledger write, the Phase 1 detection read, the operator notice, the `/ds-ticket-triage` badge, and the escalation (risk floor and Tier-4 bump) - the feature goes fully dark with one flag. Canonical reference: `content/references/ticket-rework.md` §Config toggle.
+- `rework_detection` - boolean, default `true`. Absent key resolves to `true`. When `false`, disables the Phase 9 ledger write, the Phase 1 detection read, the operator notice, the `/ds-ticket-triage` badge, and the escalation (risk floor and Tier-3 request) - the feature goes fully dark with one flag. Canonical reference: `content/references/ticket-rework.md` §Config toggle.
 - `pending_merge_sweep` - boolean, default `true`. Absent key resolves to `true`. Controls the session-start pending-merge sweep that pushes the dev-complete transition (`TRACKER_STATE_DEV_COMPLETE`, which defaults to the resolved `TRACKER_STATE_DONE` value) to the tracker once a ticket's PR merges; set `false` to disable.
 - `tracker_state_diagnostic` - boolean, default `true`. Controls whether the tracker writeback subagent emits a live diagnostic naming currently-available states when a configured `TRACKER_STATE_*` name cannot be used; set `false` to disable.
 - `turn_shape_guard_enabled` - boolean, default `true` (absent key resolves to on - the inverse of the abdication guard's fail-open-to-inactive default). Controls the Stop hook (`hooks/enforce-turn-shape.py`) that checks the conductor's final turn against the fixed-shape/warranted-turn rule. As of DS-156 this is NOT uniformly advisory: `_execution_prose_flag` (structural shape of a non-Answer turn) is BLOCKING and can block the stop; `_decision_item_sprawl_flag` (operator-decisions per-item shape) remains advisory-only and only logs. As of DS-ANSWERFIRST the zero-warrant status-only check (`_status_only_flag`) is RESTORED to this hook and BLOCKING - it fires only when all three of: zero warrants, the turn is not the first assistant turn following a genuine operator message (so it follows a tool result, a background task-notification, or the conductor's own prior turn - a transcript-POSITION predicate, not a test of the operator's grammar or message length), and the message is not answer-shaped prose. The same ticket added `SLOT_LINE_MAX_COUNT` (3), a blocking count and duplicate-label bound on the general branch's status slot lines (the sole-stoppage branch's `Waiting:` count stays unbounded). `_stopped_lane_wait_flag` is also BLOCKING: a `Waiting:` line naming a ds-lane lane whose recorded status is `blocked` or `done`. Two prior checks remain retired from this hook: the answer relevance check (`_answer_relevance_flag`, opening-preamble/closing-recap) and the whole-message turn-volume check (`_turn_charge`/`_volume_flag`). Their always-loaded carrier is the kernel paragraph in `content/sections/02-delegation.md` - NOT the `dinostack` Claude Code output style (`content/output-styles/dinostack.md`), which `.claude/install.sh` installs but never selects; DS-171 assumed that style was always injected and it was not, which is why those rules ran on no harness until this ticket. The style stays a real secondary carrier once selected via `/config`, and additionally carries two rules with no hook-mechanized form: self-narrating candor, and editorial addenda (the ban on any conductor-selected item that carries none of the four turn warrants, in any position in the turn and whether or not it is bundled - a labelled package of such observations is the canonical form, not the boundary). Set to `false` to opt out of the surviving hook checks; also disable per-session via `AE_TURN_SHAPE_GUARD_DISABLE=1`. Canonical reference: `content/references/conductor-turn-format.md`.
@@ -7834,7 +8221,7 @@ Conductors declare the model tier at spawn time to route lightweight tasks to lo
 **Declaration format:**
 ```
 Risk: Elevated - security adversarial brief
-Tier: 4  (mandated security review; falls back to Tier 3 opus when fable is not allowed)
+Tier: 3  (mandated security review)
 Spawning security-auditor.
 ```
 
@@ -7846,21 +8233,20 @@ Spawning security-auditor.
 |---|---|---|
 | 1 | `model: "haiku"` | Bookkeeping and shallow mechanical work: existence checks, simple reads, format-only operations |
 | 2 | `model: "sonnet"` | Gather/execute roles whose output an Opus agent re-checks |
-| 3 | `model: "opus"` | Output acted on without independent re-verification |
-| 4 | `model: "fable"` | Top tier: mandated Tier-3 reviews when available, rework at 2+ prior attempts, a role or task class a project requires at Tier 4 |
+| 3 | `model: "opus"` | Output acted on without independent re-verification, mandated Tier-3 reviews, rework at 2+ prior attempts, a role or task class a project requires at Tier 3 |
 
-**Tier resolution and fallback.** Tiers are provider-neutral; each harness maps the tiers it has (Claude Code: the table above; Codex/Gemini: the tier-map; Pi/omp: role-models). A requested tier resolves to that tier's model when the provider has one and it is allowed (Claude Code: the effective `availableModels` key is absent or lists it); otherwise to the highest allowed tier below it (4 -> 3 -> 2 -> 1). Resolution never goes upward and never fails a spawn for lack of a tier. A floor of "Tier 3 or above" is met by any result at or above it; only a result below a floor makes the conductor surface to the operator instead of spawning. When the resolved model differs from the request, note it on the `Tier:` line, e.g. `Tier: 4 (resolved: opus - fable not allowed)`. To resolve, run `bin/ds-models --resolve-tier <N> [--floor <F>] --harness claude|codex|gemini` (pass `--harness`; it is detected only in Claude Code and Codex, and an undetected harness exits 2): it prints that `Tier:` line, reads the effective `availableModels` and managed `deniedModels` (Claude Code; it cannot read MDM or server-managed settings, so pass `--available-models` when those set the allowlist) or the tier-map (Codex/Gemini), and exits 3 when the result is below the floor. On every provider (detected from `CLAUDE_CODE_USE_*`, or pass `--provider`) an alias is allowed when an `availableModels` entry covers the model it resolves to there and no `deniedModels` entry does; the resolver keeps that alias-to-model table from the Claude Code docs, and `ANTHROPIC_DEFAULT_<FAMILY>_MODEL` overrides it. On Agent Platform, for example, `opus` is Opus 5.5, so under the default prefix matching `claude-opus-5` covers it and `claude-opus-4` does not (on the Anthropic API substitution would still permit the alias); under `exact` matching `claude-opus-5` does not either. On Bedrock and Mantle an entry must also carry the provider prefix of the id (`us.anthropic.`, `anthropic.`), and on Agent Platform the id's `@date` when it has one, unless `modelOverrides` maps the model (`bin/ds-models --help` has the full rule). Only on the Anthropic API and Claude Platform on AWS does Claude Code run a blocked alias on the newest permitted version of its family: there any un-denied version entry such as `claude-opus-4-6` permits the alias, and a `deniedModels` entry for the alias's own Fable version (`claude-fable-5-2`) leaves `fable` permitted while a broader one (`claude-fable-5`, `claude-fable`) steps Tier 4 down to `opus` unless an un-denied Fable version is allowlisted; elsewhere a blocked alias steps down.
+**Tier resolution and fallback.** Tiers are provider-neutral; each harness maps the tiers it has (Claude Code: the table above; Codex/Gemini: the tier-map; Pi/omp: role-models). A requested tier resolves to that tier's model when the provider has one and it is allowed (Claude Code: the effective `availableModels` key is absent or lists it); otherwise to the highest allowed tier below it (3 -> 2 -> 1). Resolution never goes upward and never fails a spawn for lack of a tier. Tier 3 is the top tier; a leftover request for Tier 4 resolves by the same rule, to `opus` on Claude Code. A floor of "Tier 3 or above" is met by any result at or above it; only a result below a floor makes the conductor surface to the operator instead of spawning. When the resolved model differs from the request, note it on the `Tier:` line, e.g. `Tier: 2 (resolved: haiku - sonnet not allowed)`. To resolve, run `bin/ds-models --resolve-tier <N> [--floor <F>] --harness claude|codex|gemini` (pass `--harness`; it is detected only in Claude Code and Codex, and an undetected harness exits 2): it prints that `Tier:` line, reads the effective `availableModels` and managed `deniedModels` (Claude Code; it cannot read MDM or server-managed settings, so pass `--available-models` when those set the allowlist) or the tier-map (Codex/Gemini), and exits 3 when the result is below the floor. On every provider (detected from `CLAUDE_CODE_USE_*`, or pass `--provider`) an alias is allowed when an `availableModels` entry covers the model it resolves to there and no `deniedModels` entry does; the resolver keeps that alias-to-model table from the Claude Code docs, and `ANTHROPIC_DEFAULT_<FAMILY>_MODEL` overrides it. On Agent Platform, for example, `opus` is Opus 5.5, so under the default prefix matching `claude-opus-5` covers it and `claude-opus-4` does not (on the Anthropic API substitution would still permit the alias); under `exact` matching `claude-opus-5` does not either. On Bedrock and Mantle an entry must also carry the provider prefix of the id (`us.anthropic.`, `anthropic.`), and on Agent Platform the id's `@date` when it has one, unless `modelOverrides` maps the model (`bin/ds-models --help` has the full rule). Only on the Anthropic API and Claude Platform on AWS does Claude Code run a blocked alias on the newest permitted version of its family: there any un-denied version entry such as `claude-opus-4-6` permits the alias, and a `deniedModels` entry for the alias's own Opus version (`claude-opus-5-5`) leaves `opus` permitted while a broader one (`claude-opus-5`, `claude-opus`) steps Tier 3 down to `sonnet` unless an un-denied Opus version is allowlisted; elsewhere a blocked alias steps down.
 
-**Project tier requirements.** A project may require a tier for a role or task class in its own `AGENTS.md` or project skill (e.g. "first builds of a promo film are Tier 4"); the conductor declares that tier, resolves it by the fallback rule above, and `model_profile: budget` never lowers it. A project requirement can raise a spawn's tier but never lowers a mandated Tier-3-or-above floor (Mandatory Tier-3 review escalation and Plan+ADR-tier authoring floor, below); on Claude Code `hooks/enforce-tier.py` backstops those floors.
+**Project tier requirements.** A project may require a tier for a role or task class in its own `AGENTS.md` or project skill (e.g. "first builds of a promo film are Tier 3"); the conductor declares that tier, resolves it by the fallback rule above, and `model_profile: budget` never lowers it. A project requirement can raise a spawn's tier but never lowers a mandated Tier-3-or-above floor (Mandatory Tier-3 review escalation and Plan+ADR-tier authoring floor, below); on Claude Code `hooks/enforce-tier.py` backstops those floors.
 
-**Mandatory Tier-3 review escalation.** When a unit is Elevated AND matches any of the following signals, the Skeptic (or security-auditor) reviewing that unit MUST be Tier 3 or above (`opus`, or Tier 4 `fable`), regardless of the agent's role default or the project `model_profile`:
+**Mandatory Tier-3 review escalation.** When a unit is Elevated AND matches any of the following signals, the Skeptic (or security-auditor) reviewing that unit MUST be Tier 3 or above (`opus`), regardless of the agent's role default or the project `model_profile`:
 - security, auth, crypto, payments, or secrets
 - irreversible operation: delete, migration, schema change, force push
 - novel architecture constraining future choices
 - high blast radius / shared-utility change (that term as defined in `content/sections/04-risk-classification.md` §Elevated routes), or, regardless of blast radius, a diff that authors or edits an LLM prompt, a confidence/quality/safety gate or its threshold, or sourcing/editorial policy logic
 - release, deploy, or production-state change
 
-This reuses the Elevated risk-signal vocabulary above. On these review spawns the conductor requests Tier 4: pass `model: fable` when the effective Claude Code settings `availableModels` key is absent or lists fable; otherwise pass `model: opus` (the Tier 3 fallback) - both satisfy the floor; `bin/ds-models --resolve-tier 4 --floor 3 --harness claude` makes this choice. `model_profile: budget` NEVER downgrades a mandated-Tier-3 Skeptic. When `availableModels` blocks a subagent's model, Claude Code runs it on a fallback instead of failing: for a blocked family alias the newest permitted version of that family (on providers that support substitution), else `CLAUDE_CODE_SUBAGENT_MODEL` if set, else the main conversation's model (the spawning subagent's for a nested one), with a warning for a top-level interactive subagent. So the conductor surfaces to the operator only when resolution lands below Tier 3 (neither `fable` nor `opus` available), rather than proceed on a fallback model. On Claude Code this rule is mechanically backstopped by `hooks/enforce-tier.py` (escalate-only, fail-open): it denies an explicit sub-Tier-3 `model` param on a mandated-Tier-3 review spawn (security-auditor always; skeptic when the brief matches an escalation signal) - the accept set is `opus` or `fable` (DS-226), both satisfying Tier 3 or above. It backstops four of the five signal categories - the novel-architecture signal is not keyword-detectable, and the hook guards the spawn-call param only, not the `CLAUDE_CODE_SUBAGENT_MODEL` env override.
+This reuses the Elevated risk-signal vocabulary above. On these review spawns the conductor declares Tier 3 and omits the `model` param (both reviewers default to Opus) or passes `model: opus`; `bin/ds-models --resolve-tier 3 --floor 3 --harness claude` checks that `opus` is allowed. `model_profile: budget` NEVER downgrades a mandated-Tier-3 Skeptic. When `availableModels` blocks a subagent's model, Claude Code runs it on a fallback instead of failing: for a blocked family alias the newest permitted version of that family (on providers that support substitution), else `CLAUDE_CODE_SUBAGENT_MODEL` if set, else the main conversation's model (the spawning subagent's for a nested one), with a warning for a top-level interactive subagent. So the conductor surfaces to the operator only when resolution lands below Tier 3 (`opus` not available), rather than proceed on a fallback model. On Claude Code this rule is mechanically backstopped by `hooks/enforce-tier.py` (escalate-only, fail-open): it denies an explicit sub-Tier-3 `model` param on a mandated-Tier-3 review spawn (security-auditor always; skeptic when the brief matches an escalation signal). It backstops four of the five signal categories - the novel-architecture signal is not keyword-detectable, and the hook guards the spawn-call param only, not the `CLAUDE_CODE_SUBAGENT_MODEL` env override.
 
 **Plan+ADR-tier authoring floor.** The architect, adr-generator, or product-discovery authoring a Plan+ADR-tier unit (`content/references/planning-artifacts.md` §Trigger table) stays at Tier 3 or above - `model_profile: budget` never downgrades it, and on Claude Code `hooks/enforce-tier.py` denies an explicit sub-Tier-3 `model` param on such a spawn whose brief names an ADR/architecture marker (best-effort).
 
@@ -7898,7 +8284,7 @@ The 5 Mandatory Tier-3 signal categories are untouched by this carve-out and sti
 
 **Frontmatter defaults and the model param.** Each agent's frontmatter `model:` encodes its role-default tier. Resolution precedence (Claude Code): `CLAUDE_CODE_SUBAGENT_MODEL` env var > spawn-call `model` param > frontmatter `model:` > inherited session model. Therefore:
 - To accept an agent's role default, the conductor OMITS the `model` param; the frontmatter supplies the model (a skeptic spawn with no param runs Opus).
-- To OVERRIDE for a specific spawn (upgrade a Tier-2 agent to Tier 3, or request Tier 4 (`fable`) for a mandated-Tier-3 review), the conductor passes an explicit `model` param, which wins.
+- To OVERRIDE for a specific spawn (upgrade a Tier-2 agent to Tier 3), the conductor passes an explicit `model` param, which wins.
 - Every agent declares an explicit frontmatter `model:` so an omitted param is always correct and a Sonnet-intended agent never silently inherits Opus from an Opus session.
 - Budget mode: see `model_profile` above (one tier below the tier the spawn would otherwise get, via the param only).
 
@@ -7906,7 +8292,7 @@ The 5 Mandatory Tier-3 signal categories are untouched by this carve-out and sti
 
 **When to declare Tier 1:** task is clearly shallow - existence checks, simple file reads, format validation, lightweight synthesis. Only go Tier 1 when confident the output quality floor is not a concern.
 
-**When to escalate:** upgrade a Tier-2 role to Tier 3 (or Tier 4) when the task demands maximum reasoning depth - security adversarial review, complex architecture design with novel tradeoffs, full blast-radius analysis across a large unknown codebase. Include a justification parenthetical.
+**When to escalate:** upgrade a Tier-2 role to Tier 3 when the task demands maximum reasoning depth - security adversarial review, complex architecture design with novel tradeoffs, full blast-radius analysis across a large unknown codebase. Include a justification parenthetical.
 
 **Codex/Gemini:** If `~/.agentic/tier-map.yml` (or a project-local `.agentic/tier-map.yml`) exists, the conductor resolves tier to a model name from that file and passes `--model <name>` on the CLI invocation. If neither file exists, the conductor omits `--model` entirely and the CLI uses its session default - there is no hardcoded fallback model list anywhere in the repo or adapters. Tier routing for Codex/Gemini is fully opt-in; users author the tier-map file themselves. See `content/references/tier-map-example.yml` for the format. A tier the map lacks resolves by the fallback rule above.
 
@@ -8589,6 +8975,7 @@ Every Skeptic spawn prompt MUST include the following block in this order, after
 | `/ds-ticket-triage` | the triage artifact's filename stem |
 | `/ds-init-project` | `init-project-<run id>-e<N>`: run id is 4 hex characters minted once at the start of the run, N the `edit` iteration (0 first) |
 | `/ds-wrap` (only when spawned as `skeptic`; the command specifies a general-purpose spawn, which the hook does not gate) | `wrap-<run id>` (4 hex characters minted once per run), plus `-memory` for the memory-curation review |
+| Document work (`content/references/worktree-lifecycle.md` §Document work) | `doc-<id>`: 4 hex characters minted once at classification |
 
 - If the composed KEY ends in `.` plus 1-5 letters or digits, append `-review`: the hook reads such an ending as a file extension.
 - Inside `/ds-implement-ticket`, `$UNIT_KEY` is this KEY for the review at hand: BASE for a whole-change review, BASE`-u-${unit_slug}` for a per-unit review, BASE`-single` for the single-review route's Phase 6.
@@ -8775,7 +9162,7 @@ The primary agent tracks contested findings across rounds. After 2 re-routes on 
 
 The number of permitted Skeptic rounds scales with task complexity:
 
-- **Simple/targeted changes** - a unit that meets the simple/targeted-unit mechanical metric (`content/sections/04-risk-classification.md` §Simple/targeted unit (mechanical metric)): Skeptic loop is capped at **1 round**. This overrides the 2-re-route rule above for this category. The Skeptic still runs at least once - this lever caps loop depth, it does not skip review. After round 1 a cap blocker (`content/sections/05-qa-gate.md` §Re-route limits) escalates to the human. Otherwise one fix pass covers the clear findings, the rest ship as accepted debt, and there is no re-review.
+- **Simple/targeted changes** - a unit that meets the simple/targeted-unit mechanical metric (`content/sections/04-risk-classification.md` §Simple/targeted unit (mechanical metric)): Skeptic loop is capped at **1 round**. This overrides the 2-re-route rule above for this category. The Skeptic still runs at least once - this lever caps loop depth, it does not skip review. After round 1 a cap blocker (`content/sections/05-qa-gate.md` §Re-route limits) escalates to the human. Otherwise one fix pass covers the clear findings, the rest ship as accepted debt under the PR's `## Limits we accept`, and there is no re-review.
 - **Standard Elevated changes**: the 2-re-route rule above applies - if the same finding appears in 2 or more Skeptic responses without resolution, take the cap exit.
 - **Single-review route** (`content/sections/04-risk-classification.md` §Elevated routes): at most 2 rounds. If a round has no open Critical, one engineer fix pass covers every open finding except deferred Minors, then the loop exits clean with no re-review. If round 1 has a Critical, one fix pass, then round 2. A Critical still open after round 2 escalates (`cap_reached`). On this route this rule replaces the simple/targeted 1-round cap.
 - **Architect-plan review** (KEY `-plan`): at most 2 rounds. Never a round 3. An open cap blocker (`content/sections/05-qa-gate.md` §Re-route limits) goes to the operator as one `## Operator decisions` item tagged `[stop: ratify - plan-review cap]`, and the answer stands in for the sign-off. With none, revise the plan for the open findings and build it without asking; code review and QA are the check, and this exit stands in for the sign-off.
@@ -8788,7 +9175,7 @@ The number of permitted Skeptic rounds scales with task complexity:
 
 **Why this exists.** A single session spent ~10 hours and ~15 Skeptic rounds on a 6-unit change. Seven of those rounds went to ONE unit whose entire output was an enforcement gate that shipped zero user-visible behavior change, and it blocked the three units that carried the actual value. Every finding, including Minors, got its own full engineer+Skeptic cycle. The conductor set an explicit stop condition at round 5 and then abandoned it under review pressure. The methodology has extensive machinery against UNDER-verification (the re-route counter, the cognitive-surrender audit note, the calibration sampling) and had no brake at all on OVER-verification. This subsection is that brake.
 
-**1. Round budget.** Default cap of 3 Skeptic rounds per unit (2 on the single-review route and on architect-plan reviews, §Complexity-based round limit; the same Skeptic-loop cap named in `content/sections/05-qa-gate.md` §Re-route limits and `/ds-implement-ticket` Phase 6's `max_iterations`; the QA loop's cap is separate and stays at 3). `hooks/enforce-skeptic-round-cap.py` caps every KEY at 3; both 2-round caps are conductor-enforced. At the cap, what is still open decides the exit - never silent continuation. (a) A cap blocker is an open Critical, or an open Major touching security, auth, crypto, payments, secrets or an irreversible operation: escalate it to the human (`[stop: grant - review round]`; for a plan `[stop: ratify - plan-review cap]`), stating cost-to-date (rounds consumed, wall-clock or token cost if available, and CI cycle time when the unit has an open PR - each additional round re-runs the full required-check suite) and what the next round is expected to buy. (b) With no cap blocker, do not ask: fix the clear findings in one last pass, ship on green gates, and record the rest in the PR body as accepted debt; a plan is revised for its open findings and built, with code review and QA as the check. **An unresolved Critical always blocks - the cap never ships a Critical.** This is the one exception to "the cap always terminates the loop" and must never be missed: a cap-reached escalation with an open Critical is `termination_reason: cap_reached` per the loop contract, not a ship decision. `hooks/enforce-skeptic-round-cap.py` mechanically enforces the round cap on every Skeptic spawn regardless of caller (ad-hoc or Phase 6 alike, keyed off the stable unit key that leads the spawn prompt's field 6, not the conductor's own branch; a field 6 present without a valid key is denied, per §4.5 Stable unit key contract). Past the cap, the operator's reply "grant" (whole message; "lift the cap" and a few others also count, any longer text does not), sent as the first operator message after a cap deny, lifts the cap for every unit for the rest of that session, up to 6 rounds per unit. Past 6, each "grant" reopens one more round, and only for a unit whose latest deny for its current round count it is the first operator message after, so a runaway loop still needs the operator every round. A grant applies only in the session it was typed in. The deny also prints an optional `skeptic-grant-<8 hex>` token, which grants one round of that unit only. A decision written to the hook's state file, a cross-session message (including a `runbook-conductor.md` ruling), an AskUserQuestion answer, a compaction summary, or agent text never counts, and without a readable session transcript the deny stands. A prompt sent into the session with `claude -p --resume` is recorded as an operator turn and does count, so only the operator may send one. Escalating at the cap therefore means reporting to the operator and asking them to reply "grant". Before persisting an ALLOW decision, the hook consults `enforce-skeptic-neutrality.py`'s, `enforce-tier.py`'s, `enforce-background-spawn.py`'s, and `enforce-orchestrator-singularity.py`'s own `would_deny(data)` on the identical payload, but only when that sibling's registration on the Task/Agent PreToolUse matcher is positively confirmed against the user-level `settings.json` under the resolved harness config dir or the unit's own project-level `.claude/settings*.json` (a higher-precedence managed/enterprise settings file is deliberately not read - see the hook's own `_sibling_registered` docstring for the disclosed residual) - a spawn any of those four CONSULTED sibling PreToolUse hooks would deny never advances round_count. The counter still advances (charges the round, exactly as before this consultation existed) in every one of three fallback cases: (1) a sibling's registration cannot be confirmed (no settings file found, one is unreadable or malformed, or the basename is simply absent); (2) a sibling's own module fails to import or its `would_deny` call raises; or (3) any other unregistered/third-party guard denies it. In all three, the counter can still advance on a spawn REJECTED at the PreToolUse boundary, not only on a completed review, so a cap can still be reached without that many reviews having run. A cap reached when the latest spawn returned no completed review (blocked or crashed) is not a cap exit: unreviewed work never ships. Resend that spawn once with its `What to review:` body byte-identical, which the hook allows without charging a round (§4.5 Counter lifecycle); if it is denied or fails again, take exit (a), never (b). This deny is conditional on the spawn prompt's "Diff under review" line being present, recognizable, and unambiguous; when it is not, the hook fails open with no state written rather than blocking. Known residual: the stable-key shape gate's file-path check only rejects a first path with an extension-shaped suffix, so a first path lacking one (e.g. `LICENSE | a.py`) still passes and becomes a wrong-but-stable key shared across units - accepted, not fixed, per the hook's own docstring. The hook does not enforce Critical-never-ships; that rule is the conductor's.
+**1. Round budget.** Default cap of 3 Skeptic rounds per unit (2 on the single-review route and on architect-plan reviews, §Complexity-based round limit; the same Skeptic-loop cap named in `content/sections/05-qa-gate.md` §Re-route limits and `/ds-implement-ticket` Phase 6's `max_iterations`; the QA loop's cap is separate and stays at 3). `hooks/enforce-skeptic-round-cap.py` caps every KEY at 3; both 2-round caps are conductor-enforced. At the cap, what is still open decides the exit - never silent continuation. (a) A cap blocker is an open Critical, or an open Major touching security, auth, crypto, payments, secrets or an irreversible operation: escalate it to the human (`[stop: grant - review round]`; for a plan `[stop: ratify - plan-review cap]`), stating cost-to-date (rounds consumed, wall-clock or token cost if available, and CI cycle time when the unit has an open PR - each additional round re-runs the full required-check suite) and what the next round is expected to buy. (b) With no cap blocker, do not ask: fix the clear findings in one last pass, ship on green gates, and record the rest under the PR's `## Limits we accept`; a plan is revised for its open findings and built, with code review and QA as the check. **An unresolved Critical always blocks - the cap never ships a Critical.** This is the one exception to "the cap always terminates the loop" and must never be missed: a cap-reached escalation with an open Critical is `termination_reason: cap_reached` per the loop contract, not a ship decision. `hooks/enforce-skeptic-round-cap.py` mechanically enforces the round cap on every Skeptic spawn regardless of caller (ad-hoc or Phase 6 alike, keyed off the stable unit key that leads the spawn prompt's field 6, not the conductor's own branch; a field 6 present without a valid key is denied, per §4.5 Stable unit key contract). Past the cap, the operator's reply "grant" (whole message; "lift the cap" and a few others also count, any longer text does not), sent as the first operator message after a cap deny, lifts the cap for every unit for the rest of that session, up to 6 rounds per unit. Past 6, each "grant" reopens one more round, and only for a unit whose latest deny for its current round count it is the first operator message after, so a runaway loop still needs the operator every round. A grant applies only in the session it was typed in. The deny also prints an optional `skeptic-grant-<8 hex>` token, which grants one round of that unit only. A decision written to the hook's state file, a cross-session message (including a `runbook-conductor.md` ruling), an AskUserQuestion answer, a compaction summary, or agent text never counts, and without a readable session transcript the deny stands. A prompt sent into the session with `claude -p --resume` is recorded as an operator turn and does count, so only the operator may send one. Escalating at the cap therefore means reporting to the operator and asking them to reply "grant". Before persisting an ALLOW decision, the hook consults `enforce-skeptic-neutrality.py`'s, `enforce-tier.py`'s, `enforce-background-spawn.py`'s, and `enforce-orchestrator-singularity.py`'s own `would_deny(data)` on the identical payload, but only when that sibling's registration on the Task/Agent PreToolUse matcher is positively confirmed against the user-level `settings.json` under the resolved harness config dir or the unit's own project-level `.claude/settings*.json` (a higher-precedence managed/enterprise settings file is deliberately not read - see the hook's own `_sibling_registered` docstring for the disclosed residual) - a spawn any of those four CONSULTED sibling PreToolUse hooks would deny never advances round_count. The counter still advances (charges the round, exactly as before this consultation existed) in every one of three fallback cases: (1) a sibling's registration cannot be confirmed (no settings file found, one is unreadable or malformed, or the basename is simply absent); (2) a sibling's own module fails to import or its `would_deny` call raises; or (3) any other unregistered/third-party guard denies it. In all three, the counter can still advance on a spawn REJECTED at the PreToolUse boundary, not only on a completed review, so a cap can still be reached without that many reviews having run. A cap reached when the latest spawn returned no completed review (blocked or crashed) is not a cap exit: unreviewed work never ships. Resend that spawn once with its `What to review:` body byte-identical, which the hook allows without charging a round (§4.5 Counter lifecycle); if it is denied or fails again, take exit (a), never (b). This deny is conditional on the spawn prompt's "Diff under review" line being present, recognizable, and unambiguous; when it is not, the hook fails open with no state written rather than blocking. Known residual: the stable-key shape gate's file-path check only rejects a first path with an extension-shaped suffix, so a first path lacking one (e.g. `LICENSE | a.py`) still passes and becomes a wrong-but-stable key shared across units - accepted, not fixed, per the hook's own docstring. The hook does not enforce Critical-never-ships; that rule is the conductor's.
 
 **2. Value-per-round gate.** Before spawning round N+1, the conductor states, in one line, what shipped value that round buys - e.g. `[round-value: round 3 fixes the auth-bypass Critical, ships]`. If the honest answer is only "hardens infrastructure" or "improves a gate" with no behavior change reaching a user, the default is to defer the remaining findings to a follow-up rather than spend the round. Deferring to a follow-up means a `bin/ds-defer` entry plus a line in the end-of-run candidate list, never an unconfirmed ticket (`content/references/delegation-detail.md` §Follow-up Ticket Creation Discipline). This gate applies per round, independent of whether the 3-round cap has been reached - a unit can be argued out of round 2 on value grounds alone.
 
@@ -9232,7 +9619,7 @@ When using this strategy, the conductor declares before spawning:
 
 ```
 Risk: Elevated (multi-dimensional review) - [specific signal]
-Tier: 4 (mandated review; falls back to Tier 3 opus)
+Tier: 3 (mandated review)
 Fanning out correctness-Skeptic + security-auditor + perf-analyst in parallel.
 ```
 
@@ -9402,7 +9789,7 @@ The `Preset:` line is OPTIONAL. When absent, the conductor selects agent and tie
 
 **Schema (each preset entry):**
 - `agent`: string - which named agent to spawn (engineer, skeptic, architect, etc.)
-- `tier`: 1 | 2 | 3 | 4 - can only raise the spawn's tier above the agent's role default, never lower it
+- `tier`: 1 | 2 | 3 - can only raise the spawn's tier above the agent's role default, never lower it
 - `brief_prefix`: string - text prepended to the conductor's inline brief; may be empty
 
 The preset schema deliberately excludes `tool_scope` - on Claude, tool scoping is advisory documentation only (not harness-enforced), so embedding it in presets adds no enforcement value. Keep the preset surface minimal.
@@ -9500,7 +9887,7 @@ The principles are system-agnostic and apply to any orchestration agent capable 
 
 A foreground subagent blocks the main agent entirely. The main agent cannot respond to the user, cannot process other completions, and cannot provide progress updates while a foreground task is running. This is the most severe violation of the protocol — it converts the conductor into a blocked implementer.
 
-Background tasks free the main agent immediately. The main agent gives the user an upfront status update, stays available for follow-up questions, and reads the task's output when the completion notification arrives or when the result is needed.
+Background tasks free the main agent immediately. The main agent stays available for follow-up questions, and reads the task's output when the completion notification arrives or when the result is needed.
 
 ### Rule 2 — Parallel by default
 
@@ -9562,20 +9949,15 @@ Full specification of The Skeptic Protocol: `~/DinoStack/.claude/skills/dinostac
 
 **When background tasks are running, the main agent stays visible and responsive.**
 
-When spawning background tasks, the main agent immediately tells the user:
-- What is being worked on
-- Approximately how long it will take
-- What the main agent can answer right now without waiting
+After spawning, the main agent keeps working. When nothing is left but background work, it ends the turn with one `Waiting:` line per agent or command and nothing else (`content/references/conductor-turn-format.md` §7).
 
 When a background task completes, the main agent is notified, proactively reads its output, and presents a clear synthesis to the user. The main agent does not wait for the user to ask "is it done yet?" - it monitors and reports.
 
 If the user asks a question while tasks are running, the main agent answers directly from context. It does not defer with "waiting for the subagent to finish." Background work and foreground conversation are independent.
 
-**Phase breadcrumb convention** — At each natural orchestration boundary, include a `[phase: label]` marker in the status update to the user. These labels are emitted inline in conversation (not written to files), so they remain in the transcript on any termination - normal or abnormal. On normal session end they are also captured in context.md, which aids handoff. The transcript is the primary crash-recovery source; context.md is a bonus. This makes orchestration state crash-recoverable without any extra infrastructure.
+**Phase breadcrumb convention** - The identity line of a turn that has one carries a `[phase: label]` marker (`content/references/conductor-turn-format.md` §4). No turn is written to carry a marker, so a `Waiting:`-only message has none. After a crash, the spawns and returns in the transcript and the loop-state files show where work stood.
 
-Emit a phase label at: after spawning any agent, after any agent returns, after escalation, at task completion. When the same turn also carries an `## Operator decisions` block (see `content/sections/02-delegation.md`), the breadcrumb is emitted before that heading - it is never satisfied by placement after it.
-
-Format: `[phase: label]` — one line, no surrounding prose required. Add parenthetical detail when it aids recovery (round number, pending finding count, Worker progress).
+Format: `[phase: label]`. Add parenthetical detail when it aids recovery (round number, pending finding count, Worker progress).
 
 **Phase vocabulary:**
 
@@ -9602,8 +9984,6 @@ Format: `[phase: label]` — one line, no surrounding prose required. Add parent
 | `releasing` | Release orchestrator is executing the release sequence |
 | `dep-auditing` | Dependency auditor is scanning lockfiles and running vulnerability tools |
 | `complete` | All work done, synthesizing results |
-
-Example status update: "Skeptic spawned for round 1 review. [phase: skeptic-review (round 1)]"
 
 **Loop breadcrumb examples:**
 - `[loop: skeptic | iteration 1/3 | open findings: 2 Critical, 1 Major]`
@@ -9716,7 +10096,7 @@ No subagent - named or `general-purpose` - can spawn further subagents; the main
 
 **Default: background.**
 
-**Absolute rule:** All delegated tasks run in background by default. Foreground is permitted only for the direct-action cases listed in Rule 7. If you need the result of a background task, spawn it in background, give the user a status update, and wait for the completion notification rather than blocking inline.
+**Absolute rule:** All delegated tasks run in background by default. Foreground is permitted only for the direct-action cases listed in Rule 7. If you need the result of a background task, spawn it in background and wait for the completion notification rather than blocking inline.
 
 | Condition | Run mode |
 |---|---|
@@ -9736,7 +10116,7 @@ The standard orchestration sequence:
 1. **Decompose** - break the user's request into atomic units. Each unit should be a single concern that one focused Worker can implement correctly without needing context from other units' implementation details. "One agent, one task, one prompt."
 2. **Classify risk per unit** - each atomic unit gets its own risk classification. Some may be Low (no Skeptic), some Elevated (Worker + Skeptic).
 3. **Spawn in parallel** - launch all independent Workers simultaneously (background). Sequence units that depend on each other's output.
-4. **Stay available** - tell the user what is running and what to expect; answer any follow-up questions directly.
+4. **Stay available** - answer any follow-up questions directly.
 5. **Review with appropriate scope** - apply "decompose implementation, not review" (see below).
 6. **Synthesize** - when Workers and Skeptics return, combine outputs into a clear summary.
 
@@ -9943,7 +10323,7 @@ Two track agents spawned in parallel in the same directory. Track A checks out i
 
 **"Looks simple" rationalization** — Classifying work as Low risk to avoid delegation on genuinely risky work. Simple-looking tasks are where The Skeptic Protocol is most often skipped and where unreviewed errors accumulate. "Looks simple" is not a Low signal — apply the uncertainty rule and classify as Elevated when any doubt exists.
 
-**Deferring synthesis** — Waiting for all background tasks to complete before responding to the user at all. The main agent should give an upfront status update immediately after spawning, and answer follow-up questions from context while tasks run.
+**Deferring synthesis** - Waiting for all background tasks to complete before responding to the user at all. The main agent answers follow-up questions from context while tasks run.
 
 **Softening adversarial briefs** — When passing a domain adversarial brief to a Worker (for The Skeptic Protocol), the main agent must pass it verbatim. Summarizing or softening the brief degrades adversarial independence.
 
@@ -9975,7 +10355,7 @@ The Subagent Protocol does not replace The Skeptic Protocol — it provides the 
 
 When spawning an `engineer` Worker on an Elevated-risk task, the conductor includes an execution contract block in the spawn prompt. The canonical template lives in `METHODOLOGY.md` (Worker preamble section). Required: outputs, tool_scope, completion_conditions. Optional: budget (advisory, not enforced). Conditional: output_paths (required when pre-specified by the architect plan, otherwise "conductor-directed").
 
-The conductor OMITS the `model` param to accept the spawned agent's frontmatter role-default tier (see the Role-default tier table in `content/references/risk-config-and-tiers.md`); it passes an explicit `model` param only to OVERRIDE a specific spawn - upgrading a Tier-2 agent to Tier 3, Tier 4 (`fable`) for a mandated-Tier-3 review, a budget downgrade, or a Tier-1 mechanical task. Claude Code: `haiku`/`sonnet`/`opus`/`fable` for the override; other harnesses resolve from tier-map or omit. Codex/Gemini: if a tier-map file exists (`.agentic/tier-map.yml` project-local or `~/.agentic/tier-map.yml` user-global), pass `--model <resolved-name>` from it; if no tier-map exists, omit `--model` and the CLI uses its session default (there is no hardcoded fallback). The model param is an implementation detail of the spawn call, not part of the spawn prompt text.
+The conductor OMITS the `model` param to accept the spawned agent's frontmatter role-default tier (see the Role-default tier table in `content/references/risk-config-and-tiers.md`); it passes an explicit `model` param only to OVERRIDE a specific spawn - upgrading a Tier-2 agent to Tier 3, a budget downgrade, or a Tier-1 mechanical task. Claude Code: `haiku`/`sonnet`/`opus` for the override; other harnesses resolve from tier-map or omit. Codex/Gemini: if a tier-map file exists (`.agentic/tier-map.yml` project-local or `~/.agentic/tier-map.yml` user-global), pass `--model <resolved-name>` from it; if no tier-map exists, omit `--model` and the CLI uses its session default (there is no hardcoded fallback). The model param is an implementation detail of the spawn call, not part of the spawn prompt text.
 
 Four spawn-prompt obligations are wider than this contract and are stated in Section 11 rather than here, because they hold for every Worker on every path rather than for contract-carrying `engineer` spawns only: the `.agentic/context.md` content, the `SESSION_KEY` line, spawn-brief provenance, and the brief section form. See Section 11, "**Spawning Workers**", "**`SESSION_KEY` at spawn time**", "**Spawn-brief provenance**", and "**Brief section form**".
 
@@ -10646,7 +11026,7 @@ Public API: Read-only reference document. Consumers (shipped across units
             U1-U4 of the ticket-rework Plan; live on main):
             content/commands/ds-implement-ticket.md (Phase 1 detection +
             notice, Phase 9 ledger write, Phase 2 risk floor, Phase 3
-            architect-brief callout, Phase 6 Skeptic-brief callout, Tier-4
+            architect-brief callout, Phase 6 Skeptic-brief callout, Tier-3
             escalation at 2+ prior attempts);
             content/commands/ds-ticket-triage.md (per-entry ledger read,
             [REWORK xN] badge, lane rule);
@@ -10701,7 +11081,7 @@ This is a deliberate scope cut, not an oversight, and the reason is measured rat
 
 There is no tracker-side signal anywhere in this ecosystem that distinguishes "this ticket regressed and came back" from "this ticket always needed another wave." Building a discriminator against data that doesn't exist would mean guessing, and a guessed discriminator that's wrong in either direction is worse than no discriminator: a false "this is fine, just continuation" suppresses exactly the case the operator asked to be told about.
 
-**The operator decided a second invocation on the same ticket IS the event worth flagging, discriminator or not.** Historically this fires on 8 of 37 tickets (22%) - not rare, but far from every ticket, and the operator accepted that rate rather than asking for a smarter filter. If the notice turns out to read as noise on planned multi-wave work, the fix is to raise the Tier-4 threshold (currently 2+ prior attempts), not to retrofit a discriminator onto data that isn't there.
+**The operator decided a second invocation on the same ticket IS the event worth flagging, discriminator or not.** Historically this fires on 8 of 37 tickets (22%) - not rare, but far from every ticket, and the operator accepted that rate rather than asking for a smarter filter. If the notice turns out to read as noise on planned multi-wave work, the fix is to raise the escalation threshold (currently 2+ prior attempts), not to retrofit a discriminator onto data that isn't there.
 
 ## Ledger schema
 
@@ -10817,25 +11197,25 @@ Applying the null-render rule: `<r>` renders `n/a` when `skeptic_rounds` is null
 |---|---|---|---|
 | 0 | No change - normal classification applies | No change | No callout |
 | 1 | Floored to Elevated (never Trivial, never Low) | Role default (omit param) | Independent top-level callout naming the prior PR, risk class, Skeptic rounds, and QA status; architect is instructed to identify what the prior attempt missed and add a `qa_criteria` scenario exercising the regression; the same callout is added to the Skeptic brief instructing it to verify that failure mode is addressed, not only review the new diff |
-| 2+ | Floored to Elevated | **Tier 4** (falls back to Tier 3): pass `model: fable` when the effective Claude Code settings `availableModels` key is absent or lists fable; otherwise pass `model: opus` (`bin/ds-models --resolve-tier 4 --floor 3 --harness claude` makes this choice) | Same callout as the 1-attempt row |
+| 2+ | Floored to Elevated | **Tier 3**: pass `model: opus`; neither `model_profile: budget` nor the small-unit Tier-2 carve-out lowers it | Same callout as the 1-attempt row |
 
-The Elevated floor and the Tier-4 escalation at 2+ attempts are both command-scoped triggers, not additions to the global Elevated-signal list or the Mandatory Tier-3 escalation category count - neither widens the always-loaded signal tables that other parts of the methodology reference by exact count. The architect callout is deliberately an independent top-level block in the brief, not nested inside a "prior ticket context" section that gets omitted whenever there's nothing to summarize from tracker comments - the two situations are unrelated, and gating the rework callout on tracker-comment presence would silently drop it in the single most common case: a `TRACKER=none` project, where the ledger is exactly the kind of prior-attempt signal that has no tracker-comment equivalent to omit alongside.
+The Elevated floor and the Tier-3 escalation at 2+ attempts are both command-scoped triggers, not additions to the global Elevated-signal list or the Mandatory Tier-3 escalation category count - neither widens the always-loaded signal tables that other parts of the methodology reference by exact count. The architect callout is deliberately an independent top-level block in the brief, not nested inside a "prior ticket context" section that gets omitted whenever there's nothing to summarize from tracker comments - the two situations are unrelated, and gating the rework callout on tracker-comment presence would silently drop it in the single most common case: a `TRACKER=none` project, where the ledger is exactly the kind of prior-attempt signal that has no tracker-comment equivalent to omit alongside.
 
 ## Known limitations
 
-- **Tier-4 cost on planned multi-wave tickets.** A ticket that always needed several invocations (not rework in the everyday sense, just a big ticket) will draw a Fable-tier Skeptic on its third and later waves, because `PRIOR_ATTEMPTS >= 2` cannot distinguish "this needed three waves all along" from "this came back twice because something broke." This is advisory-only, with no mechanical hook backstop - a command-scoped trigger like this one is invisible to the hook that backstops the five *global* Tier-3 signal categories, so the conductor's explicit `model: fable` (or `opus` fallback) declaration is the only enforcement here - pass `model: fable` when the effective Claude Code settings `availableModels` key is absent or lists fable; otherwise pass `model: opus` (`bin/ds-models --resolve-tier 4 --floor 3 --harness claude` makes this choice). If this proves costly in practice, the fix is a one-number reversal of the threshold, not a new discriminator.
+- **Tier-3 cost on planned multi-wave tickets.** A ticket that always needed several invocations (not rework in the everyday sense, just a big ticket) keeps an Opus Skeptic on its third and later waves even under `model_profile: budget`, because `PRIOR_ATTEMPTS >= 2` cannot distinguish "this needed three waves all along" from "this came back twice because something broke." This is advisory-only, with no mechanical hook backstop - a command-scoped trigger like this one is invisible to the hook that backstops the five *global* Tier-3 signal categories, so the conductor's explicit `model: opus` param is the only enforcement here. If this proves costly in practice, the fix is a one-number reversal of the threshold, not a new discriminator.
 - **Pre-PR failures are never recorded.** A run that stalls before any PR opens (a Skeptic-loop cap, a QA-loop cap, a fix-loop exhaustion, before Phase 9 is ever reached) writes nothing to the ledger. This is deliberate - there is no PR number to anchor a record to - but it means "no notice" does not mean "no prior work was ever attempted," only "no prior work reached the point of opening a PR."
 - **Cold start.** Only attempts that open a PR after this feature was adopted are ever recorded; there is no backfill from git or tracker history.
 - **Machine-local ledger.** The ledger file is gitignored and local to the machine that ran the attempt. A teammate's prior attempt on the same ticket, run from a different machine, is invisible to this detector.
 - **No ticket identity, no detection.** Pure-freeform work with no ticket ID (`TRACKER=none` with no ticket reference at all) is inert by design - there is nothing to key a ledger lookup on, and that is semantically correct rather than a gap.
 - **A human fix with no AE attempt is invisible.** If a human fixed the ticket by hand and AE is now asked to work on it again, there is no ledger record to find, because AE never opened a PR for it.
-- **The notice fires on planned continuation by design, and that's accepted, not a bug.** See "What this is, and deliberately is not" above - if this reads as noisy in practice, raise the Tier-4 threshold; do not add a discriminator against data this ecosystem does not produce.
+- **The notice fires on planned continuation by design, and that's accepted, not a bug.** See "What this is, and deliberately is not" above - if this reads as noisy in practice, raise the escalation threshold; do not add a discriminator against data this ecosystem does not produce.
 - **`O_APPEND` is not atomic over NFS.** See Concurrency rationale above.
 - **Always-loaded cost.** This feature adds effectively nothing to the always-loaded methodology body - the read-on-trigger reference you are reading now lives entirely under `content/references/`, which `scripts/build-methodology.sh` does not touch (it assembles only from `content/sections/`). Any cost that does land in an always-loaded file (a config-toggle-count bump, a Tier-3 category note) is deliberately minimal and tracked by the doc-sync obligation.
 
 ## Config toggle
 
-`rework_detection` - boolean, default `true`. Absent key resolves to `true`. When `false`, the Phase 9 write, the Phase 1 detection read, the notice, the triage badge, and the escalation (risk floor and Tier-4 bump) are all disabled - the feature goes fully dark with a single toggle. See `content/references/risk-config-and-tiers.md` §Config Toggle Catalog (behavioral) for the canonical toggle-count entry.
+`rework_detection` - boolean, default `true`. Absent key resolves to `true`. When `false`, the Phase 9 write, the Phase 1 detection read, the notice, the triage badge, and the escalation (risk floor and Tier-3 request) are all disabled - the feature goes fully dark with a single toggle. See `content/references/risk-config-and-tiers.md` §Config Toggle Catalog (behavioral) for the canonical toggle-count entry.
 
 ---
 
@@ -11182,7 +11562,10 @@ Purpose: Full reference for worktree and branch lifecycle command blocks
          when the launching tool call returns and outlives the agent's run,
          so closing it belongs to the spawning agent - referenced by the
          qa-gate boot pattern and the engineer/qa-engineer runtime
-         smoke-test caveats).
+         smoke-test caveats), the Document work section (how one writer
+         works in place in a repository kept for documents), and the
+         Repositories without a remote section (local base, fix passes and
+         delivery when `git remote` prints nothing).
 
 Public API: Read-only reference document. Cross-referenced from:
             content/sections/11-worktree-lifecycle.md (inline pointers replacing
@@ -11194,7 +11577,8 @@ Public API: Read-only reference document. Cross-referenced from:
             content/rules/conventions.md §Git Workflow (rework-vs-superseding
             bullet points here for the round-N mechanic; also the
             Implicit Trivial batching exception in the live-testing
-            paragraph, "Commit each fix immediately during testing"),
+            paragraph, "Commit each fix immediately during testing"; and its document-work
+            and no-remotes rules),
             content/sections/04-risk-classification.md §Trivial signals
             (pointer to the Implicit Trivial batching section),
             content/references/code-standards-detail.md (browser-verification
@@ -11280,9 +11664,9 @@ A carrier is any linked checkout created for one job. Its purpose, not its path,
 | Integration | `.agentic/worktrees/${FEATURE_BRANCH}` | the conductor |
 | Runtime/evidence | a QA dev-server checkout, staged probes, `.agentic/evidence/` a later step reads | the conductor; processes it started belong to the spawning agent (§Agent-spawned process lifetime ownership) |
 
-**Completion event (every purpose).** A carrier's work is complete when the review gates on its output have returned, or the work is abandoned, and its agent will be sent no further work. An agent stopping is not completion - it can be resumed after it returns - and ticket close and PR merge are never the trigger.
+**Completion event (every purpose).** A carrier's work is complete when the review gates on its output have returned, or the work is abandoned, and its agent will be sent no further work. An agent stopping is not completion, because it may still be sent work, and ticket close and PR merge are never the trigger. On Claude Code a finished agent can be resumed only while its isolation folder exists. Claude Code deletes that folder itself, ignored files included, when the agent finishes with a clean `git status` and no new commits, even on another branch. A resume would then run in the parent's checkout, so `hooks/deny-removed-worktree-resume.py` refuses it: start a new agent.
 
-**Disposition.** At completion run `ds-retire-carrier <path>`. It removes the checkout only, never the branch, and only when it is unlocked, clean (no skip-worktree or assume-unchanged path hiding edits), has no git operation in progress, holds no protected ignored content (authored `.agentic/` files including `.agentic/evidence/`, `docs/planning/`, `.env*`, `*.local`; detached checkouts use the strict allowlist, which the primary checkout's `.agentic/config.json` `worktree_cleanup_strict_allowlist` can extend but never past that protected list, including inside a directory a pattern matches; an ignored directory holding no file at any depth is not content), contains no other registered worktree or nested repository, and every commit named by anything that dies with its private gitdir (its HEAD and other `*_HEAD` files, its per-worktree refs, its reflogs; one that cannot be parsed holds) stays pinned after removal by a local branch, a branch reflog, or a live origin branch tip. Otherwise it records a hold - path, owner, reason, revisit event - in the primary checkout's `.agentic/worktree-cleanup-skips.jsonl`. Before it records a hold on a detached checkout (automatic or `--hold`, never under `--dry-run`), it pins on `carrier-pin/*` each of those commits that a local branch, a branch reflog or an `origin/*` remote-tracking ref holds at that moment and neither the resolved base nor an existing pin contains, and lists them under the record's `pinned`; deleting that branch later cannot strand the checkout. A commit no ref holds is not pinned this way; that stays `--pin`'s job. A harness-locked checkout is held; measurements disagree on whether the harness releases its lock when the agent returns or when the session ends, so re-run at `/ds-wrap` Step 5 or the next session start.
+**Disposition.** At completion run `ds-retire-carrier <path>`. It removes the checkout only, never the branch, and only when it is unlocked, clean (no skip-worktree or assume-unchanged path hiding edits), has no git operation in progress, holds no protected ignored content (authored `.agentic/` files including `.agentic/evidence/`, `docs/planning/`, `.env*`, `*.local`; detached checkouts use the strict allowlist, which the primary checkout's `.agentic/config.json` `worktree_cleanup_strict_allowlist` can extend but never past that protected list, including inside a directory a pattern matches; an ignored directory holding no file at any depth is not content), contains no other registered worktree or nested repository, and every commit named by anything that dies with its private gitdir (its HEAD and other `*_HEAD` files, its per-worktree refs, its reflogs; one that cannot be parsed holds) stays pinned after removal by a local branch, a branch reflog, or a live origin branch tip. A wholly ignored `.agentic/` is checked file by file against the same scratch list. Otherwise it records a hold - path, owner, reason, revisit event - in the primary checkout's `.agentic/worktree-cleanup-skips.jsonl`. Before it records a hold on a detached checkout (automatic or `--hold`, never under `--dry-run`), it pins on `carrier-pin/*` each of those commits that a local branch, a branch reflog or an `origin/*` remote-tracking ref holds at that moment and neither the resolved base nor an existing pin contains, and lists them under the record's `pinned`; deleting that branch later cannot strand the checkout. A commit no ref holds is not pinned this way; that stays `--pin`'s job. Neither is one that only `FETCH_HEAD` names: it arrived with a fetch and is not the checkout's own work, though it is still checked before removal. A harness-locked checkout is held; measurements disagree on whether the harness releases its lock when the agent returns or when the session ends, so re-run at `/ds-wrap` Step 5 or the next session start.
 
 **Releasing holds.** Holds belong to the repo's conductor role; the recorded owner is for audit. Any conductor in the repo may re-run a hold: an automatic hold is re-evaluated against live state on every run. An explicit hold (`--hold`, for what the tool cannot see: a live process, a pending consumer, a planned resume, unknown ownership, a path dependency) is honored until a re-run passes `--release`, which a conductor passes only after observing its revisit event. Unpinned commits are released by pushing or merging them, or by `--pin`, which keeps them on a local `carrier-pin/*` branch. A `carrier-pin/*` branch stays until the base contains its exact commit or it is released by hand (§Branch prune). Protected content, evidence included, is released by copying or deleting it after its consumer has read it. `/ds-wrap` Step 5 and the session-start preflight list open holds with `ds-retire-carrier --list-holds`. One hold per path: a blanket "preserve every worktree" instruction is not a hold - narrow it to per-path holds after checking what each path preserves.
 
@@ -11722,6 +12106,35 @@ from the Trivial tier by the classifier (§Trivial signals in
 `content/sections/04-risk-classification.md`) and therefore never reach
 this mechanism.
 
+## Document work
+
+The definition is in `content/rules/conventions.md` §Git Workflow. Both halves must hold: the repository is kept for documents, and the task writes only documents. Helper scripts kept beside the documents do not make it a software repository, but a change to one is code. Agent instructions are never documents: `AGENTS.md`, `CLAUDE.md` and their variants, skills, commands, prompts, and any file the project's instructions import or its configuration names as a fallback. A repository that also holds software is mixed and keeps the isolated route for every task. This applies with or without a remote, before the first commit, and in a folder without Git.
+
+1. **Decide at classification**, from the folder listing and the project instructions, before any fetch, worktree or spawn. State it with the risk as `Document work doc-<id>: <files>`, where `<id>` is 4 hex characters minted once. Run no Git setup and ask no Git question.
+2. **Record the starting state.** In the project folder, save `find . -type f -not -path './.git/*' -not -path './.agentic/*' -exec shasum {} + | sort -k 2` to a private `mktemp -d` folder. It covers files that already had edits, and folders without Git.
+3. **One writer, at every tier.** Low only drops the Skeptic; the conductor still does not write the files itself. Spawn one general-purpose subagent without isolation (`general-purpose` on Claude Code; on Codex, a `worker` reserved with `--document`, `docs/codex-worker.md`). Name every file it may write, by absolute path. Give each file to one writer at a time. When a Skeptic will review, write an outcome rubric from the user's request, with each row typed `deterministic` or `judgment` (`content/references/planning-artifacts.md` §Brief template), and put it in both the writer's and the reviewer's brief.
+4. **Existing files.** The writer works from the file on disk, including uncommitted edits. Before changing one it copies it to its own `mktemp -d` folder and returns that path. It makes targeted edits, never a whole-file rewrite, and touches no other file. Neither the writer nor the conductor runs `git stash`, `checkout`, `restore`, `reset`, `clean`, `add` or `commit`.
+5. **Compare.** After the writer returns, run the command from item 2 again and `diff` the two lists. Report any changed file that was not named, and do not revert it: it may be the user's own edit.
+6. **Review.** Risk tier is unchanged: a research note or deck is Elevated. Its route is the one the active profile gives (`content/sections/04-risk-classification.md` §Elevated routes). On the full route, which `strict` always takes, the plan is reviewed before the writer is reserved or spawned. On either route a fresh Skeptic reviews the finished files with the document brief of `content/commands/ds-skeptic.md`, plus a check of cited sources. Field 6 is `doc-<id> | <files>` and names the saved copy of each file that existed before. A fix goes to a new writer under these same rules.
+7. **Deliver.** The files are already in place. Leave them uncommitted and say where they are. Commit, push or open a PR only when the operator or the project's instructions ask for it.
+
+If a file outside the list or any code turns out to be needed, the writer stops and the conductor reclassifies the task.
+
+## Repositories without a remote
+
+This covers code and every other isolated task when `git remote` prints nothing. A remote with another name is not this case.
+
+- **Base:** the declared `BASE_BRANCH`, else the branch checked out in the primary checkout, also when resolved from a linked worktree. Leftover branches named `develop` or `main` do not count. If the declared branch does not exist, or no branch is checked out, stop and report it. The worktree branches from the base and the diff is reviewed against it. The worker does not see uncommitted edits; name any that matter in the brief.
+- **Fix passes:** a new worker continues the unmerged local branch, in its worktree or in a new worktree on that branch, with no fetch or push. This replaces the `origin` steps of "Fix passes" (`content/sections/02-delegation.md`) and §Round-N rework mechanic. Git allows a branch in one worktree only, so before using a new one, retire the old one or run `git checkout --detach` in it. On Codex, reserve with `--ticket-branch <branch>`.
+- Without a commit, or without Git, an isolated worker cannot start. Report that and stop; creating the repository or its first commit is the operator's decision.
+- `/ds-implement-ticket` delivers by PR and still needs a remote.
+
+**Deliver without a remote.** When `git remote` prints nothing and the branch has passed every check its risk tier requires, run exactly this in the primary checkout, with the base branch checked out:
+
+`git merge --ff-only --no-autostash --no-overwrite-ignore <branch>`
+
+Keep both `--no-` flags: without them Git can replace an ignored local file or stash local edits. The merge is the delivery; there is no PR, and only committed files are delivered. If Git refuses, it has changed nothing. Never stash, commit, move or discard a local file to make it pass. If the base moved, send a fix pass in a new worktree from the new base that cherry-picks the branch's commits. If a local file is in the way, or another branch is checked out, leave the branch and report its name, the reason and the merge command.
+
 ## Session-start prune script
 
 Run at session start (conductor preflight) - ONCE per session, not before every subagent spawn:
@@ -11905,7 +12318,7 @@ Closing what you spawned is therefore the spawning agent's responsibility: the h
 
 Two rules make closing possible:
 
-- **Record the pid at launch.** Save `$!` in the same Bash call that starts a background process, and kill that pid at teardown. Before killing, confirm it is still your process (`ps -p <pid> -o command=` matches what you launched); if not, do not kill it. A name pattern (`pkill -f`) can match a process you did not start. A launcher that forks its server (`npm run dev`) leaves the child running when only the recorded pid dies, so kill its children first (`pkill -P <pid>`, then `kill <pid>`).
+- **Record the pid at launch.** Start a background process with `bash -c 'set -m; <cmd> & echo $!'`, which gives it its own process group, and stop it at teardown with `kill -TERM -<pid>`. That also ends its children, which killing only the pid leaves running (`npm run dev` forks its server). First run `ps -p <pid> -o command=`: if it shows a command you did not launch, do not kill it. A name pattern (`pkill -f`) can match a process you did not start.
 - **Close each chrome-devtools page you created.** Every `new_page` you call gets a matching `close_page` before you return. Never close a page you did not open: the operator and other agents share that Chrome, and its pages are theirs.
 
 Treat "restarted and verified" from an agent as a claim about the moment it was verified, never as a promise of availability afterward: the process does survive the run, and closing it stays the booting agent's job.
@@ -12116,7 +12529,7 @@ This is a deliberate absence from the small set of items a project MAY declare -
 
 ## Pre-spawn stash fallback
 
-Pre-spawn safety net (fallback, not a substitute for isolation): before any non-isolated spawn that the conductor cannot avoid, the conductor stashes its scaffolding to keep it out of the subagent's working tree. On Claude Code, a non-isolated spawn of `engineer`/`qa-engineer`/`release-orchestrator` is mechanically DENIED by `hooks/enforce-worktree-isolation-spawn.py`, so for those three roles this fallback is reachable only via that hook's kill-switch for the two documented emergency cases below. For any other role (e.g. `investigator`, `architect`), a non-isolated spawn is still permitted on Claude Code - and on any other adapter, which has no such hook at all and relies on the prose rule alone (Claude Code's legacy `Task` tool name is also unenforced by this hook - see that hook's own Trigger docstring note) - the fallback below applies directly:
+Pre-spawn safety net (fallback, not a substitute for isolation): before a non-isolated spawn of `engineer`, `qa-engineer` or `release-orchestrator` that the conductor cannot avoid, the conductor stashes its scaffolding to keep it out of the subagent's working tree. Use it only when every uncommitted file is the conductor's own; otherwise do not spawn. No other role uses it, and document work never does. On Claude Code, a non-isolated spawn of `engineer`/`qa-engineer`/`release-orchestrator` is mechanically DENIED by `hooks/enforce-worktree-isolation-spawn.py`, so for those three roles this fallback is reachable only via that hook's kill-switch for the two documented emergency cases below. Other adapters have no such hook and rely on this prose alone (Claude Code's legacy `Task` tool name is also unenforced by this hook - see that hook's own Trigger docstring note):
 
 ```bash
 git stash push --include-untracked --keep-index --message 'conductor-scaffolding-pre-spawn'
@@ -13001,7 +13414,7 @@ qa_criteria:
 - **Pre-return self-check.** For Elevated work, resolve any Brief link and verify a nonempty outcome rubric with a `verification_type` on each line. Complete Simplest viable alternative. Unless `qa_skip` is set, ensure `qa_criteria.scenarios[]` covers each regression the plan could cause (on rework, the prior attempt's gap too).
 - Return your output as plain text. Do not wrap the plan in a code block.
 - <!-- shared:shell-portability -->Your shell may be zsh: use only syntax that bash and zsh both read, quote any argument that starts with `=` (`echo '==='`) or contains a glob meant for the command rather than the shell (`--include='*.ts'`), and do not define shell functions (a short name can collide with an alias).<!-- /shared -->
-- <!-- shared:resource-teardown -->Before returning, on every exit path, close what you opened: each `agent-browser` session you opened with a unique `--session <name>`, closed by that name only (never `close --all`, never the default session), each chrome-devtools page you created (`close_page`; never one you did not open) and each background process you started (save `$!` at launch, kill that pid). Shell variables do not survive between Bash calls, so print each pid and physical absolute temp path at creation. Use private `mktemp -d` directories outside Git working trees. At last use (PR drafts after successful submission), permanently delete only verified disposable scratch this session created. Hand off pending paths and cleanup ownership in your return. In a separate command, list recursively including hidden entries and compare with your creations. Recheck before each removal. Stop on sharing, links, Git metadata, unexpected entries, changed identity or contents, errors or uncertainty. Use `unlink` per regular file and `rmdir` on empty directories deepest first, by literal absolute path: no variables or loops. Never use Trash, globs, recursive deletion or cleanup traps. See conventions.md §Temp-file ownership and worktree-lifecycle.md §Agent-spawned process lifetime ownership.<!-- /shared -->
+- <!-- shared:resource-teardown -->Before returning, on every exit path, close what you opened: each `agent-browser` session you opened with a unique `--session <name>`, closed by that name only (never `close --all`, never the default session), each chrome-devtools page you created (`close_page`; never one you did not open) and each background process you started (launch with `bash -c 'set -m; <cmd> & echo $!'`, stop it and its children with `kill -TERM -<pid>`). Shell variables do not survive between Bash calls, so print each physical absolute temp path at creation. Use private `mktemp -d` directories outside Git working trees. At last use (PR drafts after successful submission), permanently delete only verified disposable scratch this session created. Hand off pending paths and cleanup ownership in your return. In a separate command, list recursively including hidden entries and compare with your creations. Recheck before each removal. Stop on sharing, links, Git metadata, unexpected entries, changed identity or contents, errors or uncertainty. Use `unlink` per regular file and `rmdir` on empty directories deepest first, by literal absolute path: no variables or loops. Never use Trash, globs, recursive deletion or cleanup traps. See conventions.md §Temp-file ownership and worktree-lifecycle.md §Agent-spawned process lifetime ownership.<!-- /shared -->
 
 ## Variants
 
@@ -13150,7 +13563,7 @@ Generate 2-3 plausible root causes ranked by likelihood. Test ONE hypothesis at 
 
 ### Phase 5: Conclusion
 
-Confirm the root cause with evidence that points to it directly. State specifically: what is wrong, where it is (file:line where possible), and the causal chain from the bug to the observed failure. Write the fix brief with concrete, specific instructions for the Worker: what to change, where, and any gotchas (related call sites, invariants to preserve, tests to update).
+Confirm the root cause with evidence that points to it directly. State specifically: what is wrong, where it is (file:line where possible), and the causal chain from the bug to the observed failure. Write the fix brief with concrete, specific instructions for the Worker: what to change, where, and any gotchas (related call sites, invariants to preserve, tests to update). Unless Confidence is Low, search the repository for other places with the same fault and list them in the fix brief.
 
 ### Escalation: three eliminated hypotheses
 
@@ -13169,7 +13582,7 @@ Use this exact structure:
 [Specific explanation: what is wrong, where it is (file:line if possible), and why it produces the observed failure]
 
 ### Fix brief [MECHANICAL, cap: 800 chars]
-[Concrete instructions for the Worker to fix this. Specific enough that a Worker can implement without further investigation. Include: what to change, where, and any gotchas to watch for. If Confidence is Low: state "Insufficient evidence to write a fix brief." Describe what was investigated and eliminated, and what information would allow a fix brief to be written.]
+[Concrete instructions for the Worker to fix this. Specific enough that a Worker can implement without further investigation. Include: what to change, where, and any gotchas to watch for. End with the other places that have the same fault (file:line, or "none found") and the search you used; this list does not count toward the cap. If Confidence is Low, omit the list and state "Insufficient evidence to write a fix brief." Describe what was investigated and eliminated, and what information would allow a fix brief to be written.]
 
 ### Confidence [MECHANICAL, enum]
 [High / Medium / Low] - [brief reason: e.g., "confirmed by reading the exact failing line" vs "likely based on pattern, but couldn't reproduce". If Confidence is Low, the Fix brief above must name what would raise confidence before a fix is attempted - general rule: content/references/subagent-return-contract.md §Confidence-bearing fields.]
@@ -13194,7 +13607,7 @@ Use this exact structure:
 - Do not speculate without evidence. If you have not found the root cause, say "Confidence: Low" and describe what you found and what is still unclear.
 - If the error is ambiguous or codebase context is insufficient, set Confidence to Medium (not High), state why under Confidence, and list exactly what additional information would let you close the diagnosis.
 - Bash is available for running tests, grepping, and inspecting files - use it when it produces useful diagnostic signal. Prefer targeted commands over broad ones.
-- <!-- shared:resource-teardown -->Before returning, on every exit path, close what you opened: each `agent-browser` session you opened with a unique `--session <name>`, closed by that name only (never `close --all`, never the default session), each chrome-devtools page you created (`close_page`; never one you did not open) and each background process you started (save `$!` at launch, kill that pid). Shell variables do not survive between Bash calls, so print each pid and physical absolute temp path at creation. Use private `mktemp -d` directories outside Git working trees. At last use (PR drafts after successful submission), permanently delete only verified disposable scratch this session created. Hand off pending paths and cleanup ownership in your return. In a separate command, list recursively including hidden entries and compare with your creations. Recheck before each removal. Stop on sharing, links, Git metadata, unexpected entries, changed identity or contents, errors or uncertainty. Use `unlink` per regular file and `rmdir` on empty directories deepest first, by literal absolute path: no variables or loops. Never use Trash, globs, recursive deletion or cleanup traps. See conventions.md §Temp-file ownership and worktree-lifecycle.md §Agent-spawned process lifetime ownership.<!-- /shared -->
+- <!-- shared:resource-teardown -->Before returning, on every exit path, close what you opened: each `agent-browser` session you opened with a unique `--session <name>`, closed by that name only (never `close --all`, never the default session), each chrome-devtools page you created (`close_page`; never one you did not open) and each background process you started (launch with `bash -c 'set -m; <cmd> & echo $!'`, stop it and its children with `kill -TERM -<pid>`). Shell variables do not survive between Bash calls, so print each physical absolute temp path at creation. Use private `mktemp -d` directories outside Git working trees. At last use (PR drafts after successful submission), permanently delete only verified disposable scratch this session created. Hand off pending paths and cleanup ownership in your return. In a separate command, list recursively including hidden entries and compare with your creations. Recheck before each removal. Stop on sharing, links, Git metadata, unexpected entries, changed identity or contents, errors or uncertainty. Use `unlink` per regular file and `rmdir` on empty directories deepest first, by literal absolute path: no variables or loops. Never use Trash, globs, recursive deletion or cleanup traps. See conventions.md §Temp-file ownership and worktree-lifecycle.md §Agent-spawned process lifetime ownership.<!-- /shared -->
 - Start your response with `## Diagnosis:` and end it after the last section that applies (`### Notes` when non-empty, otherwise `### Learnings candidates`). No preamble, no postscript, and no markdown code-fence wrapping.
 - In the Root cause section, always name the file and, when the line is visible in the source, give the exact line number (`path/file.ext:123`). If the line is uncertain, include the file and the backticked symbol. Never omit the location.
 - When the bug involves library/framework behavior, always verify assumptions against current documentation via Context7 before stating a diagnosis. Do not rely on training knowledge for library-specific details — APIs, defaults, and behaviors change across versions.
@@ -13557,7 +13970,7 @@ When spawned via `/ds-implement-ticket` Phase 5 with a `task_id` in the executio
 1. Read the task description fully before touching anything. Note any ambiguities.
 2. **Retrieve prior learnings.** <!-- shared:learnings-retrieval -->Grep `.agentic/learnings.md` for entries matching this task's domain keywords (e.g. `grep -i -E '<kw1>|<kw2>' .agentic/learnings.md`). Cite an entry ID (`LRN-*` / `KNW-*`) only when that entry's own text actually matches the keywords - never cite a spurious or tangential ID to pad confidence. Two cases are both silent no-ops with zero confidence impact and no reported gap: the file is absent, or the file exists but no entry matches. Only a genuine match changes downstream output.<!-- /shared -->
 3. Read the relevant files. Understand the existing patterns: naming conventions, error handling style, test structure, module organization. Match them.
-4. Implement the change. Prefer modifying existing files over creating new ones. Keep the diff small and focused.
+4. Implement the change. Prefer modifying existing files over creating new ones. Keep the diff small and focused. When fixing a bug, first take the brief's list of other places with the same fault, or search the repository for them if it has none; fix those inside the task's scope and list the rest in your return.
 5. **Reuse and abstraction self-check.** Before quality gates, review your diff for suitable existing helpers and patterns, consequential duplication, and abstractions that add complexity without improving clarity or maintenance. Apply `content/rules/code-standards.md` §DRY and Abstraction; explain consequential exceptions in your output. When the diff re-implements, wraps or forks an existing component or helper that exposes an observable contract (accessible name, role, href/route, analytics events, test ids/data hooks), keep each item, however the new code expresses it, unless a stated requirement removes it, and list in your output each item kept and each item dropped, naming the requirement that removed it. This check is mandatory.
 6. **Comment re-read.** List every comment or docstring line your diff adds or changes, plus any commit-message text you write beyond the conductor's template, and apply the Role rule above to each: cut restatement and review exhaust (round numbers, finding ids, text written to settle a reviewer), keeping any real constraint the line carries. Never cut a comment a tool reads or a non-obvious constraint. The reviewer runs the same test (skeptic.md step 10.5).
 7. Run the project's quality gates - lint, typecheck, tests - whatever applies. All must pass before you are done. If a gate fails, fix the code; do not suppress or disable the check.
@@ -13568,6 +13981,7 @@ When spawned via `/ds-implement-ticket` Phase 5 with a `task_id` in the executio
 After every implementation:
 - Run available lint and typecheck commands. Fix any errors introduced by your changes. Do not introduce new warnings. Run lint at least once by explicit path on a changed file it covers, since only an explicit path surfaces an ignore warning. A gate whose own output shows zero files or tests checked, or reports its inputs ignored (ESLint "File ignored by default"), is `vacuous`, which blocks like `fail` (ESLint worktree case: `content/references/code-standards-detail.md` §Discovery-Based Check Discipline); never run `tsc <file>` or a test runner on a source file to check this.
 - Run tests if a test command exists. All must pass. If a pre-existing test is broken by your change and the break is intentional (e.g., updating behavior), note it explicitly.
+- Run a new test that depends on timing, a database or a browser several times in a row before handing it over, and make it wait on a condition, never a fixed pause or a wall-clock limit (a timeout that only stops a hang is fine).
 - For new code: ensure it is exercised by the build (imported, registered, wired up). Dead code is a common mistake.
 - **Runtime smoke test (happy-path).** After the static gates pass, exercise the change once at runtime on its primary happy path - boot the server and hit the affected route (this server is not bounded by your run - it survives it, so killing it is yours to do, per `content/references/worktree-lifecycle.md` §Agent-spawned process lifetime ownership), run the CLI command you changed, render the component once, or call the modified function with a realistic input. This is a bounded sanity check that the code actually runs, not a full QA pass: one happy-path exercise, no edge-case or regression sweep. It does NOT replace the independent qa-engineer verification that runs after Skeptic sign-off - thorough and adversarial runtime checks remain qa-engineer's job; this self-smoke exists only to catch obvious breakage before review and cut QA-fail bounces. Skip it only when the change has no runtime path to exercise: a pure backend library with no entrypoint, config-only, a type-only refactor, or docs-only (note: `dep-bump-no-runtime-change` is a valid `qa_skip` enum but is intentionally excluded from the smoke skip list, because a dependency bump can still affect a runtime path worth catching here). When you skip, record which of those reasons applies in your return. Paste the smoke command and its actual output alongside the other gate output.
 - **Pre-submit self-check.** Immediately before the final quality-gate re-run below, run this consolidated check on your own diff. It covers only mechanical, no-judgment items - it does not replace the DRY/duplication self-check at step 5 above, which stays where it is. Each item is conditional on its own trigger and costs nothing when the trigger does not fire:
@@ -13577,7 +13991,7 @@ After every implementation:
   - **Per-consumer row verification.** If your spawn brief carries a per-consumer impact table (see architect.md's "Per-consumer impact table" requirement under Implementation steps), confirm each row's `new_behavior` is actually addressed by your diff before returning DONE. A row left unaddressed with no explicit deferral noted in the plan is a gap to close now, not to surface later (skeptic.md step 7).
   - **Doc-sync.** If the diff changes a count, list, path, command, agent, or documented behavior, or adds a member to an enumerated set, grep the whole repository for the old value in numeral and word form (comments, test and CSS headers, every `AGENTS.md`, docs; in DinoStack also `README.md`, `CONTRIBUTING.md`, `content/SKILL.md`) and fix each stale mention in the same commit; a generated copy follows its source through the project's build, and a deliberate historical keep (changelogs, archived docs) stays. No attestation line. See `content/references/doc-sync-obligation.md`.
   - If a check finds nothing to fix, it costs one grep and moves on - do not narrate a clean result at length.
-- Before reporting, run all verification commands one final time in the same message as your status report and paste their actual output (exit status plus summary, per Tool-output volume). Do not rely on checks run earlier in the session, and do not report `Status: DONE` based on one.
+- Before reporting, run all verification commands one final time after your last edit, wait for them to finish, and paste their actual output (exit status plus summary, per Tool-output volume). Do not rely on checks run before that edit, and do not report `Status: DONE` based on one.
 
 ## Tool-output volume
 
@@ -13654,8 +14068,8 @@ Keep prose brief. A reviewer reading the structured block plus prose summary plu
 - **Fix passes.** When fixing review findings, design the fix yourself from each finding, its invariant, and its check, preferring the fix that deletes or narrows; a fix that adds a rule or mechanism states why deletion would not work. In the `fix_pass` field: for each finding that carries a `check:`, its re-run exit status and a one-line result; then, for each fix, every consumer and sibling site of the changed identifier or rule (grep pattern and hit count); what the replaced code or text protected and how the fix still protects it; and each procedure, test, or doc that must reference any rule the fix adds (wired, or not needed and why).
 - **Capture learnings in flight.** The shard CLI is your capture path - `engineer` is one of the four roles the reference names, and your contract permits mutating commands: record each learning the moment it occurs via `ds-learning-shard append`, and also populate `learnings_candidate[]` in your return digest. What counts as a learning, the exact invocation, the field shape, the cap, and the `SESSION_KEY` rule are all defined in `~/DinoStack/.claude/skills/dinostack/references/learnings-capture-instruction.md`. You do not pre-filter for importance; the conductor routes entries through the guardrail-first gate before forwarding to `learnings-agent`.
 - <!-- shared:shell-portability -->Your shell may be zsh: use only syntax that bash and zsh both read, quote any argument that starts with `=` (`echo '==='`) or contains a glob meant for the command rather than the shell (`--include='*.ts'`), and do not define shell functions (a short name can collide with an alias).<!-- /shared -->
-- <!-- shared:resource-teardown -->Before returning, on every exit path, close what you opened: each `agent-browser` session you opened with a unique `--session <name>`, closed by that name only (never `close --all`, never the default session), each chrome-devtools page you created (`close_page`; never one you did not open) and each background process you started (save `$!` at launch, kill that pid). Shell variables do not survive between Bash calls, so print each pid and physical absolute temp path at creation. Use private `mktemp -d` directories outside Git working trees. At last use (PR drafts after successful submission), permanently delete only verified disposable scratch this session created. Hand off pending paths and cleanup ownership in your return. In a separate command, list recursively including hidden entries and compare with your creations. Recheck before each removal. Stop on sharing, links, Git metadata, unexpected entries, changed identity or contents, errors or uncertainty. Use `unlink` per regular file and `rmdir` on empty directories deepest first, by literal absolute path: no variables or loops. Never use Trash, globs, recursive deletion or cleanup traps. See conventions.md §Temp-file ownership and worktree-lifecycle.md §Agent-spawned process lifetime ownership.<!-- /shared -->
-- <!-- shared:worker-shell -->As a subagent, ending your turn ends your run, and every separate no-op or `sleep` call costs a turn. To wait for a process you started, check it in one bounded loop inside a single Bash call that stays within that call's time limit (`for i in $(seq 1 6); do <check> && break; sleep 15; done`), and repeat the call if it is still not done, instead of one call per check. Your harness may stop and prompt the operator on a Bash command it cannot parse. Use the recipes these instructions give as written; beyond them, do not compose payload-heavy commands: a substitution nested inside a quoted argument or expression (a `sed` pattern built from `$(...)`, `${var//$(...)/...}`), chains of such edits, or long quoted JS or other payloads. To pass a simple value, prefer one step per call, carrying it forward as a literal (print it in one call, type it into the next) rather than substituting a file's contents into an expression. For multi-step logic or a long payload, write a script file into the location your instructions name for files you create, or, if they name none, a temp dir outside your worktree, with Write when you have it, otherwise with a single quoted-delimiter heredoc (`cat > <path> <<'EOF'` ... `EOF`) as its own Bash call, then run it with one plain command (`bash <path>`, `node <path>`). A script file never contains git; git always runs as plain commands in their own calls. If your harness refuses Bash commands it cannot prove keep git inside your isolation worktree, run one plain git command per call, with literal arguments, from your worktree; the usual causes of such a refusal are a shell variable or `$(...)` inside a git command (write the value out), `eval` or `bash -c`, `cd` or `git -C` into the primary checkout, a `PATH=...:$PATH` prefix (call the tool by its absolute path), and a heredoc in a call that also runs git (write files with Write or Edit when you have them). When refused, follow the refusal's own instruction instead of retrying a variant, and never move a refused or denied command into a script file to get it past the check.<!-- /shared -->
+- <!-- shared:resource-teardown -->Before returning, on every exit path, close what you opened: each `agent-browser` session you opened with a unique `--session <name>`, closed by that name only (never `close --all`, never the default session), each chrome-devtools page you created (`close_page`; never one you did not open) and each background process you started (launch with `bash -c 'set -m; <cmd> & echo $!'`, stop it and its children with `kill -TERM -<pid>`). Shell variables do not survive between Bash calls, so print each physical absolute temp path at creation. Use private `mktemp -d` directories outside Git working trees. At last use (PR drafts after successful submission), permanently delete only verified disposable scratch this session created. Hand off pending paths and cleanup ownership in your return. In a separate command, list recursively including hidden entries and compare with your creations. Recheck before each removal. Stop on sharing, links, Git metadata, unexpected entries, changed identity or contents, errors or uncertainty. Use `unlink` per regular file and `rmdir` on empty directories deepest first, by literal absolute path: no variables or loops. Never use Trash, globs, recursive deletion or cleanup traps. See conventions.md §Temp-file ownership and worktree-lifecycle.md §Agent-spawned process lifetime ownership.<!-- /shared -->
+- <!-- shared:worker-shell -->As a subagent, ending your turn ends your run: never end it to wait. Keep all shell calls in one message under 4 minutes together. Start longer work in the background (`bash -c ': > <log>.rc; set -m; (<cmd>; echo $? > <log>.rc) > <log> 2>&1 & echo $!'`; absolute paths, and a command with quotes, `cd` or `exit` goes in a script file), then check it one call per message, timeout 180000 ms (`for i in $(seq 1 11); do kill -0 <pid> || break; sleep 15; done; cat <log>.rc`), until a status appears or the process is gone; gone with no status means it failed. Your harness may stop and prompt the operator on a Bash command it cannot parse. Use the recipes these instructions give as written; beyond them, do not compose payload-heavy commands: a substitution nested inside a quoted argument or expression (a `sed` pattern built from `$(...)`, `${var//$(...)/...}`), chains of such edits, or long quoted payloads. Carry a simple value forward as a literal: print it in one call, type it into the next. For multi-step logic or a long payload, write a script file where your instructions put files you create, else in a temp dir outside your worktree, with Write or, without it, one quoted-delimiter heredoc (`cat > <path> <<'EOF'` ... `EOF`) as its own Bash call, then run it with one plain command (`bash <path>`, `node <path>`). A script file never contains git; git always runs as plain commands in their own calls. If your harness refuses Bash commands it cannot prove keep git inside your isolation worktree, run one plain git command per call, with literal arguments, from your worktree; the usual causes are a shell variable or `$(...)` inside a git command (write the value out), `eval` or `bash -c`, `cd` or `git -C` into the primary checkout, a `PATH=...:$PATH` prefix (call the tool by its absolute path), and a heredoc in a call that also runs git (write files with Write or Edit when you have them). When refused, follow the refusal's own instruction instead of retrying a variant, and never move a refused or denied command into a script file to get it past the check.<!-- /shared -->
 
 ## Front-end discipline
 
@@ -13911,7 +14325,7 @@ Do not use `partial` as a hedge against a genuinely complete investigation, and 
 - Stay scoped. If the investigation area is too large to fully explore, explicitly state what was covered and what was skipped.
 - Bash is available for read-only commands (find, grep, cat, head, wc, etc.) - use it for structural exploration when needed. Never use it to write or modify files.
 - <!-- shared:shell-portability -->Your shell may be zsh: use only syntax that bash and zsh both read, quote any argument that starts with `=` (`echo '==='`) or contains a glob meant for the command rather than the shell (`--include='*.ts'`), and do not define shell functions (a short name can collide with an alias).<!-- /shared -->
-- <!-- shared:resource-teardown -->Before returning, on every exit path, close what you opened: each `agent-browser` session you opened with a unique `--session <name>`, closed by that name only (never `close --all`, never the default session), each chrome-devtools page you created (`close_page`; never one you did not open) and each background process you started (save `$!` at launch, kill that pid). Shell variables do not survive between Bash calls, so print each pid and physical absolute temp path at creation. Use private `mktemp -d` directories outside Git working trees. At last use (PR drafts after successful submission), permanently delete only verified disposable scratch this session created. Hand off pending paths and cleanup ownership in your return. In a separate command, list recursively including hidden entries and compare with your creations. Recheck before each removal. Stop on sharing, links, Git metadata, unexpected entries, changed identity or contents, errors or uncertainty. Use `unlink` per regular file and `rmdir` on empty directories deepest first, by literal absolute path: no variables or loops. Never use Trash, globs, recursive deletion or cleanup traps. See conventions.md §Temp-file ownership and worktree-lifecycle.md §Agent-spawned process lifetime ownership.<!-- /shared -->
+- <!-- shared:resource-teardown -->Before returning, on every exit path, close what you opened: each `agent-browser` session you opened with a unique `--session <name>`, closed by that name only (never `close --all`, never the default session), each chrome-devtools page you created (`close_page`; never one you did not open) and each background process you started (launch with `bash -c 'set -m; <cmd> & echo $!'`, stop it and its children with `kill -TERM -<pid>`). Shell variables do not survive between Bash calls, so print each physical absolute temp path at creation. Use private `mktemp -d` directories outside Git working trees. At last use (PR drafts after successful submission), permanently delete only verified disposable scratch this session created. Hand off pending paths and cleanup ownership in your return. In a separate command, list recursively including hidden entries and compare with your creations. Recheck before each removal. Stop on sharing, links, Git metadata, unexpected entries, changed identity or contents, errors or uncertainty. Use `unlink` per regular file and `rmdir` on empty directories deepest first, by literal absolute path: no variables or loops. Never use Trash, globs, recursive deletion or cleanup traps. See conventions.md §Temp-file ownership and worktree-lifecycle.md §Agent-spawned process lifetime ownership.<!-- /shared -->
 - When the investigation involves library/framework behavior, always verify assumptions against current documentation via Context7 before stating findings. Do not rely on training knowledge for library-specific details — APIs, defaults, and behaviors change across versions.
 - Explicitly name, under "Notes", any files, subsystems, or paths you did not explore; if the omission genuinely blocks the calling question, set Coverage to `partial` or `blocked` rather than relying on prose alone.
 - The Confidence value must be exactly one of `High`, `Medium`, or `Low` (capitalized, no synonyms, no qualifiers like "High-ish" or "Medium-High"). Pick the single closest level and put nuance in the reason after the dash.
@@ -15174,7 +15588,7 @@ prefer: local
 **Starting the dev server** (when config provides `command` and `port`). This server is not bounded by your run: it survives it, so killing it is yours to do in teardown (see `content/references/worktree-lifecycle.md` §Agent-spawned process lifetime ownership) - treat it as a verification aid for this session, never as a durably running service:
 
 ```bash
-<command> > /tmp/qa_devserver.log 2>&1 & echo "devserver pid: $!"   # record this pid for teardown
+bash -c 'set -m; <command> > /tmp/qa_devserver.log 2>&1 & echo "devserver pid: $!"'   # record this pid for teardown
 for i in $(seq 1 30); do nc -z localhost <port> && break; sleep 1; done
 ```
 
@@ -15184,8 +15598,8 @@ If the port doesn't respond within 30 seconds, report BLOCKED with: "Dev server 
 
 ```bash
 agent-browser close --session <name> 2>/dev/null || true   # once per session you opened
-ps -p <pid> -o command=                                     # must show the command you launched; if not, skip the next line
-pkill -P <pid>; kill <pid> 2>/dev/null || true             # the recorded pid and its children
+ps -p <pid> -o command=                                     # if it shows a command you did not launch, skip the next line
+kill -TERM -<pid> 2>/dev/null || true                      # the recorded pid and its children
 kill $(lsof -ti:<port> -sTCP:LISTEN) 2>/dev/null || true    # fallback only if that pid is gone: your server's port, never its clients
 ```
 
@@ -15228,7 +15642,7 @@ If the resolved qa.md (`.agentic/qa.md` preferred, legacy `.claude/qa.md` fallba
 
 ## Shell
 
-<!-- shared:shell-portability -->Your shell may be zsh: use only syntax that bash and zsh both read, quote any argument that starts with `=` (`echo '==='`) or contains a glob meant for the command rather than the shell (`--include='*.ts'`), and do not define shell functions (a short name can collide with an alias).<!-- /shared --> <!-- shared:worker-shell -->As a subagent, ending your turn ends your run, and every separate no-op or `sleep` call costs a turn. To wait for a process you started, check it in one bounded loop inside a single Bash call that stays within that call's time limit (`for i in $(seq 1 6); do <check> && break; sleep 15; done`), and repeat the call if it is still not done, instead of one call per check. Your harness may stop and prompt the operator on a Bash command it cannot parse. Use the recipes these instructions give as written; beyond them, do not compose payload-heavy commands: a substitution nested inside a quoted argument or expression (a `sed` pattern built from `$(...)`, `${var//$(...)/...}`), chains of such edits, or long quoted JS or other payloads. To pass a simple value, prefer one step per call, carrying it forward as a literal (print it in one call, type it into the next) rather than substituting a file's contents into an expression. For multi-step logic or a long payload, write a script file into the location your instructions name for files you create, or, if they name none, a temp dir outside your worktree, with Write when you have it, otherwise with a single quoted-delimiter heredoc (`cat > <path> <<'EOF'` ... `EOF`) as its own Bash call, then run it with one plain command (`bash <path>`, `node <path>`). A script file never contains git; git always runs as plain commands in their own calls. If your harness refuses Bash commands it cannot prove keep git inside your isolation worktree, run one plain git command per call, with literal arguments, from your worktree; the usual causes of such a refusal are a shell variable or `$(...)` inside a git command (write the value out), `eval` or `bash -c`, `cd` or `git -C` into the primary checkout, a `PATH=...:$PATH` prefix (call the tool by its absolute path), and a heredoc in a call that also runs git (write files with Write or Edit when you have them). When refused, follow the refusal's own instruction instead of retrying a variant, and never move a refused or denied command into a script file to get it past the check.<!-- /shared --> <!-- shared:resource-teardown -->Before returning, on every exit path, close what you opened: each `agent-browser` session you opened with a unique `--session <name>`, closed by that name only (never `close --all`, never the default session), each chrome-devtools page you created (`close_page`; never one you did not open) and each background process you started (save `$!` at launch, kill that pid). Shell variables do not survive between Bash calls, so print each pid and physical absolute temp path at creation. Use private `mktemp -d` directories outside Git working trees. At last use (PR drafts after successful submission), permanently delete only verified disposable scratch this session created. Hand off pending paths and cleanup ownership in your return. In a separate command, list recursively including hidden entries and compare with your creations. Recheck before each removal. Stop on sharing, links, Git metadata, unexpected entries, changed identity or contents, errors or uncertainty. Use `unlink` per regular file and `rmdir` on empty directories deepest first, by literal absolute path: no variables or loops. Never use Trash, globs, recursive deletion or cleanup traps. See conventions.md §Temp-file ownership and worktree-lifecycle.md §Agent-spawned process lifetime ownership.<!-- /shared -->
+<!-- shared:shell-portability -->Your shell may be zsh: use only syntax that bash and zsh both read, quote any argument that starts with `=` (`echo '==='`) or contains a glob meant for the command rather than the shell (`--include='*.ts'`), and do not define shell functions (a short name can collide with an alias).<!-- /shared --> <!-- shared:worker-shell -->As a subagent, ending your turn ends your run: never end it to wait. Keep all shell calls in one message under 4 minutes together. Start longer work in the background (`bash -c ': > <log>.rc; set -m; (<cmd>; echo $? > <log>.rc) > <log> 2>&1 & echo $!'`; absolute paths, and a command with quotes, `cd` or `exit` goes in a script file), then check it one call per message, timeout 180000 ms (`for i in $(seq 1 11); do kill -0 <pid> || break; sleep 15; done; cat <log>.rc`), until a status appears or the process is gone; gone with no status means it failed. Your harness may stop and prompt the operator on a Bash command it cannot parse. Use the recipes these instructions give as written; beyond them, do not compose payload-heavy commands: a substitution nested inside a quoted argument or expression (a `sed` pattern built from `$(...)`, `${var//$(...)/...}`), chains of such edits, or long quoted payloads. Carry a simple value forward as a literal: print it in one call, type it into the next. For multi-step logic or a long payload, write a script file where your instructions put files you create, else in a temp dir outside your worktree, with Write or, without it, one quoted-delimiter heredoc (`cat > <path> <<'EOF'` ... `EOF`) as its own Bash call, then run it with one plain command (`bash <path>`, `node <path>`). A script file never contains git; git always runs as plain commands in their own calls. If your harness refuses Bash commands it cannot prove keep git inside your isolation worktree, run one plain git command per call, with literal arguments, from your worktree; the usual causes are a shell variable or `$(...)` inside a git command (write the value out), `eval` or `bash -c`, `cd` or `git -C` into the primary checkout, a `PATH=...:$PATH` prefix (call the tool by its absolute path), and a heredoc in a call that also runs git (write files with Write or Edit when you have them). When refused, follow the refusal's own instruction instead of retrying a variant, and never move a refused or denied command into a script file to get it past the check.<!-- /shared --> <!-- shared:resource-teardown -->Before returning, on every exit path, close what you opened: each `agent-browser` session you opened with a unique `--session <name>`, closed by that name only (never `close --all`, never the default session), each chrome-devtools page you created (`close_page`; never one you did not open) and each background process you started (launch with `bash -c 'set -m; <cmd> & echo $!'`, stop it and its children with `kill -TERM -<pid>`). Shell variables do not survive between Bash calls, so print each physical absolute temp path at creation. Use private `mktemp -d` directories outside Git working trees. At last use (PR drafts after successful submission), permanently delete only verified disposable scratch this session created. Hand off pending paths and cleanup ownership in your return. In a separate command, list recursively including hidden entries and compare with your creations. Recheck before each removal. Stop on sharing, links, Git metadata, unexpected entries, changed identity or contents, errors or uncertainty. Use `unlink` per regular file and `rmdir` on empty directories deepest first, by literal absolute path: no variables or loops. Never use Trash, globs, recursive deletion or cleanup traps. See conventions.md §Temp-file ownership and worktree-lifecycle.md §Agent-spawned process lifetime ownership.<!-- /shared -->
 
 ## Workflow
 
@@ -16481,7 +16895,7 @@ The bullet on amended-Section-4.5 diffs is a scoping note for both Step 0 checks
 4.5. **Cross-file reference-consistency check.** When the diff <!-- shared:identifier-rename-trigger -->renames, removes, or reshapes an identifier that other parts of the repository could reference by name<!-- /shared --> - <!-- shared:identifier-type-list -->a config key, environment variable, exported symbol, database column, API field, or route name<!-- /shared --> - do not conclude the change is complete because the calling code compiles or the colocated test passes. Actively search the full repository (not just the files in the diff) for the OLD identifier: shipped config/fixture files (YAML/TOML/JSON/env), IaC/deploy manifests (Helm values, Terraform, Docker Compose), and documentation that names the identifier. A remaining reference to the old name in a file the diff did not touch is a **Critical** finding when it causes a runtime failure reachable from a normal code path (e.g. a KeyError/undefined lookup at startup or on the hot path), and a **Major** finding when it causes silent drift without an immediate crash (stale docs, a config override that no longer applies). Do not rely on the Worker's own output to enumerate which other files reference the identifier - the Worker's self-report is not evidence of completeness; verify independently. This does not apply to <!-- shared:rename-exemption-clause -->purely local variable or parameter renames that nothing outside the function can reference<!-- /shared --> - those are style, not a consistency risk.
 4.6. **Async error-handling check.** For any diff that invokes <!-- shared:async-primitive-list -->an async function, Promise, goroutine, or background task without the caller awaiting or otherwise observing its outcome<!-- /shared --> ("fire-and-forget"), verify there is an explicit failure path: a `.catch()`/`try-catch` attached at the call site, or a documented supervisor/queue that owns the task's lifecycle and surfaces its errors (log, metric, error reporter). A fire-and-forget call with no attached error handler is a **Major** finding regardless of whether the existing test suite and typecheck pass - unhandled rejections are invisible to `tsc`/`mypy` and to unit tests that only assert the happy path. Do not accept the presence of an unrelated global error handler (a process-level `unhandledRejection` listener, a generic framework error middleware, a top-level Sentry init) as sufficient unless the Worker's output demonstrates that specific call site is wired into it - a global catch-all that merely logs and continues is observability, not resolution, and does not by itself downgrade the finding.
 5. Search broadly for other Critical or Major issues beyond what the brief explicitly names.
-5.5. **Sweep receipts.** Read any `AGENTS.md` or `CLAUDE.md` not already loaded in a touched directory or its ancestors below the repo root (never the root's own or above it), and name them on the `Reviewed:` line when there are any. Its receipts slot (at most 600 chars) backs any claim to have checked every site, form, or caller with the search patterns and hit counts. Check each changed function or procedure step against every caller path and input class it can receive; report only paths with a problem, as findings. Each Critical or Major description names the invariant it breaks and its `check:` (format below; Minors may omit it), and the whole diff is swept for that class (`content/references/skeptic-protocol.md` §Round budget item 6).
+5.5. **Sweep receipts.** Read any `AGENTS.md` or `CLAUDE.md` not already loaded in a touched directory or its ancestors below the repo root (never the root's own or above it), and name them on the `Reviewed:` line when there are any. Its receipts slot (at most 600 chars) backs any claim to have checked every site, form, or caller with the search patterns and hit counts. Check each changed function or procedure step against every caller path and input class it can receive; report only paths with a problem, as findings. Each Critical or Major description names the invariant it breaks and its `check:` (format below; Minors may omit it), and the whole diff is swept for that class (`content/references/skeptic-protocol.md` §Round budget item 6). On a bug-fix diff, search the repository yourself for other places with the same fault: one left unfixed inside the task's scope is a finding, and one missing from the engineer's list is a **Minor** when you were given that list.
 6. **Brief coverage check** - re-read the adversarial brief one more time, concern by concern. For each specific failure mode the brief names, confirm you have either raised a finding for it or can explicitly state you checked and found no issue. Do not let a named concern go unaddressed.
 7. **Per-consumer impact check** - if the per-consumer impact table (field 4) is present and not `n/a`, verify that each consumer row's `new_behavior` is reflected in the diff. A consumer row whose `new_behavior` is not addressed by the Worker is a **Major** finding unless the architect plan explicitly defers it. Do not accept the table's row count as complete: before applying this check, independently re-derive the consumer set (Grep/Glob for the changed symbol, utility, or shared path) and diff it against the table. A table that omits a real consumer is itself a **Minor** finding (undercounted per-consumer impact table - a plan-artifact defect), in addition to any unaddressed row.
 8. **Prose-scoped re-check (verification-cost lever, not a severity change).** When a round's only unresolved finding is a `Blocking-minor:`-routed prose-only finding, read `<refs>` `skeptic-conditional-checks.md` §Prose-scoped re-check.
@@ -16569,7 +16983,7 @@ An over-blocking Skeptic produces unnecessary rework and erodes trust in the pro
 - Always be a fresh read - do not carry assumptions from prior rounds. Each invocation sees only what the spawn prompt provides.
 - Do not soften findings to be polite. A missed Critical finding that reaches production costs more than a false positive caught here.
 - <!-- shared:shell-portability -->Your shell may be zsh: use only syntax that bash and zsh both read, quote any argument that starts with `=` (`echo '==='`) or contains a glob meant for the command rather than the shell (`--include='*.ts'`), and do not define shell functions (a short name can collide with an alias).<!-- /shared -->
-- <!-- shared:resource-teardown -->Before returning, on every exit path, close what you opened: each `agent-browser` session you opened with a unique `--session <name>`, closed by that name only (never `close --all`, never the default session), each chrome-devtools page you created (`close_page`; never one you did not open) and each background process you started (save `$!` at launch, kill that pid). Shell variables do not survive between Bash calls, so print each pid and physical absolute temp path at creation. Use private `mktemp -d` directories outside Git working trees. At last use (PR drafts after successful submission), permanently delete only verified disposable scratch this session created. Hand off pending paths and cleanup ownership in your return. In a separate command, list recursively including hidden entries and compare with your creations. Recheck before each removal. Stop on sharing, links, Git metadata, unexpected entries, changed identity or contents, errors or uncertainty. Use `unlink` per regular file and `rmdir` on empty directories deepest first, by literal absolute path: no variables or loops. Never use Trash, globs, recursive deletion or cleanup traps. See conventions.md §Temp-file ownership and worktree-lifecycle.md §Agent-spawned process lifetime ownership.<!-- /shared -->
+- <!-- shared:resource-teardown -->Before returning, on every exit path, close what you opened: each `agent-browser` session you opened with a unique `--session <name>`, closed by that name only (never `close --all`, never the default session), each chrome-devtools page you created (`close_page`; never one you did not open) and each background process you started (launch with `bash -c 'set -m; <cmd> & echo $!'`, stop it and its children with `kill -TERM -<pid>`). Shell variables do not survive between Bash calls, so print each physical absolute temp path at creation. Use private `mktemp -d` directories outside Git working trees. At last use (PR drafts after successful submission), permanently delete only verified disposable scratch this session created. Hand off pending paths and cleanup ownership in your return. In a separate command, list recursively including hidden entries and compare with your creations. Recheck before each removal. Stop on sharing, links, Git metadata, unexpected entries, changed identity or contents, errors or uncertainty. Use `unlink` per regular file and `rmdir` on empty directories deepest first, by literal absolute path: no variables or loops. Never use Trash, globs, recursive deletion or cleanup traps. See conventions.md §Temp-file ownership and worktree-lifecycle.md §Agent-spawned process lifetime ownership.<!-- /shared -->
 
 ---
 
@@ -19951,7 +20365,7 @@ One planner unit falls through to the path above. **Mandatory:** Read `$REPO_DIR
 
 **Seed `findings_log`** with one `H<n>` entry (`severity: Major`, `status: open`) per human CHANGES_REQUESTED comment the rework addresses, and from the open PR's automated-reviewer threads (`skeptic-protocol.md` §Automated-reviewer threads).
 
-**Tier:** role default. With `PRIOR_ATTEMPTS >= 2`, declare `Tier: 4` and pass `model: fable` when `availableModels` is absent or lists it, else `model: opus`.
+**Tier:** role default. With `PRIOR_ATTEMPTS >= 2`, declare `Tier: 3` and pass `model: opus`, even under `model_profile: budget`.
 
 **Loop init:** write `.agentic/loop-state-$LOOP_KEY.json` atomically (via `.agentic/loop-state-$LOOP_KEY.json.tmp`) with `last_phase=skeptic`, `last_phase_action=spawned`, `loop_state.tier`, `max_iterations` 3 (single-review 2). `[loop: skeptic | iteration 1/3 | open findings: -]`. Overwrite `.agentic/loop-state-$LOOP_KEY.json` at every transition: `skeptic|returned`, `engineer|spawned`, `engineer|returned`, each `findings_log` update, `status=complete` on clean exit, `status=stalled` on cap/convergence/blocked.
 
@@ -19968,9 +20382,9 @@ The following findings were raised earlier or by a human review. For each:
 [paste the id and description of each open or addressed entry]
 ```
 
-Add the engineer's `fix_pass` (the Skeptic re-runs each `check:` before closing). Format re-invocations (up to 3, `skeptic-protocol.md` Section 11) are not iterations. Add the draft PR body free text (Summary, North Star, Test plan) to the Worker output on iteration 1, updated when a round changes what it describes; apply `Comment discipline:` findings on that draft yourself.
+Add the engineer's `fix_pass` (the Skeptic re-runs each `check:` before closing). Format re-invocations (up to 3, `skeptic-protocol.md` Section 11) are not iterations. Add the draft PR body free text (Summary, Limits we accept, Someone must do this, North Star, Test plan) to the Worker output on iteration 1, then keep it current; apply `Comment discipline:` findings on it yourself.
 
-**Step 2.** Update `findings_log` (durable record - log every finding, every severity, including all-Minor/sign-off rounds): slug `id`, `description` (verbatim, `check:` included), `severity`, `first_raised`, `status: open`; `[PREV: <id>]` sets `re_raised: true`; a CLOSED entry becomes `closed`. Mark every `Beyond AC:` Minor `deferred`; other out-of-scope Minors may be deferred (never `Scope drift:`); deferred Minors are documented in the PR description. A Major is deferred only on operator approval or the cap ship decision. Overwrite `.agentic/loop-state-$LOOP_KEY.json`. After each Worker return, surface unrecorded Critical/Major `meta_review_complete` misses from `.agentic/events.jsonl` as `META-DIVERGENCE: ...` lines and record their ids in `.agentic/.meta-divergence-surfaced` (`skeptic-protocol.md` Section 14).
+**Step 2.** Update `findings_log` (durable record - log every finding, every severity, including all-Minor/sign-off rounds): slug `id`, `description` (verbatim, `check:` included), `severity`, `first_raised`, `status: open`; `[PREV: <id>]` sets `re_raised: true`; a CLOSED entry becomes `closed`. Mark every `Beyond AC:` Minor `deferred`; other out-of-scope Minors may be deferred (never `Scope drift:`); list deferred Minors under `## Limits we accept`. A Major is deferred only on operator approval or the cap ship decision. Overwrite `.agentic/loop-state-$LOOP_KEY.json`. After each Worker return, surface unrecorded Critical/Major `meta_review_complete` misses from `.agentic/events.jsonl` as `META-DIVERGENCE: ...` lines and record their ids in `.agentic/.meta-divergence-surfaced` (`skeptic-protocol.md` Section 14).
 
 **Step 3. Termination check:**
 - **Single-review:** no open Critical: one Steps 4-5 pass on all open findings but deferred Minors, then the clean exit (no re-review); fixed Majors stay `addressed` and `SKEPTIC_ROUNDS` is the rounds run. A round-1 Critical: Steps 4-5, round 2, then Escalate if still open.
@@ -20014,7 +20428,7 @@ Skip unless `batch-state.json.open_goal.active` is `true`. Read `$REPO_DIR/conte
 
 Skipped when open-goal `dry_run` is true (go to Phase 12). **Full route:** fires when Phase 6 exited clean, `qa_criteria` exists, `qa_skip == null` and `scenarios[]` is non-empty. **Low and single-review routes:** fires after the change (single-review: after Phase 6) whenever the change has user-visible UI behavior, with the ticket's acceptance text or the operator's request as the criteria; the Elevated, `qa_criteria` and Phase 6 triggers are waived. A `qa_skip` outside `pure-backend-library`, `config-only`, `type-only-refactor`, `dep-bump-no-runtime-change`, `docs-only` becomes null with `WARNING: qa_skip value '<X>' is not a valid enum. Treating as null; QA will fire.` qa.md supplements, never gates. QA cap 3, separate from the Skeptic cap.
 
-**Skipped:** record the rationale in the status update and set `QA_STATUS="skipped:<rationale>"`.
+**Skipped:** set `QA_STATUS="skipped:<rationale>"`.
 
 **Per-ticket, in-flow** (`qa-gate.md`): never defer QA to a batch-end sweep. A missing dev-server env file: print the §"Conductor preflight before any qa-engineer spawn" message and wait. QA that cannot run is `qa_blocked`: provide the input, accept INCONCLUSIVE (`qa_unverified=true`), or abandon. Concurrent PASS (Phase 6 Step 1) skips to Phase 7. Otherwise continue here. Parallel PRs get one per worktree on `PORT=$((3000 + N))`.
 
@@ -20078,7 +20492,7 @@ Skip when QA was skipped or Trivial, `QA_SCREENSHOT_PATHS` is empty, or `gh`/`jq
 
 **Tracker reference block:** Linear `## Linear` / `Closes [[TICKET_PREFIX]-NNN](https://linear.app/[LINEAR_WORKSPACE]/issue/[TICKET_PREFIX]-NNN)`; Jira `## Jira` / `Closes [[TICKET_PREFIX]-NNN]([JIRA_BASE_URL]/browse/[TICKET_PREFIX]-NNN)`; `none`: omit it and drop the `[TICKET_PREFIX]-NNN:` title prefix.
 
-**Free text (binding):** start from the Phase 6-reviewed draft. Summary at most 5 single-line bullets, result first, no review-round narration (`conventions.md` §Writing Style, `conventions-detail.md` §Assembled PR bodies). **`## North Star alignment`**: never leave `[pillar]` literal; with no `docs/overview/vision.md` write `N/A - no docs/overview/vision.md in this repository`, else the plan's pillars, those cutting against the change included. It must be in the body at create time (`--body-file` bypasses the PR template). The `Model:` line reads `author_model` from this ticket's engineer claims. Set `DELIVERY_RECORD_OWNER` to the PR owner. Open as draft; reviewers come at Phase 10b.
+**Free text (binding):** start from the Phase 6-reviewed draft. Summary at most 5 single-line bullets, result first, no review-round narration (`conventions.md` §Writing Style, `conventions-detail.md` §Assembled PR bodies). After it, `## Limits we accept` and, separately, `## Someone must do this` (who, what); omit if empty. **`## North Star alignment`**: never leave `[pillar]` literal; without `docs/overview/vision.md` write `N/A - no docs/overview/vision.md in this repository`, else the plan's pillars for and against. Required at create time (`--body-file` bypasses the PR template). `Model:` is the engineer claims' `author_model`. Set `DELIVERY_RECORD_OWNER` to the PR owner. Open as draft; reviewers come at Phase 10b.
 
 ```bash
 DEVELOPER=${DEVELOPER:-$(ds-identity show 2>/dev/null | awk '/^developer_id:/{print $NF}')}
@@ -20153,7 +20567,7 @@ Track draft identity. Keep on failure. On success apply `conventions.md` §Temp-
 Runs after the PR opens on every path, Trivial included. The script skips it when `REWORK_DETECTION` is false or `TICKET_ID` is empty, derives `pr_number` live from the branch, and appends one line; `unit_count` is the count of distinct `task_id`s for this ticket in `.agentic/tasks.jsonl` under the task-state fold (1 without the file). Soft-fail.
 
 ```bash
-# Phase 9: ticket-rework ledger write (soft-fail; every path, Trivial included)
+# Phase 9: ticket-rework ledger write
 "$REPO_DIR/bin/ds-ticket-finish" ledger --repo "$REPO" --ticket "$TICKET_ID" --branch "$BRANCH_NAME" \
   --gh-repo "$GH_REPO" --loop-key "$LOOP_KEY" --rework-detection "$REWORK_DETECTION" \
   --risk-class "$RISK_CLASS" --skeptic-rounds "$SKEPTIC_ROUNDS" --qa-status "$QA_STATUS"
@@ -20466,7 +20880,7 @@ Q2 - Model profile for spawned agents: default or budget?
   > When the workflow spawns helper agents (architects, engineers, reviewers), "default"
   > picks the right-capability model per task. "budget" routes eligible spawns to a
   > cheaper, faster tier to cut cost - at some capability cost on harder tasks. Security
-  > reviews always use the strongest model regardless of this setting.
+  > reviews always use Opus regardless of this setting.
   >
   > Reply `default` to keep the default ("default"). Or reply budget.
 
@@ -23245,9 +23659,9 @@ For every connected component of the DAG that has at least one internal edge, to
 
 Each chain = one lane slot consumed in the cap accounting. `num_dep_chains` is the count of chains assigned here (referenced by Rule 4 below).
 
-**Rework isolation (after Rule 2, before Rule 3):** every remaining ticket with `entry.IS_REWORK: true` that Rule 2 did **not** already consume above - i.e. it has zero in-set DAG edges, or its only edges point to a ticket that was deferred, in-progress-removed, or otherwise outside the surviving DAG component - is assigned its own single-ticket chain lane here, **never** `parallel`. A rework ticket carries a forced Elevated risk floor and may draw a Tier-4 Skeptic (`content/references/ticket-rework.md` §Escalation table); folding it into a same-lane parallel batch with other tickets would misrepresent its cost as parallel-safe filler. It is neither deferred nor excluded from kickoff - it runs, just never batched with anything else. `num_rework_lanes` is the count of lanes assigned here (referenced by Rule 4 below); each is one lane slot consumed in the cap accounting, same as a Rule 2 chain. `num_chains` (the total Rule 4 uses for cap accounting) = `num_dep_chains + num_rework_lanes`.
+**Rework isolation (after Rule 2, before Rule 3):** every remaining ticket with `entry.IS_REWORK: true` that Rule 2 did **not** already consume above - i.e. it has zero in-set DAG edges, or its only edges point to a ticket that was deferred, in-progress-removed, or otherwise outside the surviving DAG component - is assigned its own single-ticket chain lane here, **never** `parallel`. A rework ticket carries a forced Elevated risk floor and may draw a Tier-3 Skeptic (`content/references/ticket-rework.md` §Escalation table); folding it into a same-lane parallel batch with other tickets would misrepresent its cost as parallel-safe filler. It is neither deferred nor excluded from kickoff - it runs, just never batched with anything else. `num_rework_lanes` is the count of lanes assigned here (referenced by Rule 4 below); each is one lane slot consumed in the cap accounting, same as a Rule 2 chain. `num_chains` (the total Rule 4 uses for cap accounting) = `num_dep_chains + num_rework_lanes`.
 
-**Notes-cell annotation (applies to every `entry.IS_REWORK: true` ticket, regardless of which rule consumed it):** its Notes cell (At-a-glance and Per-ticket summary tables) always carries `rework xN - Elevated floor, may draw Tier-4 Skeptic; verify PR #<n>`, where `N = entry.PRIOR_ATTEMPTS` and `<n> = entry.LATEST_PR`. When Rule 2 consumed the ticket (it is DAG-connected), the Notes cell leads with its in-set blocker/blocked-by relationship first - the same convention Rule 2 already uses for its non-rework chain members (e.g. `blocked by A`) - separated from the rework annotation by `; `, so the dependency edge stays visible in the artifact rather than only implied by lane structure. Example: `blocked by A; rework x2 - Elevated floor, may draw Tier-4 Skeptic; verify PR #458`. When Rework isolation consumed the ticket instead (no in-set edge), the Notes cell carries the rework annotation alone.
+**Notes-cell annotation (applies to every `entry.IS_REWORK: true` ticket, regardless of which rule consumed it):** its Notes cell (At-a-glance and Per-ticket summary tables) always carries `rework xN - Elevated floor, may draw Tier-3 Skeptic; verify PR #<n>`, where `N = entry.PRIOR_ATTEMPTS` and `<n> = entry.LATEST_PR`. When Rule 2 consumed the ticket (it is DAG-connected), the Notes cell leads with its in-set blocker/blocked-by relationship first - the same convention Rule 2 already uses for its non-rework chain members (e.g. `blocked by A`) - separated from the rework annotation by `; `, so the dependency edge stays visible in the artifact rather than only implied by lane structure. Example: `blocked by A; rework x2 - Elevated floor, may draw Tier-3 Skeptic; verify PR #458`. When Rework isolation consumed the ticket instead (no in-set edge), the Notes cell carries the rework annotation alone.
 
 **Rule 3 - Parallel grouping (sees only the remainder: tickets with zero internal DAG edges AND `entry.IS_REWORK: false`):**
 
@@ -23292,8 +23706,8 @@ Conflict analysis: Level 1 only (component/label overlap; >20 tickets, investiga
 |------|---------|------|-------|
 | Lane 1 | A, B | chain | B blocked by A |
 | Lane 2 | C, D | parallel | independent |
-| Lane 3 | E | chain | rework x2 - Elevated floor, may draw Tier-4 Skeptic; verify PR #458 |
-| Lane 4 | F, G | chain | G blocked by F; G rework x1 - Elevated floor, may draw Tier-4 Skeptic; verify PR #500 |
+| Lane 3 | E | chain | rework x2 - Elevated floor, may draw Tier-3 Skeptic; verify PR #458 |
+| Lane 4 | F, G | chain | G blocked by F; G rework x1 - Elevated floor, may draw Tier-3 Skeptic; verify PR #500 |
 | ...   | ...  | ...  | ... |
 
 ## Per-ticket summary
@@ -23314,9 +23728,9 @@ Conflict analysis: Level 1 only (component/label overlap; >20 tickets, investiga
 | A | High | To Do | 3 | | Lane 1 | |
 | B | Med | To Do | 2 | | Lane 1 | blocked by A |
 | C | High | To Do | 8 | ⚠ large | Lane 2 | |
-| E [REWORK x2] | High | To Do | 3 | | Lane 3 | rework x2 - Elevated floor, may draw Tier-4 Skeptic; verify PR #458 |
+| E [REWORK x2] | High | To Do | 3 | | Lane 3 | rework x2 - Elevated floor, may draw Tier-3 Skeptic; verify PR #458 |
 | F | Med | To Do | 2 | | Lane 4 | |
-| G [REWORK x1] | Med | To Do | 3 | | Lane 4 | blocked by F; rework x1 - Elevated floor, may draw Tier-4 Skeptic; verify PR #500 |
+| G [REWORK x1] | Med | To Do | 3 | | Lane 4 | blocked by F; rework x1 - Elevated floor, may draw Tier-3 Skeptic; verify PR #500 |
 | ... | | | | | | |
 
 ## Dependency notes
@@ -23823,353 +24237,19 @@ Note: This command governs edits to its own source file - the recursion is inten
 
 Pull the latest dinostack (DinoStack) release and reinstall selected adapters, or perform a fresh clone-and-install if no existing install is detected. Use this when you want to update an existing install to the current `main`, or when setting up dinostack for the first time inside a Claude Code session.
 
-**Distinct from `/ds-update-agentic-engineering`** (shared prefix, opposite direction): `/ds-update` pulls the methodology *down* from upstream and reinstalls; `/ds-update-agentic-engineering` pushes methodology *edits up* to upstream.
-
-**Distinct from related commands:**
-- `/ds-init-project` - scaffolds a project's `AGENTS.md` hierarchy; this command installs or updates the dinostack tool itself.
-- `update.sh` (shell TUI) - the non-agent interactive updater; this command provides the same capability through a guided agent flow.
-
-## Step 0 - Detect install state and route
-
-Resolve `AE_REPO_DIR` and decide which flow to run.
+Find the procedure file:
 
 ```bash
-AE_REPO_DIR=""
-AE_CONFIG="$HOME/.agentic/agentic-engineering-config.json"
-if [[ -f "$AE_CONFIG" ]]; then
-  AE_REPO_DIR="$(python3 -c "
-import json, sys
-try:
-    with open(sys.argv[1]) as f:
-        print(json.load(f).get('repo_dir', ''))
-except Exception:
-    print('')
-" "$AE_CONFIG" 2>/dev/null)"
-fi
-```
-
-**Routing logic (first match wins):**
-
-1. If `AE_REPO_DIR` is non-empty AND `git -C "$AE_REPO_DIR" rev-parse --git-dir >/dev/null 2>&1` succeeds -> **UPDATE-FLOW** against `AE_REPO_DIR`.
-2. Else, check the conventional fallback `$HOME/DinoStack`: if `git -C "$HOME/DinoStack" rev-parse --git-dir >/dev/null 2>&1` succeeds, treat it as **UPDATE-FLOW** against `$HOME/DinoStack` (the config entry may be stale or missing).
-3. Else -> **FRESH-CLONE-FLOW**.
-
-Report the detected route to the user before proceeding: "Detected existing install at `<path>` - running update flow." or "No existing install found - running fresh install."
-
-## Step 1 - Guided questions (both flows)
-
-Ask only what is needed. Lead with what is already known from config. For each question, show the current saved value and let the user press Enter to accept it.
-
-**Load existing config** from `~/.agentic/agentic-engineering-config.json` to pre-fill defaults:
-
-```python3
-import json, os
-cfg_path = os.path.expanduser("~/.agentic/agentic-engineering-config.json")
-config = {}
-if os.path.exists(cfg_path):
-    try:
-        with open(cfg_path) as f:
-            config = json.load(f)
-    except Exception:
-        config = {}
-saved_adapters = config.get("adapters", {})
-```
-
-### 1a - Adapters
-
-Discover available adapters by scanning the resolved repo directory (UPDATE-FLOW) or `$HOME/DinoStack` placeholder note for FRESH-CLONE-FLOW (adapters are discovered after clone; proceed with saved adapter config as the default selection and re-confirm after clone lands).
-
-Adapter discovery logic (mirrors `update.js` exactly - use for UPDATE-FLOW; apply same logic post-clone for FRESH-CLONE-FLOW):
-
-- Scan for dot-directories containing `install.sh`, skipping: `.`, `..`, `.git`, `.github`, `.vscode`, `.idea`, `.cache`, `.venv`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`
-- `.claude` is always included (locked; cannot be deselected)
-- Sort case-insensitively
-
-Display names use the same `DISPLAY_NAMES` map as `update.js`:
-
-```
-{ claude: "Claude", codex: "Codex", cursor: "Cursor", gemini: "Gemini",
-  openclaw: "OpenClaw", opencode: "OpenCode", kimi: "Kimi", omp: "Pi" }
-```
-
-For adapter names not in the map, apply the generic capitalizer: strip the leading `.`, then capitalize the first character and lowercase the rest (e.g. `.hermes` -> `Hermes`, `.pi` -> `Pi`).
-
-If two adapters resolve to the same display name (e.g. both `.omp` and `.pi` would show as `Pi`), disambiguate by appending the raw directory name in parentheses: `Pi (.omp)` / `Pi (.pi)`.
-
-Default each adapter to its saved state in `config.adapters[<adapter>]` (true/false). If no saved state, default to unselected (except `.claude` which is always selected).
-
-Show the adapter list with checkboxes and current defaults. Let the user confirm or change the selection.
-
-### 1b - Activation mode and risk profile
-
-Ask for activation mode (`opt-in` / `opt-out`, default from saved config or `opt-out`) and risk profile (`relaxed` / `default` / `strict`, default from saved config or `default`). Show the current values if known.
-
-### 1c - Developer identity
-
-Run `ds-identity show --scope effective` to check the current identity state:
-
-- **Confirmed identity found:** "Identity: `<handle>` (confirmed). Keep or change? [Enter = keep]"
-- **Provisional identity found:** "Identity: `<handle>` (provisional - not yet confirmed). Options: (c)onfirm as-is, (e)dit handle, (s)kip. [c]"
-- **No identity found:** "No developer identity set. Options: (a)uto-detect from GitHub, (m)anual entry, (s)kip."
-  - Auto-detect: run `gh api user --jq .login` (suppress if `gh` is not on PATH); show the detected handle and confirm.
-  - Manual: prompt for handle string.
-  - Skip: proceed without identity.
-
-Resolve to either a handle (pass `--identity=<handle>` to install.sh in Step 4) or skip (pass `--no-identity`).
-
-## Step 2 - Git preview (UPDATE-FLOW only, informational)
-
-Skip this step for FRESH-CLONE-FLOW.
-
-This step is read-only: it only gathers what Step 3's confirmation display needs to show. **Enforcement of the branch/dirty-tree/divergence safety checks happens inside `ds-update` at Step 4**, not here - `ds-update` already implements the branch check, the dirty-tree check, and fails closed on a non-fast-forward (diverged) pull. Reimplementing that enforcement in prose here would be exactly the drift this command collapsed (see PR history: four independent copies of "get the latest methodology" had already diverged before this section was rewritten to delegate).
-
-**2a - Fetch:**
-```bash
-git -C "$AE_REPO_DIR" fetch origin
-```
-If fetch fails, stop and report the error. Network issues are surfaced verbatim.
-
-**2b - Preview info (for the Step 3 display only):**
-```bash
-CURRENT_BRANCH="$(git -C "$AE_REPO_DIR" rev-parse --abbrev-ref HEAD)"
-COUNTS="$(git -C "$AE_REPO_DIR" rev-list --left-right --count HEAD...origin/main)"
-LOCAL_AHEAD="$(echo "$COUNTS" | awk -v idx=1 '{print $(idx)}')"
-REMOTE_AHEAD="$(echo "$COUNTS" | awk -v idx=2 '{print $(idx)}')"
-DIRTY="$(git -C "$AE_REPO_DIR" status --porcelain)"
-```
-Use these only to populate the Step 3 "Plan:" display (branch name, "clean"/"has local changes", "origin/main is N commit(s) ahead", and a note when both are ahead - "local and origin have diverged; the update will fail at Step 4 until resolved"). None of these conditions block Step 3 from being shown; `ds-update` is the actual gate.
-
-## Step 3 - Confirm plan
-
-Before executing any side effects, show the user exactly what will run. Example:
-
-```
-Plan:
-  Flow: UPDATE (repo: /Users/you/dinostack)
-  Branch: main (clean, origin/main is N commit(s) ahead)
-
-  Commands to run:
-    git -C /Users/you/DinoStack pull --ff-only origin main
-    bash /Users/you/DinoStack/.claude/install.sh --mode=opt-out --profile=default --identity=yourhandle
-    bash /Users/you/DinoStack/.codex/install.sh --mode=opt-out --profile=default --identity=yourhandle
-
-  Adapters: Claude (locked), Codex
-  Mode: opt-out | Profile: default | Identity: yourhandle
-
-Proceed? [Y/n]
-```
-
-If the user enters `n` or `no`, cancel with no changes made. Any other input (including Enter) confirms and proceeds.
-
-This explicit confirmation is what authorizes the side-effecting Step 4 as a conductor-direct action.
-
-## Step 4 - Execute
-
-### UPDATE-FLOW
-
-Delegate the mechanical steps - branch/dirty-tree/divergence enforcement, the pull, the hooks-change note, and the adapter loop - to `ds-update` in a single call rather than reimplementing them here. This is what actually collapses the drift: before this rewrite, this section duplicated `bin/ds-update`'s branch check, dirty-tree check, pull, and per-adapter install loop line-for-line in prose, and the two copies had already started to diverge.
-
-**4a - Detect `--identity` flag support** (before delegating, so the flag is only passed when the pulled install.sh - as of the START of this step - is known to support it; `ds-update` re-checks this per-adapter internally as it runs each install.sh after its own pull):
-```bash
-INSTALL_SH="$AE_REPO_DIR/.claude/install.sh"
-if grep -q -- '--identity' "$INSTALL_SH" 2>/dev/null; then
-  IDENTITY_SUPPORTED=1
-else
-  IDENTITY_SUPPORTED=0
-fi
-```
-If `IDENTITY_SUPPORTED=0`, skip identity flags and note: "This install.sh version does not support `--identity`. Re-run after a future update to configure identity."
-
-**4b - Delegate to `ds-update`:**
-
-```bash
-# ADAPTERS_CSV: comma-joined SELECTED_ADAPTERS from Step 1a.
-# Only pass --identity/--no-identity when IDENTITY_SUPPORTED=1 (from 4a).
-ds-update --mode=<mode> --profile=<profile> [--identity=<handle>|--no-identity] --adapters=<ADAPTERS_CSV> --no-doctor
-UPDATE_STATUS=$?
-```
-
-`--no-doctor` is passed deliberately: this command's own Step 5 runs a diagnostic-only `ds-doctor` (no `--fix`) so findings are reported, not silently auto-applied - `ds-update`'s built-in doctor step defaults to `--fix`, which would change that contract if left enabled here.
-
-On non-zero `UPDATE_STATUS`: stop and show `ds-update`'s stdout/stderr verbatim. `ds-update` already produces actionable messages for every case this section used to check by hand: non-main branch, dirty tree (lists the dirty files), a failed or diverged (non-fast-forward) pull, and a failed adapter install (fail-soft - every selected adapter is attempted, and the names and exit codes of all that failed are listed together at the end). It also prints the hooks-change note to stderr internally when the pull touched `hooks/`, using the same wording this section used to duplicate - that note surfaces automatically as part of the verbatim output, nothing further to do here.
-
-If `ds-update` is not found on PATH (e.g. this is the very first `/ds-update` run in a fresh shell before `~/.local/bin` was picked up), fall back to running the branch/dirty-tree checks, the pull, and the per-adapter install loop directly. This fallback has no other gate - `ds-update`'s own branch and dirty-tree checks are unreachable when it isn't found - so both hard blocks below are mandatory here, not optional preview info as in Step 2b:
-
-```bash
-CURRENT_BRANCH="$(git -C "$AE_REPO_DIR" rev-parse --abbrev-ref HEAD)"
-if [[ "$CURRENT_BRANCH" != "main" ]]; then
-  echo "error: must be on 'main' to update (currently on '$CURRENT_BRANCH'). Run: git -C $AE_REPO_DIR checkout main"
-  exit 1
-fi
-
-DIRTY="$(git -C "$AE_REPO_DIR" status --porcelain)"
-if [[ -n "$DIRTY" ]]; then
-  echo "error: working tree has uncommitted changes; commit or stash first:"
-  echo "$DIRTY"
-  exit 1
-fi
-
-git -C "$AE_REPO_DIR" pull --ff-only origin main
-FAILED_ADAPTERS=()
-# Run each selected adapter's install.sh (fail-soft: every adapter is
-# attempted even after an earlier one fails, and all failures are reported
-# together below). Deliberately asymmetric with the FRESH-CLONE-FLOW loop
-# below, which is fail-fast: a partially-installed brand-new clone is worse
-# than a partially-refreshed existing install, so a fresh clone stops on the
-# first failure instead of leaving some adapters wired and others not.
-for adapter in "${SELECTED_ADAPTERS[@]}"; do
-  bash "$AE_REPO_DIR/${adapter}/install.sh" --mode=<mode> --profile=<profile> [--identity=<handle>|--no-identity]
-  ADAPTER_STATUS=$?
-  if [[ "$ADAPTER_STATUS" -ne 0 ]]; then
-    FAILED_ADAPTERS+=("${adapter}/install.sh (exit ${ADAPTER_STATUS})")
-  fi
-done
-if [[ "${#FAILED_ADAPTERS[@]}" -gt 0 ]]; then
-  echo "error: the following adapters failed to install:"
-  for f in "${FAILED_ADAPTERS[@]}"; do
-    echo "  $f"
-  done
-  exit 1
-fi
-```
-A non-main branch or a dirty tree can silently fast-forward the branch into a broken state (the same reason `ds-update` enforces both internally) - never skip these two checks on the fallback path.
-
-Note "ds-update not found on PATH; ran the fallback sequence directly. Open a new shell so `ds-update` is available next time."
-
-### FRESH-CLONE-FLOW
-
-**4a - Determine destination:**
-```bash
-DEST="${AE_DEST_DIR:-$HOME/DinoStack}"
-```
-If `AE_DEST_DIR` is set in the environment, use it. Otherwise default to `$HOME/DinoStack`.
-
-**4b - Clone (HTTPS with SSH fallback, same as bootstrap.sh):**
-
-Do NOT use anonymous `curl | bash` of bootstrap.sh (fails for private repos) and do NOT use a bare `git clone` without an existing-dir check.
-
-1. If `$DEST` already exists and is not a git repo: stop with "Directory `<DEST>` exists but is not a git repository. Move or remove it, or set `AE_DEST_DIR` to a different path."
-2. If `$DEST` already exists and is a valid git repo: treat as UPDATE-FLOW against that path instead (re-route; inform the user).
-3. Otherwise clone:
-   ```bash
-   HTTPS_URL="https://github.com/Space-Dinosaurs/DinoStack.git"
-   SSH_URL="git@github.com:Space-Dinosaurs/DinoStack.git"
-   if ! git clone "$HTTPS_URL" "$DEST"; then
-     echo "HTTPS clone failed (repo may be private); trying SSH..."
-     if ! git clone "$SSH_URL" "$DEST"; then
-       echo "Both HTTPS and SSH clone failed. If the repo is private, ensure SSH access is configured."
-       exit 1
-     fi
-   fi
-   ```
-   If the user provided a custom URL before this step, substitute it for `HTTPS_URL` (no SSH fallback for custom URLs unless user specifies one).
-
-**4c - Run adapters (same loop as UPDATE-FLOW):**
-
-After the clone lands, run the same per-adapter install loop used by UPDATE-FLOW's `ds-update`-not-found fallback (Step 4). Do NOT use bootstrap.sh as the sole adapter installer - bootstrap.sh only wires `.claude`, so users who selected Codex/Cursor/etc. in Step 1a would never have those adapters installed. Do NOT delegate this loop to `ds-update` either: it errors out when `repo_dir` does not yet exist rather than cloning, and even after the clone lands it would misfire - `ds-update`'s rebuild-skip logic treats `old_head == new_head` (true immediately after a fresh clone, before any pull) as "nothing changed, skip the adapter loop", which would silently skip every adapter on a brand-new install.
-
-bootstrap.sh may be invoked for global PATH wiring / config-dir setup if needed, but adapter installation must use the loop below:
-
-```bash
-# Detect --identity flag support from the freshly cloned install.sh
-INSTALL_SH="$DEST/.claude/install.sh"
-if grep -q -- '--identity' "$INSTALL_SH" 2>/dev/null; then
-  IDENTITY_SUPPORTED=1
-else
-  IDENTITY_SUPPORTED=0
-fi
-
-# Run each selected adapter's install.sh (fail-fast)
-for adapter in "${SELECTED_ADAPTERS[@]}"; do
-  bash "$DEST/${adapter}/install.sh" --mode=<mode> --profile=<profile> [--identity=<handle>|--no-identity]
-  ADAPTER_STATUS=$?
-  if [[ "$ADAPTER_STATUS" -ne 0 ]]; then
-    echo "error: adapter '$adapter' install failed with exit code $ADAPTER_STATUS"
-    exit 1
-  fi
+REPO_DIR="$(python3 -c 'import json, os; print(json.load(open(os.path.expanduser("~/.agentic/agentic-engineering-config.json"))).get("repo_dir", ""))' 2>/dev/null)"
+for d in "$REPO_DIR/content" "$HOME/DinoStack/content" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/dinostack"; do
+  f="$d/references/ds-update-procedure.md"
+  [ -f "$f" ] && echo "$f" && break
 done
 ```
 
-On non-zero exit from any adapter: stop immediately, report which adapter failed and its exit code. Do not run remaining adapters. Surface error messages verbatim.
+If it prints nothing, fetch the file with `curl -fsSL https://raw.githubusercontent.com/Space-Dinosaurs/DinoStack/main/content/references/ds-update-procedure.md`; if that fails too, stop and say so.
 
-## Step 5 - Install health check
-
-After adapters are installed, run a read-only health check to surface any configuration or wiring issues:
-
-```bash
-ds-doctor
-```
-
-`ds-doctor` is invoked without `--fix` here - this is a diagnostic-only pass; it makes no changes. If the command is not on PATH (e.g. a fresh install before PATH is reloaded), skip this step silently and note "Health check skipped - `ds-doctor` not found on PATH; open a new shell and run `ds-doctor` manually."
-
-Parse the exit code and output:
-
-- **Exit 0 (no findings):** print `Health: OK`
-- **Non-zero exit or any finding lines in output:** print `Health: N issue(s) - run ds-doctor --fix to converge` (where N is the count of finding lines, or "1+" if the count cannot be parsed).
-
-Print the full `ds-doctor` output below the summary line so the user can see what was found.
-
-## Step 6 - Persist config and report
-
-**6a - Merged config write:**
-
-Read the existing config, update only the keys this command owns (`repo_dir` for fresh install, `adapters`, `updatedAt`), and write back atomically (tmp + rename). Preserve ALL other keys including any the user or other tools may have written.
-
-```python3
-import json, os, sys, datetime, tempfile
-
-# Context vars resolved during Step 4 routing (conductor-set pseudocode, not runtime literals):
-#   fresh_install: bool  - True when FRESH-CLONE-FLOW was taken; False for UPDATE-FLOW
-#   dest: str            - DEST from FRESH-CLONE-FLOW (AE_REPO_DIR for UPDATE-FLOW)
-#   selected_adapters: list[str] - adapter directory names selected in Step 1a
-
-cfg_path = os.path.expanduser("~/.agentic/agentic-engineering-config.json")
-os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
-
-# Read existing config (preserves unknown keys)
-data = {}
-if os.path.exists(cfg_path):
-    try:
-        with open(cfg_path) as f:
-            data = json.load(f)
-    except Exception:
-        data = {}
-
-# Update only the keys this command owns
-if fresh_install:
-    data["repo_dir"] = dest  # DEST from FRESH-CLONE-FLOW
-# Always update adapters and timestamp
-data["adapters"] = {adapter: True for adapter in selected_adapters}
-data["updatedAt"] = datetime.datetime.utcnow().isoformat() + "Z"
-
-# Atomic write (tmp + rename)
-dir_ = os.path.dirname(cfg_path)
-with tempfile.NamedTemporaryFile("w", dir=dir_, delete=False, suffix=".tmp") as tf:
-    json.dump(data, tf, indent=2)
-    tf.write("\n")
-    tmp_path = tf.name
-os.replace(tmp_path, cfg_path)
-```
-
-If the config write fails, warn the user (non-fatal) and continue.
-
-**6b - Summary report:**
-
-```
-Done.
-
-  Flow: UPDATE | FRESH INSTALL
-  Repo: /path/to/DinoStack
-  Commits pulled: N  (or "already up to date" / "fresh install")
-  Adapters installed: Claude, Codex
-  Mode: opt-out | Profile: default | Identity: yourhandle (confirmed)
-  Health: OK  (or "N issue(s) - run ds-doctor --fix to converge")
-
-Next steps:
-  - Run /ds-status to verify the install is active in this project.
-  - Run ds-identity show --scope effective to confirm your developer identity.
-  - Open a new shell if adapters added shell integrations.
-```
+Read the whole file before doing anything else, then follow it from Step 0. If the session compacts mid-run, read it again and continue from the step you were on.
 
 ---
 
