@@ -10,32 +10,29 @@ Test groups:
   5. test_suggestions_shape - payload has models[], roles{} (9 keys), reviewer_pool[].
   6. test_suggestions_handles_empty_models - empty input yields None primaries.
   7. test_suggestions_distinct_families - reviewer pool pulls from >=2 families.
-  8. test_fable_ranks_first_for_skeptic - claude-fable-5-1 outranks claude-opus-4-8
-     for skeptic in ROLE_HINTS (DS-226).
-  9. test_reviewer_pool_does_not_favor_fable_over_opus - REVIEWER_POOL_HINTS scores
-     fable <= opus, so the pool never defaults to the most expensive model (DS-226
-     round 2).
-  10. test_cli_help_runs - `--help` exits 0 (Issue #1 regression: main() must be
+  8. test_fable_is_never_suggested - a listed Fable id parses but is never a
+     primary, alternate or reviewer-pool pick.
+  9. test_cli_help_runs - `--help` exits 0 (Issue #1 regression: main() must be
       defined).
-  11. test_cli_positional_args_json - positional model args + --json produce a
+  10. test_cli_positional_args_json - positional model args + --json produce a
       ranking payload with models[]/roles/reviewer_pool.
-  12. test_resolve_tier4_without_tier4_resolves_to_tier3 - a provider map with
+  11. test_resolve_tier4_without_tier4_resolves_to_tier3 - a provider map with
       no Tier 4 resolves a Tier 4 request to its Tier 3.
-  13. test_resolve_tier4_fable_excluded_by_available_models - an effective
-      availableModels without fable resolves Tier 4 to opus.
-  14. test_resolve_below_floor_reports_never_upward - a floor of 3 with no
+  12. test_leftover_tier4_request_resolves_to_opus - on Claude Code, which has
+      three tiers.
+  13. test_resolve_below_floor_reports_never_upward - a floor of 3 with no
       Tier 3 available reports below_floor (CLI exit 3) and never picks Tier 4.
-  15-19. effective_allowlist scope merge, managed file + drop-ins, alias
+  14-18. effective_allowlist scope merge, managed file + drop-ins, alias
       matching, malformed tier-map, harness detection and project root.
-  20-24. tier-map fall-through, deniedModels matching, managed-only keys,
+  19-23. tier-map fall-through, deniedModels matching, managed-only keys,
       --settings inline JSON and warnings, nothing allowed with a floor.
-  25-31. provider-scoped alias substitution, the one-Fable-version deny,
+  24-30. provider-scoped alias substitution, the one-version deny,
       invalid managed values, CLAUDE_CONFIG_DIR, _canon_id spellings,
       tier-map precedence and fall-through, no upward resolution.
-  32-36. documented alias models per provider, provider precedence, pinned
+  31-35. documented alias models per provider, provider precedence, pinned
       values, Bedrock/Mantle provider-form prefixes, unplaceable denies.
-  37. modelOverrides keys are matched by their Anthropic id.
-  38. AWS profile files parsed like the SDK; bad or blocking files never crash.
+  36. modelOverrides keys are matched by their Anthropic id.
+  37. AWS profile files parsed like the SDK; bad or blocking files never crash.
 
 Run with: python3 -m pytest bin/tests/test_agentic_models.py -x
        or: python3 bin/tests/test_agentic_models.py
@@ -127,40 +124,17 @@ def test_suggestions_distinct_families():
 
 
 
-def test_fable_ranks_first_for_skeptic():
-    """DS-226: claude-fable-5-1 must outrank claude-opus-4-8 for skeptic - Fable
-    is the tier above Opus, and skeptic is one of the Tier-3-mandated roles
-    scored above opus in ROLE_HINTS. Reddening mutation: removing the "fable"
-    key from ROLE_HINTS["skeptic"] (or scoring it <= opus) makes
-    claude-opus-4-8 rank first instead."""
-    models = ["claude-opus-4-8", "claude-fable-5-1", "claude-sonnet-4-5"]
-    ranked = _rank(models, _mod.ROLE_HINTS["skeptic"])
-    assert ranked[0][0] == "claude-fable-5-1", f"unexpected top skeptic pick: {ranked}"
-    payload = _suggestions(models)
-    assert payload["roles"]["skeptic"]["primary"] == "claude-fable-5-1"
-
-
-def test_reviewer_pool_does_not_favor_fable_over_opus():
-    """DS-226 round 2 (Skeptic Major 1): REVIEWER_POOL_HINTS must score
-    "fable" <= "opus", not above it - that table's own comment says it
-    biases toward "capable but cheaper models ... without spending the most
-    expensive model on every review", so scoring fable above opus would
-    make a Claude-only reviewer pool default to the most expensive model,
-    contradicting the comment. This is distinct from ROLE_HINTS (test above),
-    where fable legitimately outranks opus for the Tier-3-mandated roles.
-    Reddening mutation: restoring REVIEWER_POOL_HINTS["fable"] to a value
-    greater than REVIEWER_POOL_HINTS["opus"] (e.g. 5) makes claude-fable-5-1
-    the pool leader over claude-opus-4-8."""
-    assert _mod.REVIEWER_POOL_HINTS["fable"] <= _mod.REVIEWER_POOL_HINTS["opus"], (
-        "REVIEWER_POOL_HINTS must not score fable above opus"
-    )
-    models = ["claude-opus-4-8", "claude-fable-5-1", "claude-sonnet-4-5"]
-    payload = _suggestions(models)
-    pool = payload["reviewer_pool"]
-    assert pool, f"reviewer pool unexpectedly empty: {pool}"
-    assert pool[0] != "claude-fable-5-1", (
-        f"reviewer pool defaulted to the most expensive model (fable): {pool}"
-    )
+def test_fable_is_never_suggested():
+    """Not even when every other model scores lower or nothing else is listed."""
+    for models in (["claude-opus-4-8", "claude-fable-5-1", "claude-sonnet-4-5"],
+                   ["claude-fable-5-1", "claude-haiku-4-5"], ["fable"]):
+        payload = _suggestions(models)
+        assert payload["models"] == models
+        picks = payload["reviewer_pool"] + [
+            m for info in payload["roles"].values() for m in (info["primary"], *info["alternates"])]
+        assert not any("fable" in m for m in picks if m), (models, payload)
+    r = _cli("--all-suggestions", "claude-fable-5-1", "claude-haiku-4-5")
+    assert r.returncode == 0 and "haiku" in r.stdout and "fable" not in r.stdout, r
 
 
 def test_cli_help_runs():
@@ -242,16 +216,11 @@ def test_resolve_tier4_without_tier4_resolves_to_tier3():
     assert r["reason"] == "provider has no Tier 4", r
 
 
-def test_resolve_tier4_fable_excluded_by_available_models():
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        _write(root / "proj" / ".claude" / "settings.json", {"availableModels": ["opus", "sonnet"]})
-        allow, match, _ = _allow(root)
-        r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow, floor=3)
-        assert (r["resolved_tier"], r["model"], r["below_floor"]) == (3, "opus", False), r
-    r = _cli("--resolve-tier", "4", "--harness", "claude", "--available-models", "opus,sonnet")
-    assert r.returncode == 0 and r.stdout.strip() == "Tier: 4 (resolved: opus - fable not allowed)", r
+def test_leftover_tier4_request_resolves_to_opus():
+    r = _cli("--resolve-tier", "4", "--floor", "3", "--harness", "claude",
+             "--available-models", "fable,opus,sonnet")
+    assert r.returncode == 0 and \
+        r.stdout.strip() == "Tier: 4 (resolved: opus - provider has no Tier 4)", r
 
 
 def test_resolve_below_floor_reports_never_upward():
@@ -270,7 +239,7 @@ def test_non_managed_scopes_merge_and_settings_flag_joins():
         _write(root / "proj" / ".claude" / "settings.json", {"availableModels": ["opus"]})
         allow, _, _ = _allow(root)
         assert sorted(allow) == ["fable", "opus"], allow
-        assert _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow)["model"] == "fable"
+        assert _mod.resolve_tier(3, _mod.CLAUDE_TIER_MODELS, allow)["model"] == "opus"
         _write(root / "flag.json", {"availableModels": ["haiku"]})
         env = _clean_env(root)
         env.pop("CLAUDE_CONFIG_DIR")
@@ -293,32 +262,32 @@ def test_managed_file_and_drop_ins_apply_as_is():
         _write(root / "m" / "managed-settings.d" / ".hidden.json", {"availableModels": ["fable"]})
         allow, match, denied = _allow(root, managed=root / "m")
         assert sorted(allow) == ["opus", "sonnet"] and match == "exact", (allow, match)
-        assert _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow)["model"] == "opus"
+        assert _mod.resolve_tier(3, _mod.CLAUDE_TIER_MODELS, allow)["model"] == "opus"
         _write(root / "m" / "managed-settings.d" / "20-deny.json", {"deniedModels": ["opus"]})
         allow, match, denied = _allow(root, managed=root / "m")
         assert denied == ["opus"], denied
-        assert _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow, denied=denied)["model"] == "sonnet"
-        r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, ["claude-opus-4-6", "claude-opus-4-5"],
+        assert _mod.resolve_tier(3, _mod.CLAUDE_TIER_MODELS, allow, denied=denied)["model"] == "sonnet"
+        r = _mod.resolve_tier(3, _mod.CLAUDE_TIER_MODELS, ["claude-opus-4-6", "claude-opus-4-5"],
                               denied=["claude-opus-4-6"])
         assert r["substitution"] == ["claude-opus-4-5"], r
         env = _clean_env(root)
         env["DS_MODELS_MANAGED_SETTINGS_DIR"] = str(root / "m")
-        r = _cli("--resolve-tier", "4", "--harness", "claude", "--project-dir", str(root / "proj"),
+        r = _cli("--resolve-tier", "3", "--harness", "claude", "--project-dir", str(root / "proj"),
                  env=env)
-        assert r.stdout.strip() == "Tier: 4 (resolved: sonnet - fable not allowed)", r
+        assert r.stdout.strip() == "Tier: 3 (resolved: sonnet - opus not allowed)", r
 
 
 def test_alias_matching_family_version_and_opusplan():
     allow = ["claude-opus-4-6", "sonnet"]
-    r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow)
+    r = _mod.resolve_tier(3, _mod.CLAUDE_TIER_MODELS, allow)
     assert (r["model"], r["substitution"]) == ("opus", ["claude-opus-4-6"]), r
-    assert _mod._tier_note(r) == ("Tier: 4 (resolved: opus - fable not allowed; Claude Code runs "
+    assert _mod._tier_note(r) == ("Tier: 3 (opus; Claude Code runs "
                                   "the newest permitted opus matching claude-opus-4-6)"), r
-    r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, ["fable", "claude-fable-5-1"])
-    assert (r["model"], r["substitution"]) == ("fable", ["claude-fable-5-1"]), r
-    r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, ["opusplan", "claude-opusplan", "sonnet"])
+    r = _mod.resolve_tier(3, _mod.CLAUDE_TIER_MODELS, ["opus", "claude-opus-5-1"])
+    assert (r["model"], r["substitution"]) == ("opus", ["claude-opus-5-1"]), r
+    r = _mod.resolve_tier(3, _mod.CLAUDE_TIER_MODELS, ["opusplan", "claude-opusplan", "sonnet"])
     assert r["model"] == "sonnet", r
-    r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, ["claude-3-opus-20240229"], match="exact")
+    r = _mod.resolve_tier(3, _mod.CLAUDE_TIER_MODELS, ["claude-3-opus-20240229"], match="exact")
     assert _mod._tier_note(r).endswith("newest permitted opus among claude-3-opus-20240229)"), r
 
 
@@ -350,29 +319,29 @@ def test_empty_or_absent_harness_section_falls_through_to_home_map():
 
 
 def test_denied_models_match_family_prefix_and_spellings():
-    fable = _mod.CLAUDE_TIER_MODELS
-    for denied in (["fable"], ["claude-fable-5"],
-                   ["claude-fable-5-1", "claude-fable-5-2"]):
-        r = _mod.resolve_tier(4, fable, None, denied=denied)
-        assert r["model"] == "opus", (denied, r)
-    r = _mod.resolve_tier(4, fable, ["claude-fable-5-1", "claude-fable-4-9", "opus"],
-                          denied=["claude-fable-5"])
-    assert (r["model"], r["substitution"]) == ("fable", ["claude-fable-4-9"]), r
-    r = _mod.resolve_tier(4, fable, ["claude-fable-5-1", "opus"], denied=["claude-fable-5"])
-    assert r["model"] == "opus", r
+    tiers = _mod.CLAUDE_TIER_MODELS
+    for denied in (["opus"], ["claude-opus-5"],
+                   ["claude-opus-5-1", "claude-opus-5-5"]):
+        r = _mod.resolve_tier(3, tiers, None, denied=denied)
+        assert r["model"] == "sonnet", (denied, r)
+    r = _mod.resolve_tier(3, tiers, ["claude-opus-5-1", "claude-opus-4-9", "sonnet"],
+                          denied=["claude-opus-5"])
+    assert (r["model"], r["substitution"]) == ("opus", ["claude-opus-4-9"]), r
+    r = _mod.resolve_tier(3, tiers, ["claude-opus-5-1", "sonnet"], denied=["claude-opus-5"])
+    assert r["model"] == "sonnet", r
     assert _mod._covers("claude-opus-5-0", "claude-opus-5")
     assert not _mod._covers("claude-opus-5-0", "claude-opus-5-5")
     assert _mod._covers("claude-opus-5-5", "us.anthropic.claude-opus-5-5-20260101-v1:0")
-    assert _mod.resolve_tier(4, fable, None, denied=["opusplan", "default"])["model"] == "fable"
+    assert _mod.resolve_tier(3, tiers, None, denied=["opusplan", "default"])["model"] == "opus"
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        _write(root / "m" / "managed-settings.json", {"deniedModels": ["claude-fable-5"]})
+        _write(root / "m" / "managed-settings.json", {"deniedModels": ["claude-opus-5"]})
         env = _clean_env(root)
         env["DS_MODELS_MANAGED_SETTINGS_DIR"] = str(root / "m")
-        r = _cli("--resolve-tier", "4", "--harness", "claude", "--project-dir", str(root / "proj"),
+        r = _cli("--resolve-tier", "3", "--harness", "claude", "--project-dir", str(root / "proj"),
                  env=env)
-        assert r.returncode == 0 and r.stdout.strip() == "Tier: 4 (resolved: opus - fable not allowed)", r
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 3 (resolved: sonnet - opus not allowed)", r
 
 
 def test_managed_only_keys_ignored_in_other_scopes():
@@ -385,7 +354,7 @@ def test_managed_only_keys_ignored_in_other_scopes():
                 "deniedModels": ["opus"]})
         allow, match, denied = _allow(root)
         assert (allow, match, denied) == (["claude-opus-4-6"], "prefix", []), (allow, match, denied)
-        assert _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow, match=match,
+        assert _mod.resolve_tier(3, _mod.CLAUDE_TIER_MODELS, allow, match=match,
                                  denied=denied)["model"] == "opus"
 
 
@@ -394,25 +363,25 @@ def test_settings_flag_takes_inline_json_and_warns_on_bad_values():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         env = _clean_env(root)
-        base = ("--resolve-tier", "4", "--harness", "claude", "--project-dir", str(root / "proj"))
+        base = ("--resolve-tier", "3", "--harness", "claude", "--project-dir", str(root / "proj"))
         r = _cli(*base, "--settings", '{"availableModels": ["sonnet"]}', env=env)
-        assert r.stdout.strip() == "Tier: 4 (resolved: sonnet - fable not allowed)", r
+        assert r.stdout.strip() == "Tier: 3 (resolved: sonnet - opus not allowed)", r
         r = _cli(*base, "--settings", str(root / "missing.json"), "--settings", "{not json", env=env)
-        assert r.returncode == 0 and r.stdout.strip() == "Tier: 4 (fable)", r
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 3 (opus)", r
         assert r.stderr.count("warning: --settings") == 2, r
         _write(root / "deep.json", "[" * 200000)
         r = _cli(*base, "--settings", str(root / "deep.json"), "--settings", '{"a":' + "[" * 50000,
                  env=env)
-        assert r.returncode == 0 and r.stdout.strip() == "Tier: 4 (fable)", r
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 3 (opus)", r
         assert r.stderr.count("warning: --settings") == 2 and "Traceback" not in r.stderr, r
 
 
 def test_nothing_allowed_with_floor_exits_3():
-    r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, ["gpt-5"], floor=1)
+    r = _mod.resolve_tier(3, _mod.CLAUDE_TIER_MODELS, ["gpt-5"], floor=1)
     assert (r["resolved_tier"], r["below_floor"]) == (None, True), r
-    r = _cli("--resolve-tier", "4", "--floor", "1", "--harness", "claude",
+    r = _cli("--resolve-tier", "3", "--floor", "1", "--harness", "claude",
              "--available-models", "gpt-5")
-    assert r.returncode == 3 and r.stdout.strip() == "Tier: 4 (resolved: none - fable not allowed)", r
+    assert r.returncode == 3 and r.stdout.strip() == "Tier: 3 (resolved: none - opus not allowed)", r
 
 
 def test_harness_detection_fails_safe_and_project_root_walks_up():
@@ -423,26 +392,26 @@ def test_harness_detection_fails_safe_and_project_root_walks_up():
         (root / "proj" / "a" / "b").mkdir(parents=True)
         _write(root / "proj" / ".claude" / "settings.json", {"availableModels": ["opus"]})
         env = _clean_env(root)
-        r = _cli("--resolve-tier", "4", env=env, cwd=root / "proj" / "a" / "b")
+        r = _cli("--resolve-tier", "3", env=env, cwd=root / "proj" / "a" / "b")
         assert r.returncode == 2 and "--harness" in r.stderr, r
         env["CLAUDECODE"] = "1"
-        r = _cli("--resolve-tier", "4", env=env, cwd=root / "proj" / "a" / "b")
-        assert r.returncode == 0 and r.stdout.strip() == "Tier: 4 (resolved: opus - fable not allowed)", r
+        r = _cli("--resolve-tier", "3", env=env, cwd=root / "proj" / "a" / "b")
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 3 (opus)", r
         env["CODEX_THREAD_ID"] = "t"
-        assert _cli("--resolve-tier", "4", env=env).returncode == 2
+        assert _cli("--resolve-tier", "3", env=env).returncode == 2
 
 
 def test_family_alias_substitution_only_where_claude_code_substitutes():
     tiers = _mod.CLAUDE_TIER_MODELS
     allow = ["claude-opus-4-6", "sonnet"]
     for provider in ("bedrock", "mantle", "vertex", "foundry", "anthropic-google-cloud"):
-        r = _mod.resolve_tier(4, tiers, allow, provider=provider)
+        r = _mod.resolve_tier(3, tiers, allow, provider=provider)
         assert (r["model"], r["substitution"]) == ("sonnet", []), (provider, r)
-        assert _mod.resolve_tier(4, tiers, ["opus", "sonnet"], provider=provider)["model"] == "opus"
+        assert _mod.resolve_tier(3, tiers, ["opus", "sonnet"], provider=provider)["model"] == "opus"
     for provider, allow, tier, want in (
             ("vertex", ["claude-opus-5-5", "sonnet"], 3, "opus"),
             ("foundry", ["claude-opus-5-5", "claude-sonnet-5-5"], 3, "opus"),
-            ("anthropic-google-cloud", ["claude-opus-5", "claude-sonnet-5", "haiku"], 4, "opus"),
+            ("anthropic-google-cloud", ["claude-opus-5", "claude-sonnet-5", "haiku"], 3, "opus"),
             ("bedrock", ["us.anthropic.claude-opus-5-5", "sonnet"], 3, "opus"),
             ("bedrock", ["claude-opus-5-5", "sonnet"], 3, "sonnet"),
             ("mantle", ["anthropic.claude-sonnet-5", "haiku"], 2, "sonnet"),
@@ -465,7 +434,7 @@ def test_family_alias_substitution_only_where_claude_code_substitutes():
     pins = {"opus": "claude-opus-4-8"}
     assert _mod.resolve_tier(3, tiers, ["claude-opus-4"], provider="foundry", pins=pins)["model"] == "opus"
     assert _mod.resolve_tier(3, tiers, ["claude-opus-5"], provider="foundry", pins=pins)["model"] is None
-    base = ("--resolve-tier", "4", "--harness", "claude", "--available-models",
+    base = ("--resolve-tier", "3", "--harness", "claude", "--available-models",
             "claude-opus-4-6,sonnet")
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
@@ -475,7 +444,7 @@ def test_family_alias_substitution_only_where_claude_code_substitutes():
                     "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE",
                     "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD"):
             r = _cli(*base, env={**env, var: "1"})
-            assert r.stdout.strip() == "Tier: 4 (resolved: sonnet - fable not allowed)", (var, r)
+            assert r.stdout.strip() == "Tier: 3 (resolved: sonnet - opus not allowed)", (var, r)
         r = _cli(*base, env={**env, "CLAUDE_CODE_USE_ANTHROPIC_AWS": "1"})
         assert "newest permitted opus" in r.stdout, r
         r = _cli(*base, env={**env, "CLAUDE_CODE_USE_ANTHROPIC_AWS": "1",
@@ -483,7 +452,7 @@ def test_family_alias_substitution_only_where_claude_code_substitutes():
         assert "newest permitted opus" in r.stdout, r
         r = _cli(*base, env={**env, "CLAUDE_CODE_USE_ANTHROPIC_AWS": "1",
                              "CLAUDE_CODE_USE_BEDROCK": "1"})
-        assert "sonnet" in r.stdout and "opus" not in r.stdout, r
+        assert "resolved: sonnet" in r.stdout, r
         for off in ("", "0", "false", "no", "off"):
             r = _cli(*base, env={**env, "CLAUDE_CODE_USE_VERTEX": off})
             assert "newest permitted opus" in r.stdout, (off, r)
@@ -503,35 +472,35 @@ def test_family_alias_substitution_only_where_claude_code_substitutes():
         assert "newest permitted opus" in r.stdout, r
 
 
-def test_single_fable_version_deny_step_down():
-    fable = _mod.CLAUDE_TIER_MODELS
-    for denied in (["claude-fable-5-2"], ["anthropic.claude-fable-5-2-v1:0", "claude-fable-5-2"],
-                   ["claude-fable-5-2", "claude-fable-5-2-20260101"]):
-        r = _mod.resolve_tier(4, fable, None, denied=denied)
-        assert (r["model"], r["substitution"]) == ("fable", []), (denied, r)
-        assert _mod.resolve_tier(4, fable, ["fable", "opus"], denied=denied)["model"] == "fable"
-        r = _mod.resolve_tier(4, fable, None, denied=denied, provider="bedrock")
-        assert r["model"] == "opus", (denied, r)
-    for denied in (["claude-fable-5-1"], ["claude-fable-5-0"],
-                   ["claude-fable-5-20260101", "claude-fable-5-0"]):
+def test_single_version_deny_step_down():
+    tiers = _mod.CLAUDE_TIER_MODELS
+    for denied in (["claude-opus-5-5"], ["anthropic.claude-opus-5-5-v1:0", "claude-opus-5-5"],
+                   ["claude-opus-5-5", "claude-opus-5-5-20260101"]):
+        r = _mod.resolve_tier(3, tiers, None, denied=denied)
+        assert (r["model"], r["substitution"]) == ("opus", []), (denied, r)
+        assert _mod.resolve_tier(3, tiers, ["opus", "sonnet"], denied=denied)["model"] == "opus"
+        r = _mod.resolve_tier(3, tiers, None, denied=denied, provider="bedrock")
+        assert r["model"] == "sonnet", (denied, r)
+    for denied in (["claude-opus-5-1"], ["claude-opus-5-0"],
+                   ["claude-opus-5-20260101", "claude-opus-5-0"]):
         for provider in ("anthropic", "bedrock"):
-            r = _mod.resolve_tier(4, fable, None, denied=denied, provider=provider)
-            assert r["model"] == "fable", (denied, provider, r)
-    for denied in (["claude-fable"], ["claude-fable-5"],
-                   ["claude-fable-5-1", "claude-fable-5-2"]):
-        assert _mod.resolve_tier(4, fable, None, denied=denied)["model"] == "opus", denied
-    assert _mod.resolve_tier(4, fable, ["opus"], denied=["claude-fable-5-1"])["model"] == "opus"
-    r = _mod.resolve_tier(4, fable, None, denied=["claude-fable-5-0", "claude-fable-5-20260101"],
-                          pins={"fable": "claude-fable-5"})
-    assert r["model"] == "fable", r
-    old = {"opus": "claude-3-opus-20240229"}
-    r = _mod.resolve_tier(3, fable, None, denied=["claude-3-opus-20240229"], pins=old)
+            r = _mod.resolve_tier(3, tiers, None, denied=denied, provider=provider)
+            assert r["model"] == "opus", (denied, provider, r)
+    for denied in (["claude-opus"], ["claude-opus-5"],
+                   ["claude-opus-5-1", "claude-opus-5-5"]):
+        assert _mod.resolve_tier(3, tiers, None, denied=denied)["model"] == "sonnet", denied
+    assert _mod.resolve_tier(3, tiers, ["sonnet"], denied=["claude-opus-5-1"])["model"] == "sonnet"
+    r = _mod.resolve_tier(3, tiers, None, denied=["claude-opus-5-0", "claude-opus-5-20260101"],
+                          pins={"opus": "claude-opus-5"})
     assert r["model"] == "opus", r
-    r = _mod.resolve_tier(3, fable, None, denied=["claude-3-opus"], pins=old, provider="vertex")
+    old = {"opus": "claude-3-opus-20240229"}
+    r = _mod.resolve_tier(3, tiers, None, denied=["claude-3-opus-20240229"], pins=old)
+    assert r["model"] == "opus", r
+    r = _mod.resolve_tier(3, tiers, None, denied=["claude-3-opus"], pins=old, provider="vertex")
     assert r["model"] == "sonnet", r
     r = _cli("--help")
     tier_help = " ".join(r.stdout.split("--resolve-tier N", 2)[2].split("--floor N")[0].split())
-    assert "claude-fable-5-2" in tier_help and "steps fable down to opus" in tier_help, r
+    assert "claude-opus-5-5" in tier_help and "steps opus down to sonnet" in tier_help, r
     assert "ANTHROPIC_DEFAULT_<FAMILY>_MODEL" in tier_help and "tracks the Claude Code docs" in tier_help, r
 
 
@@ -545,7 +514,7 @@ def test_invalid_managed_values_follow_claude_code():
                 "deniedModels": "opus"})
         allow, match, denied = _allow(root, managed=root / "m")
         assert (allow, match, denied) == ([], "exact", []), (allow, match, denied)
-        r = _mod.resolve_tier(4, _mod.CLAUDE_TIER_MODELS, allow, floor=1, match=match, denied=denied)
+        r = _mod.resolve_tier(3, _mod.CLAUDE_TIER_MODELS, allow, floor=1, match=match, denied=denied)
         assert (r["resolved_tier"], r["below_floor"]) == (None, True), r
         _write(root / "m" / "managed-settings.json",
                {"availableModels": ["sonnet", 7], "availableModelsMatch": None,
@@ -565,9 +534,9 @@ def test_claude_config_dir_is_the_user_settings_dir():
         root = Path(tmp)
         _write(root / "cfg" / "settings.json", {"availableModels": ["sonnet"]})
         _write(root / ".claude" / "settings.json", {"availableModels": ["opus"]})
-        r = _cli("--resolve-tier", "4", "--harness", "claude", "--project-dir", str(root / "proj"),
+        r = _cli("--resolve-tier", "3", "--harness", "claude", "--project-dir", str(root / "proj"),
                  env=_clean_env(root))
-        assert r.stdout.strip() == "Tier: 4 (resolved: sonnet - fable not allowed)", r
+        assert r.stdout.strip() == "Tier: 3 (resolved: sonnet - opus not allowed)", r
 
 
 def test_canon_id_strips_provider_prefix_and_suffixes():
@@ -602,24 +571,22 @@ def test_never_resolves_upward_once_lower_tiers_are_exhausted():
 
 _DOC_ALIAS_MODELS = {
     # code.claude.com/docs/en/model-config.md "Model aliases", read 2026-11-30.
-    "anthropic": ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"),
-    "anthropic-aws": ("claude-opus-5-5", "claude-sonnet-4-6", "claude-haiku-4-5", "claude-fable-5-2"),
-    "anthropic-google-cloud": ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5",
-                               "claude-fable-5-2"),
+    "anthropic": ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"),
+    "anthropic-aws": ("claude-opus-5-5", "claude-sonnet-4-6", "claude-haiku-4-5"),
+    "anthropic-google-cloud": ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5"),
     "bedrock": ("global.anthropic.claude-opus-5-5", "global.anthropic.claude-sonnet-4-5",
-                "global.anthropic.claude-haiku-4-5", "global.anthropic.claude-fable-5-2"),
+                "global.anthropic.claude-haiku-4-5"),
     "mantle": ("anthropic.claude-opus-5-5", "anthropic.claude-sonnet-5",
-               "anthropic.claude-haiku-4-5", "anthropic.claude-fable-5-2"),
-    "vertex": ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5@20251001",
-               "claude-fable-5-2"),
-    "foundry": ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5", "claude-fable-5-2"),
+               "anthropic.claude-haiku-4-5"),
+    "vertex": ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5@20251001"),
+    "foundry": ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5"),
 }
 
 
 def test_each_alias_resolves_to_its_documented_model():
     assert set(_DOC_ALIAS_MODELS) == set(_mod.PROVIDERS)
     for provider, ids in _DOC_ALIAS_MODELS.items():
-        for tier, family, model_id in zip((3, 2, 1, 4), ("opus", "sonnet", "haiku", "fable"), ids):
+        for tier, family, model_id in zip((3, 2, 1), ("opus", "sonnet", "haiku"), ids):
             r = _mod.resolve_tier(tier, _mod.CLAUDE_TIER_MODELS, [model_id], match="exact",
                                   provider=provider, bedrock_prefix="global")
             assert (r["model"], r["substitution"]) == (family, []), (provider, model_id, r)
@@ -845,23 +812,23 @@ def test_settings_files_never_block():
                      root / "flag.json"):
             fifo.parent.mkdir(parents=True, exist_ok=True)
             os.mkfifo(fifo)
-        r = _cli("--resolve-tier", "4", "--harness", "claude", "--project-dir", str(root / "proj"),
+        r = _cli("--resolve-tier", "3", "--harness", "claude", "--project-dir", str(root / "proj"),
                  "--settings", str(root / "flag.json"), env=env, timeout=20)
-        assert r.returncode == 0 and r.stdout.strip() == "Tier: 4 (fable)", r
+        assert r.returncode == 0 and r.stdout.strip() == "Tier: 3 (opus)", r
         assert r.stderr.count("warning: --settings") == 1, r
 
 
 def test_unplaceable_deny_is_ignored():
-    fable = _mod.CLAUDE_TIER_MODELS
-    for denied in (["claude-fable-latest"], ["claude-fable-5-2"],
-                   ["claude-fable-latest", "claude-fable-5-2"]):
-        assert _mod.resolve_tier(4, fable, None, denied=denied)["model"] == "fable", denied
-    assert _mod.resolve_tier(4, fable, None, denied=["claude-fable-latest"],
-                             provider="bedrock")["model"] == "fable"
-    assert not _mod._covers("claude-fable-latest", "claude-fable-latest-5")
+    tiers = _mod.CLAUDE_TIER_MODELS
+    for denied in (["claude-opus-latest"], ["claude-opus-5-5"],
+                   ["claude-opus-latest", "claude-opus-5-5"]):
+        assert _mod.resolve_tier(3, tiers, None, denied=denied)["model"] == "opus", denied
+    assert _mod.resolve_tier(3, tiers, None, denied=["claude-opus-latest"],
+                             provider="bedrock")["model"] == "opus"
+    assert not _mod._covers("claude-opus-latest", "claude-opus-latest-5")
     assert _mod._covers("my-opus-deploy", "my-opus-deploy")
     r = _cli("--help")
-    assert "claude-fable-latest" in " ".join(r.stdout.split()).replace("- ", "-"), r
+    assert "claude-opus-latest" in " ".join(r.stdout.split()).replace("- ", "-"), r
 
 
 def main() -> int:
@@ -874,12 +841,11 @@ def main() -> int:
         test_suggestions_shape,
         test_suggestions_handles_empty_models,
         test_suggestions_distinct_families,
-        test_fable_ranks_first_for_skeptic,
-        test_reviewer_pool_does_not_favor_fable_over_opus,
+        test_fable_is_never_suggested,
         test_cli_help_runs,
         test_cli_positional_args_json,
         test_resolve_tier4_without_tier4_resolves_to_tier3,
-        test_resolve_tier4_fable_excluded_by_available_models,
+        test_leftover_tier4_request_resolves_to_opus,
         test_resolve_below_floor_reports_never_upward,
         test_non_managed_scopes_merge_and_settings_flag_joins,
         test_managed_file_and_drop_ins_apply_as_is,
@@ -892,7 +858,7 @@ def main() -> int:
         test_settings_flag_takes_inline_json_and_warns_on_bad_values,
         test_nothing_allowed_with_floor_exits_3,
         test_family_alias_substitution_only_where_claude_code_substitutes,
-        test_single_fable_version_deny_step_down,
+        test_single_version_deny_step_down,
         test_invalid_managed_values_follow_claude_code,
         test_claude_config_dir_is_the_user_settings_dir,
         test_canon_id_strips_provider_prefix_and_suffixes,

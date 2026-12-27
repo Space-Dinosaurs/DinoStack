@@ -82,7 +82,7 @@ their own settings.
 |---|---|---|---|
 | `debugger_on_failure` | `false` | bool | When `true` and path is Elevated, interposes a Debugger before each Phase-7 fix pass on a quality-gate failure |
 | `qa_default_skip` | reserved/inert | reserved | Schema placeholder only; does not alter QA-gate behavior |
-| `model_profile` | `"default"` | `"default"`, `"budget"` | `budget` passes a model one tier below the tier the spawn would otherwise get (the role default or a requested tier); **never applies to `security-auditor`, any mandated Tier-3 spawn, the Tier 4 rework escalation, or a tier a project requires** |
+| `model_profile` | `"default"` | `"default"`, `"budget"` | `budget` passes a model one tier below the tier the spawn would otherwise get (the role default or a requested tier); **never applies to `security-auditor`, any mandated Tier-3 spawn, the Tier 3 rework escalation, or a tier a project requires** |
 | `auto_merge_on_ci_green` | `false` | bool | When `true`, Phase 12 squash-merges after CI green + ready + no change-requests; also governs a broader auto-merge rule (see conventions-detail.md) |
 | `capability_preflight_mode` | `"blocking"` | `"advisory"`, `"blocking"` | `advisory` warns and proceeds on a missing dep; `blocking` refuses the spawn. Default is `blocking` (all agent manifests are populated as of P2). |
 | `perceptual_diff_enabled` | `false` | bool | qa-engineer runs pixelmatch against committed baselines |
@@ -155,7 +155,7 @@ Unset by default. Set to `1` to disable the named guard for a session.
 | `AE_SUBAGENT_PROMPT_GUARD_DISABLE=1` | guard and log active | Permission-prompt guard (`hooks/deny-subagent-bash-prompt.py`). In `bypassPermissions` mode it refuses a subagent's shell command that Claude Code would ask you about, and a main-session one that only needs a syntax fix. It also logs each prompt that does reach you. The switch turns off both. Set it before the session starts |
 | `AE_TEAM_ROUTING_DISABLE=1` | guard active | Cross-harness team-routing branch of the background-spawn guard (`hooks/enforce-background-spawn.py`) |
 | `AE_TICKET_BATCH_GUARD_DISABLE=1` | guard active | Ticket-batching guard denying agent-initiated tracker-ticket creation without an operator grant (`hooks/enforce-ticket-batching.py`) |
-| `AE_TIER_GUARD_DISABLE=1` | guard active | Tier-enforcement hook (prevents sub-Tier-3 downgrades on mandated Tier-3 spawns; accepts `opus` or `fable`, DS-226) |
+| `AE_TIER_GUARD_DISABLE=1` | guard active | Tier-enforcement hook (prevents sub-Tier-3 downgrades on mandated Tier-3 spawns) |
 | `AE_TURN_SHAPE_GUARD_DISABLE=1` | guard active | Turn-shape guard - all three of the hook's checks as of DS-ANSWERFIRST: the blocking structural check (`_execution_prose_flag`, including its `SLOT_LINE_MAX_COUNT` slot-line count and duplicate-label bound), the blocking zero-warrant status-only check (`_status_only_flag`, restored by DS-ANSWERFIRST), and the advisory operator-decisions per-item check (`_decision_item_sprawl_flag`). There is no per-check kill switch (only relevant when `turn_shape_guard_enabled: true`) |
 | `AE_WORKTREE_ISOLATION_GUARD_DISABLE=1` | guard active | Worktree-isolation-spawn enforcement hook (`hooks/enforce-worktree-isolation-spawn.py`), including the launch check for a worker in another repository. While set, `ds-worker prepare` refuses on Claude Code |
 | `AE_WORKTREE_READ_GUARD_DISABLE=1` | guard active | Worktree-isolation Read guard (`hooks/enforce-worktree-read.py`) |

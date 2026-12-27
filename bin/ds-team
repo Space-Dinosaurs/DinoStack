@@ -228,12 +228,8 @@ _TEAM_CAPABILITY_TABLE: dict[str, dict[str, int]] = {
     "kimi-k2.5-thinking": {"architect": 4, "skeptic": 4, "security-auditor": 3},
     "kimi-code/k3":   {"engineer": 4, "skeptic": 4, "architect": 4, "security-auditor": 3},
     "kimi-k3":        {"engineer": 4, "skeptic": 4, "architect": 4, "security-auditor": 3},
-    # Claude family (as worker). "claude-fable" (DS-226) is the tier above
-    # claude-opus - scored above it for the Tier-3-mandated review/authoring
-    # roles (architect, skeptic, security-auditor); equal to opus for
-    # conductor so it never ranks below opus there.
+    # Claude family (as worker)
     "claude-opus":    {"architect": 5, "skeptic": 5, "security-auditor": 4, "conductor": 4},
-    "claude-fable":   {"architect": 6, "skeptic": 6, "security-auditor": 5, "conductor": 4},
     "claude-sonnet":  {"engineer": 4, "debugger": 4, "qa-engineer": 3},
     "claude-haiku":   {"investigator": 3, "qa-engineer": 3},
     # Cursor
@@ -502,7 +498,8 @@ def _rank_assignments(
         if not info.get("installed"):
             continue
         harness_base = _HARNESS_BASE_SCORES.get(harness, {})
-        models: list[str] = info.get("models") or []
+        # Fable is never suggested, even when a harness lists nothing stronger.
+        models = [m for m in info.get("models") or [] if "fable" not in m.lower()]
 
         if models:
             for model in models:

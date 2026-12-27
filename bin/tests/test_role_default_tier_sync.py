@@ -23,10 +23,10 @@ Downstream consumers: .github/workflows/bin-tests.yml (auto-discovered by
 Failure modes: Fails with the offending agent named when the table's agent set
                differs from content/agents/*.md, when a row's model differs
                from the frontmatter, or when a row's tier and model disagree
-               under 1=haiku, 2=sonnet, 3=opus, 4=fable, when the model-param
+               under 1=haiku, 2=sonnet, 3=opus, when the model-param
                mapping table differs from that mapping, or when the
-               enforce-tier.py accept set differs from the table's Tier 3 and
-               Tier 4 models. Fails loudly if a table header or a frontmatter
+               enforce-tier.py accept set differs from the table's Tier 3
+               model plus Fable, which an operator may still choose. Fails loudly if a table header or a frontmatter
                `model:` key cannot be found.
                Retirement condition: delete when the table is generated from
                frontmatter.
@@ -42,7 +42,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 TABLE_DOC = REPO_ROOT / "content" / "references" / "risk-config-and-tiers.md"
 AGENTS_DIR = REPO_ROOT / "content" / "agents"
 ENFORCE_TIER = REPO_ROOT / "hooks" / "enforce-tier.py"
-TIER_TO_MODEL = {"1": "haiku", "2": "sonnet", "3": "opus", "4": "fable"}
+TIER_TO_MODEL = {"1": "haiku", "2": "sonnet", "3": "opus"}
 
 
 def _frontmatter_model(path):
@@ -118,4 +118,4 @@ def test_tier3_or_above_accept_set_matches_table():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     table = {model for tier, model in _model_param_rows().items() if int(tier) >= 3}
-    assert set(mod.TIER3_OR_ABOVE_MARKERS) == table
+    assert set(mod.TIER3_OR_ABOVE_MARKERS) == table | {"fable"}

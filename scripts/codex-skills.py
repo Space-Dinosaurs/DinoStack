@@ -1128,19 +1128,8 @@ def inventory_document(doc: Document, repo: Path) -> list[Occurrence]:
 
     model_routing_rules = (
         (
-            "pass `model: fable` when `availableModels` is absent or lists it, else `model: opus`",
-            (
-                "pass explicit Tier 4 task-brief intent, falling back to Tier 3 when the "
-                "provider lacks a Tier 4 model"
-            ),
-        ),
-        (
             "model-param mapping",
             "tier-intent and role-routing mapping",
-        ),
-        (
-            "`model: fable`",
-            "explicit Tier 4 task-brief intent",
         ),
         (
             "`model: opus`",
