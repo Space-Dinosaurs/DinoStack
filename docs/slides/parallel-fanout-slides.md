@@ -305,8 +305,7 @@ Skeptic A reviews ──> sign-off?    Skeptic B reviews ──> sign-off?
 status: done                       status: done
 ```
 
-- **"Done" means Skeptic signed off**, not first engineer commit
-- Conductor updates the task entry to `status: done` only after sign-off
+- **"Done" means Skeptic signed off**, not first engineer commit; only then does the conductor set `status: done`
 - Loops are fully self-contained per worktree - no cross-unit context sharing
 - If a unit's loop exhausts its cap: `status: failed` with `"persistence loop exhausted"`
 

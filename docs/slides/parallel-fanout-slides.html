@@ -940,8 +940,7 @@ Skeptic A reviews ──&gt; sign-off?    Skeptic B reviews ──&gt; sign-off?
 status: done                       status: done
 </code></pre>
 <ul>
-<li><strong>&quot;Done&quot; means Skeptic signed off</strong>, not first engineer commit</li>
-<li>Conductor updates the task entry to <code>status: done</code> only after sign-off</li>
+<li><strong>&quot;Done&quot; means Skeptic signed off</strong>, not first engineer commit; only then does the conductor set <code>status: done</code></li>
 <li>Loops are fully self-contained per worktree - no cross-unit context sharing</li>
 <li>If a unit's loop exhausts its cap: <code>status: failed</code> with <code>&quot;persistence loop exhausted&quot;</code></li>
 </ul>

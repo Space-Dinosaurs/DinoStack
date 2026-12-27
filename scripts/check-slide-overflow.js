@@ -84,10 +84,10 @@
 //              downloads fresh; locally, an npm ci in between runs deletes
 //              it too, since npm ci always wipes node_modules first - see
 //              scripts/check-slide-overflow.sh's Failure modes). Each deck
-//              gets its own fresh browser context + page - this is the sole
-//              load-bearing determinism mechanism (a reused page converges
-//              on wrong values, measured) - so runtime scales linearly with
-//              deck count, not sublinearly.
+//              gets its own fresh browser context + page (a reused page
+//              converges on wrong values, measured; determinism also needs
+//              hidden slides made visible, see measureDeck) - so runtime
+//              scales linearly with deck count, not sublinearly.
 
 'use strict';
 
@@ -333,6 +333,12 @@ async function measureDeck(browser, deckPath, blockHosts) {
 
     const abspath = path.resolve(deckPath);
     await page.goto(`file://${abspath}`, { waitUntil: 'load' });
+    // Marp hides inactive slides with content-visibility, and Chrome sends
+    // hidden elements no ResizeObserver events, which Marp needs to size
+    // code blocks. The settle loop's first two frames deliver them.
+    await page.addStyleTag({
+      content: 'svg[data-marpit-svg] { content-visibility: visible !important; }',
+    });
 
     let previous = null;
     let current = null;
