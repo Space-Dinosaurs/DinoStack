@@ -259,7 +259,7 @@ LRN and KNW maintain **independent per-day counters**. learnings-agent may also 
 
 Before writing any entry, the guardrail-first precedence chain runs:
 
-1. **Can this be a guardrail?** If the knowledge encodes as a regression test, lint rule, type annotation, schema constraint, or CI check - write the guardrail instead. The guardrail IS the capture.
+1. **Can this be a guardrail?** If the knowledge encodes as a regression test, lint rule, type annotation, schema constraint, or CI check - write the guardrail instead. The guardrail IS the capture. If a bug prompted it, name the step that missed the bug. Delete the author reminder it fully covers; rationale, reviewer checks, and risk-surface safeguards stay.
 2. **Already covered?** If an existing guardrail, `AGENTS.md`, `MEMORY.md` entry, or the diff encodes it - SKIP. No duplicates.
 3. **Apply the table** only when (a) and (b) both fail.
 
