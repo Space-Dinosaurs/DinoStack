@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Purpose: Live (real headless Chrome) regression suite for scripts/check-
-#          slide-overflow.js. Builds two tiny fixture decks (one clean, one
-#          deliberately overflowing) via marp directly, then runs the node
-#          script against them and asserts exit codes + message content for
-#          the clean path, the overflow path, the per-deck fresh-context
+#          slide-overflow.js. Builds three tiny fixture decks (one clean, one
+#          deliberately overflowing, one with code blocks on a hidden
+#          slide) via marp directly, then runs the node script against them
+#          and asserts exit codes + message content for the clean path, the
+#          overflow path, the hidden-slide path, the per-deck fresh-context
 #          count, and the font fail-closed predicate's two axes.
 #
 # Public API: bash scripts/check-slide-overflow-live-selftest.sh
@@ -203,6 +204,47 @@ if echo "$out5" | grep -q "no fonts registered"; then
   _pass "blocking both font hosts names the no-fonts-registered axis (the @import CSS itself never loads)"
 else
   _fail "blocking both font hosts did not name the expected axis: $out5"
+fi
+
+# --- Scenario 7: code blocks on a hidden slide are measured at their real size ---
+FIXTURE_C_MD="$TMP_ROOT/fixtureC.md"
+cat "$FRONTMATTER" > "$FIXTURE_C_MD"
+{
+  echo ""
+  echo "## first-slide"
+  echo ""
+  echo "---"
+  echo ""
+  echo "## code-slide"
+  for i in 1 2 3 4 5; do
+    printf '\n```\ncommand %s\n```\n' "$i"
+  done
+} >> "$FIXTURE_C_MD"
+FIXTURE_C_RAW="$TMP_ROOT/fixtureC-raw.html"
+FIXTURE_C_HTML="$TMP_ROOT/fixtureC.html"
+if ! "$MARP" --no-stdin "$FIXTURE_C_MD" -o "$FIXTURE_C_RAW" >/dev/null 2>&1; then
+  echo "check-slide-overflow-live-selftest: marp render failed for fixtureC.md" >&2
+  exit 1
+fi
+# Marp hides slides only once its script runs, so whether code blocks get sized
+# first is a race; hiding them from the first paint loses it on every run.
+if ! node -e '
+  const fs = require("fs");
+  const html = fs.readFileSync(process.argv[1], "utf8");
+  const hide = "<style>svg[data-marpit-svg]{content-visibility:hidden}</style>";
+  const out = html.replace("</head>", () => hide + "</head>");
+  if (out === html) process.exit(1);
+  fs.writeFileSync(process.argv[2], out);
+' "$FIXTURE_C_RAW" "$FIXTURE_C_HTML"; then
+  echo "check-slide-overflow-live-selftest: no </head> to patch in fixtureC" >&2
+  exit 1
+fi
+out7="$(node "$CHECK_JS" --deck "$FIXTURE_C_HTML" --baseline "$EMPTY_BASELINE" 2>&1)"
+rc7=$?
+if [ "$rc7" -eq 0 ]; then
+  _pass "code blocks on a hidden slide exit 0"
+else
+  _fail "code blocks on a hidden slide exited $rc7 (expected 0): $out7"
 fi
 
 echo ""
