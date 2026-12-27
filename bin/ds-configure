@@ -26,7 +26,7 @@ Downstream consumers: content/commands/ds-init-project.md (Step 6g reuses the
                       same seed-on-first-run logic for install-time).
 
 Failure modes: File exists -> exit 0 without modifying unless --force.
-               --models ranking failure -> fall back to sonnet defaults
+               --models ranking failure -> roles are left unset
                (non-fatal; user can type model names by hand).
                team shim: delegates to ds-team configure, propagates
                exit code.
@@ -123,7 +123,7 @@ def _emit_yaml(roles: dict) -> str:
             lines.append(f"    - {spec['model']}")
             seen.add(spec["model"])
     if not seen:
-        lines.append("    - sonnet  # edit to your preferred reviewer model")
+        lines.append("    - opus  # edit to your preferred reviewer model")
     lines.append("  fallback: gpt-5  # edit if your harness uses a different default")
     lines.append("")
     return "\n".join(lines)
@@ -133,7 +133,7 @@ def _models_suggestions(models_csv: str) -> dict:
     """Call ds-models --all-suggestions with the given model list.
 
     Returns a suggestions dict (same shape as _gather_roles expects) or {}
-    on any failure. Non-fatal: callers fall back to sonnet defaults.
+    on any failure. Non-fatal: the caller leaves the roles unset.
     """
     # .resolve() follows a PATH symlink back to the real bin/ directory so
     # the sibling ds-models binary is found on a bare invocation.
@@ -146,7 +146,7 @@ def _models_suggestions(models_csv: str) -> dict:
     try:
         result = subprocess.run(
             [str(ds_models), "--all-suggestions", "--json"] + model_list,
-            capture_output=True, text=True, timeout=10,
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10,
         )
     except (subprocess.SubprocessError, OSError):
         return {}
@@ -163,7 +163,7 @@ def _gather_roles(suggestions: dict, non_interactive: bool) -> dict:
     roles: dict = {}
     for role in ROLES:
         info = suggestions.get("roles", {}).get(role, {}) if suggestions else {}
-        default = info.get("primary", "sonnet") if info else "sonnet"
+        default = info.get("primary") if suggestions else "sonnet"
         if non_interactive:
             # store bare scalar (matches pre-refactor behavior for effort==''&&reasoning=='')
             roles[role] = default
@@ -257,7 +257,7 @@ def main(argv: list[str]) -> int:
 
     suggestions: dict = {}
     if args.models:
-        suggestions = _models_suggestions(args.models)
+        suggestions = _models_suggestions(args.models) or {"roles": {}}
 
     roles = _gather_roles(suggestions, non_interactive=args.non_interactive)
 

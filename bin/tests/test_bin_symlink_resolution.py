@@ -183,14 +183,13 @@ def test_agentic_configure_models_symlink_resolves_agentic_models() -> None:
     reached when --models is supplied, and its failure mode is SILENT -
     `if not agentic_models.is_file(): return {}` - so a broken sibling
     resolution does not raise, error, or change the exit code. It just
-    makes the CLI quietly ignore the requested --models ranking and fall
-    back to the hardcoded 'sonnet' default for every role. Asserting
-    exit 0 alone cannot distinguish "resolved the sibling and ranked
-    opus" from "silently failed to resolve it and fell back to sonnet" -
+    makes the CLI quietly ignore the requested --models ranking and leave
+    every role unset. Asserting exit 0 alone cannot distinguish "resolved
+    the sibling and ranked opus" from "silently failed to resolve it" -
     both exit 0. Instead assert the concrete positive signal: with
     --models opus, the skeptic role must resolve to 'opus' (verified
-    against the unbroken CLI - see class docstring); if it silently
-    falls back it resolves to the 'sonnet' default instead.
+    against the unbroken CLI - see class docstring); if resolution
+    silently fails the role is absent instead.
     """
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
@@ -213,7 +212,7 @@ def test_agentic_configure_models_symlink_resolves_agentic_models() -> None:
         text = output_path.read_text()
         assert "skeptic: opus" in text, (
             "agentic-configure --models opus invoked through a PATH symlink silently "
-            "fell back to the sonnet default (sibling agentic-models binary not "
+            "left roles unset (sibling agentic-models binary not "
             f"resolved) instead of ranking the requested model. Written YAML:\n{text}"
         )
 

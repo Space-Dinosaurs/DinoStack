@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 # ---------------------------------------------------------------------------
 # Load agentic-configure as a module (no .py extension)
@@ -66,7 +67,25 @@ def test_emit_yaml_dedupes_pool():
 def test_emit_yaml_fallback_pool():
     out = _emit_yaml({"engineer": "sonnet"})
     pool_section = out.split("pool:")[1].split("fallback:")[0]
-    assert "- sonnet" in pool_section
+    assert "- opus" in pool_section
+    assert "sonnet" not in pool_section
+
+
+def test_models_ranking_never_downgrades_to_sonnet(tmp_path):
+    target = tmp_path / "role-models.yml"
+    args = ["--non-interactive", "--force", "--models", "opus,sonnet", "--path", str(target)]
+    read_fd, write_fd = os.pipe()
+    try:
+        subprocess.run([str(_BIN_PATH), *args], stdin=read_fd, check=True, timeout=30)
+    finally:
+        os.close(read_fd)
+        os.close(write_fd)
+    assert "  skeptic: opus" in target.read_text()
+
+    timeout = subprocess.TimeoutExpired("ds-models", 10)
+    with patch.object(_mod.subprocess, "run", side_effect=timeout):
+        assert _mod.main(args) == 0
+    assert "sonnet" not in target.read_text()
 
 
 def test_noninteractive_writes_scalar_defaults():
@@ -123,7 +142,6 @@ def test_noninteractive_default_produces_scalar_output():
     not mapping form ({model: sonnet}). Byte-identical to pre-refactor output."""
     # Simulate non-interactive with no probe suggestions (bare default = 'sonnet')
     # _gather_roles stores bare string when effort and reasoning are both empty
-    from unittest.mock import patch
     # patch normalize_role_spec to ensure it's never called for bare case
     original_normalize = _mod.normalize_role_spec
     calls = []
