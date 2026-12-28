@@ -14,6 +14,10 @@
 - **#1196** [stop ds-update text returning after every compaction](https://github.com/Space-Dinosaurs/DinoStack/pull/1196) - tyson-solara6
 - **#1194** [keep main-session SessionStart hooks silent in subagents](https://github.com/Space-Dinosaurs/DinoStack/pull/1194) - tyson-solara6
 
+### Documentation
+
+- **#1203** [prove bug-fix tests fail first and retire replaced reminders](https://github.com/Space-Dinosaurs/DinoStack/pull/1203) - tyson-solara6
+
 ### Maintenance
 
 - **#1201** [catch up non-Claude harnesses](https://github.com/Space-Dinosaurs/DinoStack/pull/1201) - tyson-solara6
@@ -2501,5 +2505,3 @@
 - **#80** [pass held_out_from_fix_dir=True so score phase mounts test files](https://github.com/Space-Dinosaurs/DinoStack/pull/80) - tyson-solara6
 - **#79** [convert unittest-style fail_to_pass IDs to pytest node-id format](https://github.com/Space-Dinosaurs/DinoStack/pull/79) - tyson-solara6
 - **#78** [forward fail_to_pass to score_cell and use git diff for engineer diffs](https://github.com/Space-Dinosaurs/DinoStack/pull/78) - tyson-solara6
-- **#77** [raise max_turns to 40, fix pytest 0-tests-collected in score phase](https://github.com/Space-Dinosaurs/DinoStack/pull/77) - tyson-solara6
-- **#76** [smoke v4 bugs - empty transcript and pytest 0 tests](https://github.com/Space-Dinosaurs/DinoStack/pull/76) - tyson-solara6
