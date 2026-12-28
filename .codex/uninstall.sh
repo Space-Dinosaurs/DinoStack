@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
 # Purpose: Uninstalls the DinoStack Codex adapter by removing only symlinks,
-#          hook config, flags, legacy prompt links that point back to this
-#          checkout, and its own marker-owned degrade-path companion file,
+#          hook config, flags, checkout-owned desktop prompt copies and legacy
+#          prompt links, and its own marker-owned degrade-path companion file,
 #          while restoring user backups where the installer made one.
 #
 # Public API:
@@ -58,8 +58,7 @@ HOOKS_DST="$HOME/.codex/hooks.json"
 
 CONFIG_FILE="$HOME/.codex/config.toml"
 HOOKS_FLAG_MARKER="$HOME/.codex/.agentic-eng-added-codex-hooks-flag"
-LEGACY_PROMPTS_OLD_SRC_PREFIX="$HOME/dinostack/.codex/prompts"
-LEGACY_PROMPTS_DST="$HOME/.codex/prompts"
+PROMPTS_DST="$CODEX_CONFIG_DIR/prompts"
 
 canonicalize_path() {
   python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"
@@ -269,36 +268,9 @@ else
   fi
 fi
 
-# ---------------------------------------------------------------------------
-# Remove legacy ~/.codex/prompts/ symlinks from older adapter versions
-# ---------------------------------------------------------------------------
-
-echo "Removing legacy custom prompt symlinks..."
-
-if [[ -d "$LEGACY_PROMPTS_DST" ]]; then
-  removed_count=0
-  for link_dst in "$LEGACY_PROMPTS_DST/"*.md; do
-    [ -L "$link_dst" ] || continue
-    current_target="$(readlink "$link_dst")"
-    case "$current_target" in
-      "$LEGACY_PROMPTS_OLD_SRC_PREFIX"/*.md)
-        rm "$link_dst"
-        echo "  - Removed legacy prompt symlink: $(basename "$link_dst")"
-        removed_count=$((removed_count + 1))
-
-        latest_backup="$(ls -t "${link_dst}.backup-"* 2>/dev/null | head -1 || true)"
-        if [[ -n "$latest_backup" ]]; then
-          mv "$latest_backup" "$link_dst"
-          echo "    + Restored backup: $(basename "$latest_backup")"
-        fi
-        ;;
-    esac
-  done
-  if [[ $removed_count -eq 0 ]]; then
-    echo "  = No legacy prompt symlinks found"
-  fi
-else
-  echo "  = ~/.codex/prompts/ not found - nothing to do"
+if [[ -d "$PROMPTS_DST" && ! -L "$PROMPTS_DST" && ! -L "$CODEX_CONFIG_DIR" ]]; then
+  echo "Removing owned Codex desktop prompts..."
+  python3 "$REPO_DIR/.codex/lib/desktop-prompts.py" uninstall --repo "$REPO_DIR" --config-dir "$CODEX_CONFIG_DIR"
 fi
 
 # ---------------------------------------------------------------------------
